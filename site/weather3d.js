@@ -165,6 +165,7 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
     m.userData = { size, a: (i / CN) * Math.PI * 2 + R() * 0.6, r: radius * (0.18 + R() * 0.17), y: cloudY + (R() - 0.5) * top * 0.08, ph: R() * 6, sp: 0.03 + R() * 0.02 };
     m.rotation.y = R() * Math.PI;
     m.visible = false;
+    m.layers.set(2); // 头顶的云：游戏模式（镜头高、往下看）不画，不然会挡住小岛（v19）
     group.add(m);
     clouds.push(m);
   }

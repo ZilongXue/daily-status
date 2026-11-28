@@ -144,6 +144,19 @@ function carve(x, z, h) {
   return h;
 }
 export const heightAt = (x, z) => carve(x, z, landH(x, z));
+// 小桥的朝向（和 buildWater 里摆桥用的同一个算法）：寻路网格用（v19）
+export function bridgeRot() {
+  const bi = riverPoly.findIndex(([x, z]) => Math.hypot(x - BRIDGE.x, z - BRIDGE.z) < 0.12);
+  const [ax, az] = riverPoly[Math.max(0, bi - 2)], [bx, bz] = riverPoly[Math.min(riverPoly.length - 1, bi + 2)];
+  return Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+}
+// 水里（河、高台上的小溪、水潭、泉眼）：寻路网格用（v19）
+export function waterAt(x, z) {
+  if (Math.hypot(x - POOL.x, z - POOL.z) < POOL.r + 0.12) return true;
+  if (Math.hypot(x - SPRING.x, z - SPRING.z) < SPRING.r + 0.08) return true;
+  if (riverD(x, z) < 0.3) return true;
+  return creekD(x, z) < 0.18 && landH(x, z) > 1.2;
+}
 
 /* ---------------------------------------------------------------- 网格 */
 const C = (h) => new THREE.Color(h);

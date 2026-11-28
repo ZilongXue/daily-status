@@ -626,3 +626,39 @@ body.immersive .view-chips { top: calc(54px + env(safe-area-inset-top)); }
 .who-tag.edge i { display: block; position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--a, 0rad)) translateX(24px); }
 .who-tag.edge i::before { content: ""; position: absolute; left: -4px; top: -6px; border: 6px solid transparent; border-left: 8px solid #ff6f99; }
 .leads span.far { opacity: .55; }
+
+/* ================= v19 游戏模式（全屏）：摇杆、情境按钮、抽屉平时收起 ================= */
+.game-hud { display: none; }
+body.immersive .game-hud { display: block; position: absolute; inset: 0; pointer-events: none; z-index: 8; }
+body.immersive .game-hud > * { pointer-events: auto; }
+.game-hud .joy { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: calc(22px + env(safe-area-inset-bottom)); width: 112px; height: 112px; border-radius: 50%;
+  background: rgba(255,255,255,.28); box-shadow: inset 0 0 0 2px rgba(255,255,255,.55); touch-action: none; backdrop-filter: blur(2px); }
+.game-hud .joy i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255,255,255,.92); box-shadow: 0 3px 10px rgba(0,0,0,.2); transition: transform .08s; }
+.game-hud .joy.on i { transition: none; background: #fff; }
+.game-hud .act-btn { position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: calc(86px + env(safe-area-inset-bottom)); min-width: 92px; height: 64px; padding: 0 18px; border: 0; border-radius: 32px;
+  font: 800 17px ui-rounded, system-ui, "PingFang SC", sans-serif; color: #4a3d5c; background: #ffe08a; box-shadow: 0 4px 0 #e0b84a, 0 6px 18px rgba(0,0,0,.2); cursor: pointer; }
+.game-hud .act-btn[hidden] { display: none; }
+.game-hud .act-btn.pulse { animation: actpop .35s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes actpop { from { transform: scale(.6); opacity: 0; } }
+.game-hud .act-btn:active { transform: translateY(3px); box-shadow: 0 1px 0 #e0b84a; }
+.game-hud .hud-row { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: calc(18px + env(safe-area-inset-bottom)); display: flex; gap: 8px; }
+.game-hud .hud-row button { width: 46px; height: 46px; border: 0; border-radius: 50%; font-size: 20px; cursor: pointer; background: rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+.game-hud .hud-row button.on { background: #ffe08a; }
+body.immersive.sheet-closed #social { transform: translateY(105%); pointer-events: none; }
+body.immersive #social { transition: transform .25s ease, height .25s ease; }
+body.immersive.sheet-closed .scene { height: 100dvh; }
+body.immersive:not(.sheet-closed) .game-hud .joy, body.immersive:not(.sheet-closed) .game-hud .act-btn { display: none; }
+body.immersive .scene .hint, body.immersive .scene .species { display: none !important; }
+body.immersive .fish-bar, body.immersive .derby-bar { bottom: calc(150px + env(safe-area-inset-bottom)); }
+.scene.inside .game-hud, body.photo-on .game-hud { display: none !important; }
+/* 视角按钮：游戏模式里换成 地图 / 找对方 / 左转 / 右转 */
+.view-chips [data-view=rotl], .view-chips [data-view=rotr] { display: none; }
+.scene.game .view-chips [data-view=rotl], .scene.game .view-chips [data-view=rotr] { display: block; }
+.scene.game .view-chips [data-view=all], .scene.game .view-chips [data-view=me] { display: none; }
+@media (orientation: landscape) {
+  body.immersive.sheet-closed .scene { right: 0; }
+  body.immersive.sheet-closed #social { transform: translateX(105%); }
+}
+.scene:has(.fish-bar:not([hidden])) .act-btn, .scene:has(.derby-bar:not([hidden])) .act-btn { display: none !important; }
+body.immersive .l-cam { bottom: auto; top: calc(222px + env(safe-area-inset-top)); width: 34px; height: 34px; font-size: 16px; }
+body.immersive .px-toggle { display: none; }

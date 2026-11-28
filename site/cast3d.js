@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=18";
-import { FISH } from "./fishdata.js?v=18";
-import { POOL } from "./island3d.js?v=18";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=18";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=18";
+import { buildFish } from "./fishgen3d.js?v=19";
+import { FISH } from "./fishdata.js?v=19";
+import { POOL } from "./island3d.js?v=19";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=19";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=19";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -37,8 +37,16 @@ export function createCast(ctx) {
   // 演员：位置 / 目标 / 速度 / 朝向，move() 返回一个走到了才 resolve 的 promise
   const mkActor = (obj, speed) => ({ obj, target: obj.root.position.clone(), speed, face: null, walking: false, arrive: null });
   const her = mkActor(kitten, 1.7 * SPEED), horse = mkActor(pony, 1.3 * SPEED);
+  const nav = ctx.nav || null;
+  // 走路（v19）：有寻路网格就沿路径走（中间点放在 a.path 里），没有就直线
+  function aim(a, p) {
+    const root = a.obj.root;
+    const path = nav && nav.ready() && root.parent === world ? nav.path(root.position, p) : null;
+    a.path = path && path.length ? path : null;
+    a.target.copy(a.path ? a.path[0] : p).setY(0);
+  }
   function move(a, p, speed) {
-    a.target.copy(p).setY(0);
+    aim(a, p);
     a.speedNow = speed ? speed * SPEED : a.speed;
     return new Promise((res) => { a.arrive = res; });
   }
@@ -100,8 +108,17 @@ export function createCast(ctx) {
     if (S.busy) return;
     if (S.riding) seatKitten(false);
     her.face = null;
-    her.target.copy(p).setY(0);
+    aim(her, p);
     her.speedNow = her.speed * 1.2;
+    manualUntil = T + 20;
+  }
+  // 摇杆（v19）：直接朝某个点走，不寻路（每帧都在变）
+  function steerHer(p, fast) {
+    if (busyFishing("her") || S.busy) return;
+    if (S.riding) seatKitten(false);
+    her.face = null; her.path = null;
+    her.target.copy(p).setY(0);
+    her.speedNow = her.speed * (fast ? 1.35 : 1.2);
     manualUntil = T + 20;
   }
 
@@ -612,7 +629,10 @@ export function createCast(ctx) {
   const tmp = new THREE.Vector3();
   function stepActor(a, dt, root) {
     tmp.subVectors(a.target, root.position); tmp.y = 0;
-    const d = tmp.length();
+    let d = tmp.length();
+    while (d <= 0.07 && a.path && a.path.length > 1) { a.path.shift(); a.target.copy(a.path[0]).setY(0); tmp.subVectors(a.target, root.position); tmp.y = 0; d = tmp.length(); }
+    if (d <= 0.04 && a.path) a.path = null;
+    if (nav && nav.ready() && root.parent === world) root.position.y += (nav.groundY(root.position.x, root.position.z) - root.position.y) * Math.min(1, dt * 14);
     a.walking = d > 0.04;
     if (a.walking) {
       root.position.addScaledVector(tmp.normalize(), Math.min(d, dt * (a.speedNow || a.speed)));
@@ -635,7 +655,7 @@ export function createCast(ctx) {
       wanderAt = t + 5 + Math.random() * 6;
       if (!S.asleep && !S.riding && S.online) {
         const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 0.8;
-        her.target.copy(HER_HOME).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
+        aim(her, HER_HOME.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)));
         her.face = null;
       }
       if (!S.riding && !S.asleep && Math.random() < 0.6) {
@@ -660,7 +680,7 @@ export function createCast(ctx) {
     // ---- 小马
     if (horse.walking) ponyWalk(pony, t * (horse.speedNow > 1.5 ? 9 : 6), 1);
     else { ponyWalk(pony, 0, 0); ponyIdle(pony, t); }
-    pony.root.position.y = 0;
+    if (!(nav && nav.ready())) pony.root.position.y = 0;
 
     // ---- 小猫的身体
     const K = kitten, since = t - anim.t0, act = since < anim.dur ? anim.kind : "";
@@ -784,7 +804,7 @@ export function createCast(ctx) {
   }
 
   return {
-    update, play, setState, fish, pull, setBook, walkHer, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
+    update, play, setState, fish, pull, setBook, walkHer, steerHer, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
     // 小游戏用：让小猫走到某处（返回到达的 promise）/ 朝向某处
     herGo: (p) => { if (S.riding) seatKitten(false); manualUntil = T + 25; her.face = null; return move(her, p, 1.6); },
     herFace: (fn) => { her.face = fn; },

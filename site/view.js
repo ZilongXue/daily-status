@@ -19,21 +19,17 @@
   const on = () => body.classList.contains("immersive");
   // 有面板 / 表情托盘 / 写纸条打开时抽屉自动拉起来；用户自己拉过就听用户的，直到面板开关又变了
   const wantOpen = () => (manual ? manual === "open" : !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
+  // v19 游戏模式：抽屉平时完全收起（只留屏幕上的摇杆和按钮），☰ 或者打开面板时才拉起来
   function layout() {
     raf = 0;
     if (!on()) return;
-    if (land.matches) { body.classList.remove("sheet-peek"); body.style.removeProperty("--sheet"); return; }
     const open = wantOpen();
-    body.classList.toggle("sheet-peek", !open);
-    let h;
-    if (open) h = Math.round(innerHeight * 0.58);
-    else {
-      social.scrollTop = 0;
-      const tabs = $("#tabs");
-      h = tabs.offsetTop + tabs.offsetHeight + parseFloat(getComputedStyle(social).paddingBottom || 0) + 4;
-    }
-    handle.querySelector("span").textContent = open ? "收起 ▾" : "展开 ▴";
-    body.style.setProperty("--sheet", Math.max(90, Math.min(h, innerHeight - 160)) + "px");
+    body.classList.toggle("sheet-closed", !open);
+    hud.querySelector("[data-hud=menu]").classList.toggle("on", open);
+    if (land.matches) { body.classList.remove("sheet-peek"); body.style.removeProperty("--sheet"); return; }
+    body.classList.remove("sheet-peek");
+    handle.querySelector("span").textContent = "收起 ▾";
+    body.style.setProperty("--sheet", open ? Math.max(200, Math.min(Math.round(innerHeight * 0.58), innerHeight - 160)) + "px" : "0px");
   }
   const relayout = () => { if (!raf) raf = requestAnimationFrame(layout); };
 
@@ -41,7 +37,7 @@
     body.classList.toggle("immersive", want);
     store.set(KEY, want ? "1" : "0");
     btn.textContent = want ? "⤡" : "⛶";
-    btn.title = want ? "退出全屏" : "全屏看小岛";
+    btn.title = want ? "退出游戏模式" : "全屏玩（游戏模式）";
     if (want) {
       manual = null;
       scrollTo(0, 0);
@@ -49,7 +45,7 @@
       const de = document.documentElement;
       if (user && de.requestFullscreen && !document.fullscreenElement && matchMedia("(pointer: coarse)").matches) de.requestFullscreen({ navigationUI: "hide" }).catch(() => {});
     } else {
-      body.classList.remove("sheet-peek");
+      body.classList.remove("sheet-peek", "sheet-closed");
       body.style.removeProperty("--sheet");
       if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
       if (user) scene.scrollIntoView({ block: "start" });
@@ -64,10 +60,70 @@
   handle.addEventListener("pointerup", (e) => {
     if (downY == null) return;
     const dy = e.clientY - downY; downY = null;
-    const open = wantOpen();
-    manual = dy > 24 ? "peek" : dy < -24 ? "open" : open ? "peek" : "open";
-    layout();
+    if (dy < -24) { manual = "open"; layout(); return; }
+    closeSheet();
   });
+  // 收起：顺手把打开的面板 / 托盘也关掉
+  function closeSheet() {
+    manual = "peek";
+    const S = window.NEST_SOCIAL;
+    if (S && S.panel && S.panel()) S.openPanel(S.panel());
+    for (const id of ["tray", "note-form"]) { const el = $("#" + id); if (el && !el.classList.contains("weapons")) el.hidden = true; }
+    layout();
+  }
+
+  /* ---------------- 游戏模式的屏幕按钮：摇杆（左下）、情境按钮（右下）、背包 / 图鉴 / ☰ */
+  const hud = document.createElement("div");
+  hud.className = "game-hud";
+  hud.innerHTML = `<div class="joy" aria-label="摇杆"><i></i></div>
+    <button type="button" class="act-btn" hidden></button>
+    <div class="hud-row"><button type="button" data-hud="bag" title="背包">🎒</button><button type="button" data-hud="book" title="图鉴">📖</button><button type="button" data-hud="menu" title="更多">☰</button></div>`;
+  scene.appendChild(hud);
+  const actBtn = hud.querySelector(".act-btn");
+  addEventListener("nest:near", (e) => {
+    const d = e.detail;
+    actBtn.hidden = !d;
+    if (d) { actBtn.textContent = d.label; actBtn.classList.remove("pulse"); void actBtn.offsetWidth; actBtn.classList.add("pulse"); }
+  });
+  actBtn.addEventListener("click", () => { const R = window.NEST3D; if (R && R.useNear) R.useNear(); });
+  hud.querySelector(".hud-row").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-hud]"); if (!b) return;
+    const S = window.NEST_SOCIAL, k = b.dataset.hud;
+    if (k === "menu") { if (wantOpen()) closeSheet(); else { manual = "open"; layout(); } return; }
+    if (S) { manual = null; if (S.panel() !== k) S.openPanel(k); }
+  });
+  // 摇杆：按住拖，松手停；按住期间每帧把方向交给 3D
+  const joy = hud.querySelector(".joy"), knob = joy.querySelector("i");
+  let jv = null, jraf = 0;
+  const joyTick = () => { jraf = 0; if (!jv) return; const R = window.NEST3D; if (R && R.steer) R.steer(jv.x, jv.y); jraf = requestAnimationFrame(joyTick); };
+  function joyAt(e) {
+    const r = joy.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2, R0 = r.width / 2;
+    let dx = (e.clientX - cx) / R0, dy = (e.clientY - cy) / R0;
+    const l = Math.hypot(dx, dy); if (l > 1) { dx /= l; dy /= l; }
+    knob.style.transform = `translate(${dx * R0 * 0.55}px, ${dy * R0 * 0.55}px)`;
+    jv = { x: dx, y: -dy };
+    if (!jraf) jraf = requestAnimationFrame(joyTick);
+  }
+  joy.addEventListener("pointerdown", (e) => { e.preventDefault(); joy.setPointerCapture(e.pointerId); joy.classList.add("on"); joyAt(e); });
+  joy.addEventListener("pointermove", (e) => { if (jv) joyAt(e); });
+  const joyEnd = () => { jv = null; joy.classList.remove("on"); knob.style.transform = ""; const R = window.NEST3D; if (R && R.steer) R.steer(0, 0); };
+  joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
+  // 电脑上：方向键 / WASD 也能走，空格 = 情境按钮
+  const keys = new Set();
+  const keyTick = () => {
+    if (!keys.size || !on()) return;
+    const x = (keys.has("ArrowRight") || keys.has("d") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("a") ? 1 : 0);
+    const y = (keys.has("ArrowUp") || keys.has("w") ? 1 : 0) - (keys.has("ArrowDown") || keys.has("s") ? 1 : 0);
+    const R = window.NEST3D; if (R && R.steer) R.steer(x, y);
+    requestAnimationFrame(keyTick);
+  };
+  addEventListener("keydown", (e) => {
+    if (!on() || /input|textarea/i.test((e.target && e.target.tagName) || "")) return;
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "w", "a", "s", "d"].includes(k)) { e.preventDefault(); if (!keys.size) requestAnimationFrame(keyTick); keys.add(k); }
+    if (k === " " && !actBtn.hidden && !(window.NEST_REEL && window.NEST_REEL.active())) { e.preventDefault(); actBtn.click(); }
+  });
+  addEventListener("keyup", (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys.delete(k); if (!keys.size) { const R = window.NEST3D; if (R && R.steer) R.steer(0, 0); } });
 
   new MutationObserver((recs) => {
     if (recs.some((r) => r.type === "attributes" && r.target.matches(".panel, #tray, #note-form, #who-pick"))) manual = null;
@@ -76,6 +132,6 @@
   addEventListener("resize", relayout);
   land.addEventListener("change", relayout);
 
-  window.NEST_VIEW = { set: (v) => setMode(!!v, true), immersive: on, layout: relayout };
+  window.NEST_VIEW = { set: (v) => setMode(!!v, true), immersive: on, layout: relayout, closeSheet };
   setMode(store.get(KEY) === "1", false);
 })();
