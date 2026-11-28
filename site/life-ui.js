@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=17";
-import * as L from "./lifedata.js?v=17";
-import * as DB from "./derbydata.js?v=17";
+import { FISH, FISH_IDS } from "./fishdata.js?v=18";
+import * as L from "./lifedata.js?v=18";
+import * as DB from "./derbydata.js?v=18";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -113,6 +113,10 @@ export function itemInfo(k) {
   const g = L.GOODS[k];
   return g ? { name: g[0], emoji: g[1], kind: "good", cat: g[2] } : { name: k, emoji: "❔", kind: "good" };
 }
+// 菜谱格子的名字："tomato" → 小番茄，"#fish" → 任意一条鱼
+const slotName = (x) => (x[0] === "#" ? `任意${L.GOOD_TAGS[x.slice(1)] || "东西"}` : itemInfo(x).name);
+const slotEmoji = (x) => (x[0] === "#" ? ({ "#fish": "🐟", "#shell": "🦐", "#veg": "🥬", "#fruit": "🍓", "#flower": "🌼" }[x] || "❔") : itemInfo(x).emoji);
+const bagLeft = () => { const b = {}; for (const [k, n] of Object.entries(life.bag)) if (!k.startsWith("d:") && n > 0) b[k] = n; return b; };
 const chip = (k, n) => { const i = itemInfo(k); return `${i.emoji} ${esc(i.name)}${n > 1 ? " ×" + n : ""}`; };
 const hours = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${m} 分钟`; };
 const petLook = (p) => { const looks = R().petLooks && R().petLooks(); const v = looks && looks[p.species] && looks[p.species].variants[p.variant]; return v ? v.name : ["一号色", "二号色", "三号色", "闪光"][p.variant]; };
@@ -164,8 +168,11 @@ async function handle(k, d, el) {
     case "sub": homeSub = d.v; renderHome(); if (R().homeFocus) R().homeFocus(d.v); break;
     case "pot": if (pot.length < 3 && countLeft(d.v) > 0) { pot.push(d.v); S.sfx("pop"); } renderHome(); break;
     case "unpot": pot.splice(Number(d.i), 1); renderHome(); break;
+    case "fillgo": { const pick = L.fillRecipe(d.v, bagLeft(), FISH); if (pick) pot = pick; homeSub = "cook"; renderHome(); if (R().homeFocus) R().homeFocus("cook"); break; }
+    case "fill": { const pick = L.fillRecipe(d.v, bagLeft(), FISH); if (pick) { pot = pick; S.sfx("pop"); } renderHome(); break; }
     case "cook": {
       if (pot.length < 2) { S.say("至少放两样食材进锅里"); break; }
+      if (L.matchRecipe(pot, FISH) === "dark" && !confirm("这几样凑不成菜，会做成一锅黑暗料理（食材会用掉）。还要开火吗？")) break;
       R().lifeFx && R().lifeFx("cook");
       const items = pot.slice();
       await act("cook", { items }, async (j) => {
@@ -326,9 +333,40 @@ function cookView() {
   const items = Object.keys(life.bag).filter((k) => !k.startsWith("d:") && life.bag[k] > 0);
   const slots = [0, 1, 2].map((i) => pot[i] ? `<button class="slot full" data-l="unpot" data-i="${i}">${itemInfo(pot[i]).emoji}<small>${esc(itemInfo(pot[i]).name)}</small></button>` : `<span class="slot">＋</span>`).join("");
   const goods = items.filter((k) => !k.startsWith("f:")), fish = items.filter((k) => k.startsWith("f:"));
-  const cell = (k) => `<button class="item ${countLeft(k) <= 0 ? "poor" : ""}" data-l="pot" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${countLeft(k)}</small></button>`;
-  return `<div class="potrow"><div class="pot">${slots}</div><button class="bigbtn" data-l="cook" ${pot.length < 2 ? "disabled" : ""}>🔥 开火</button></div>
-    <p class="muted small">放 2–3 样东西进锅里试试。组合对了会解锁新菜（第一次 +2 ⭐），不对……就是一锅黑暗料理 🌑</p>
+  // v18：锅里放了什么就提示能往哪道菜走；凑对了按钮直接写菜名，凑不成会先提醒
+  const known = (id) => !!life.recipes[id], R0 = L.RECIPES;
+  const exact = pot.length >= 2 ? L.matchRecipe(pot, FISH) : null;
+  const leads = pot.length ? L.recipeLeads(pot, FISH) : [];
+  // 每个方向还差的格子，用背包里剩下的东西能不能补上（能补上的排前面，格子上亮一下）
+  const finish = (missing) => {
+    const left = {}; for (const k of items) left[k] = countLeft(k);
+    const pick = [];
+    for (const m of missing) {
+      const k = Object.keys(left).filter((x) => left[x] > 0 && L.itemTags(x, FISH).tags.includes(m)).sort((a, b) => left[b] - left[a])[0];
+      if (!k) return null;
+      left[k]--; pick.push(k);
+    }
+    return pick;
+  };
+  for (const l of leads) l.fill = l.missing.length ? finish(l.missing) : [];
+  leads.sort((a, b) => (!!b.fill - !!a.fill) || a.missing.length - b.missing.length);
+  const useful = new Set();
+  for (const l of leads) if (l.fill) for (const m of l.missing) for (const k of items) if (countLeft(k) > 0 && L.itemTags(k, FISH).tags.includes(m)) useful.add(k);
+  const cell = (k) => `<button class="item ${countLeft(k) <= 0 ? "poor" : ""} ${pot.length && useful.has(k) ? "hintme" : ""}" data-l="pot" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${countLeft(k)}</small></button>`;
+  let btn = `🔥 开火`, cls = "", hint = "";
+  if (exact && exact !== "dark") { btn = known(exact) ? `🔥 做${R0[exact].name}` : `🔥 做一道新菜！`; cls = "go"; }
+  else if (exact === "dark") { btn = `🌑 开火（会做成黑暗料理）`; cls = "dark"; }
+  if (!pot.length) hint = `<p class="muted small">放 2–3 样东西进锅里。放进去以后，下面会提示还差什么；或者直接点「现在能做」里的菜</p>`;
+  else if (leads.length) {
+    const show = leads.filter((l) => l.missing.length).slice(0, 4);
+    hint = show.length ? `<div class="leads"><b>往这个方向：</b>${show.map((l) => `<span class="${l.fill ? "" : "far"}">${known(l.id) ? `${R0[l.id].emoji} ${R0[l.id].name}` : "❔ 新菜"} <small>还差 ${l.missing.map(slotName).join(" + ")}${l.fill ? " ✓背包里有" : "（背包里没有）"}</small></span>`).join("")}</div>` : "";
+  } else hint = `<p class="warn small">⚠️ 这几样凑不成任何菜，换一样试试（拿掉锅里的点一下就行）</p>`;
+  // 现在就能做的菜（用背包里的东西）
+  const bag = bagLeft();
+  const can = Object.keys(R0).map((id) => ({ id, pick: L.fillRecipe(id, bag, FISH) })).filter((x) => x.pick).sort((a, b) => known(a.id) - known(b.id));
+  const canRow = can.length ? `<h4>现在能做</h4><div class="cando">${can.map(({ id, pick }) => `<button data-l="fill" data-v="${id}">${known(id) ? `${R0[id].emoji} ${R0[id].name}` : `❔ <i>新菜</i>`}<small>${pick.map((k) => itemInfo(k).emoji).join("")}</small></button>`).join("")}</div>` : "";
+  return `<div class="potrow"><div class="pot">${slots}</div><button class="bigbtn ${cls}" data-l="cook" ${pot.length < 2 ? "disabled" : ""}>${btn}</button></div>
+    ${hint}${canRow}
     ${goods.length ? `<h4>食材</h4><div class="shop">${goods.map(cell).join("")}</div>` : ""}
     ${fish.length ? `<h4>鱼</h4><div class="shop">${fish.map(cell).join("")}</div>` : `<p class="muted small">钓到的鱼也能下锅（码头 / 水潭钓鱼）</p>`}
     ${!items.length ? `<p class="muted">背包空空的：去菜地收菜、钓鱼、出海，都能带回食材</p>` : ""}`;
@@ -362,12 +400,13 @@ async function fillPetNames() {
 }
 function recipesView() {
   const all = Object.entries(L.RECIPES);
-  const got = all.filter(([k]) => life.recipes[k]).length;
-  return `<p class="small">菜谱 ${got} / ${all.length}</p><div class="shop">${all.map(([k, r]) => {
+  const got = all.filter(([k]) => life.recipes[k]).length, bag = bagLeft();
+  const have = (x) => Object.keys(bag).some((k) => (L.itemTags(k, FISH) || { tags: [] }).tags.includes(x));
+  return `<p class="small">菜谱 ${got} / ${all.length} · 没做过的菜也写了要什么，✓ 是背包里现在有的</p><div class="shop">${all.map(([k, r]) => {
     const g = life.recipes[k];
-    const ing = r.in.map((x) => x[0] === "#" ? (L.GOOD_TAGS[x.slice(1)] || "?") : (g ? itemInfo(x).name : "？")).join(" + ");
-    return g ? `<div class="item"><span class="emo">${r.emoji}</span><b>${r.name}</b><small>${esc(ing)}</small><small>${tagName(r.tag)} · 做过 ${g.n} 次</small></div>`
-      : `<div class="item none"><span class="emo">❔</span><b>？？？</b><small>${esc(ing)}</small></div>`;
+    const ing = r.in.map((x) => `<span class="${have(x) ? "ok" : "no"}">${slotEmoji(x)} ${esc(slotName(x))}${have(x) ? " ✓" : ""}</span>`).join(" + ");
+    const can = !!L.fillRecipe(k, bag, FISH);
+    return `<div class="item ${g ? "" : "none"} rec"><span class="emo">${g ? r.emoji : "❔"}</span><b>${g ? r.name : "？？？"}</b><small class="ing">${ing}</small><small>${g ? `${tagName(r.tag)} · 做过 ${g.n} 次` : "还没做过 · 第一次做 +2 ⭐"}</small>${can ? `<button class="mini" data-l="fillgo" data-v="${k}">🍳 去做</button>` : ""}</div>`;
   }).join("")}</div>`;
 }
 function mailView() {

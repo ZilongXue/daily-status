@@ -189,6 +189,7 @@
     window.NEST_WHO = me; // scene3d 用：点草地时走的是谁的角色
     const herOnline = me === "her" || isOnline("her");
     window.NEST3D && window.NEST3D.setHer && window.NEST3D.setHer({ online: !!herOnline, asleep: s.asleep, mood: s.mood });
+    window.NEST3D && window.NEST3D.setPresence && window.NEST3D.setPresence({ me: me === "me" || isOnline("me"), her: !!herOnline });
     $("#her-status").innerHTML = herStatus(s, herOnline);
     syncWorld();
 

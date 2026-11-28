@@ -588,3 +588,41 @@ body.immersive .catch-card.lite { padding-top: calc(64px + env(safe-area-inset-t
 .view-chips button.on { background: #ffe08a; }
 .scene:not(.has3d) .view-chips, .scene.inside .view-chips, body.photo-on .view-chips { display: none; }
 body.immersive .view-chips { top: calc(54px + env(safe-area-inset-top)); }
+
+/* ================= v18 做饭提示 ================= */
+.pot + .bigbtn.go, .potrow .bigbtn.go { background: linear-gradient(135deg, #b8f0a8, #ffe9a8); box-shadow: 0 3px 0 #8ccf7a; }
+.potrow .bigbtn.dark { background: #e8e2ef; box-shadow: 0 3px 0 #c9bfd6; font-size: 14px; }
+.leads { display: flex; flex-wrap: wrap; gap: 6px; align-items: baseline; margin: 8px 0 2px; font-size: 13px; }
+.leads span { background: #fff6e0; border-radius: 10px; padding: 4px 8px; }
+.leads small { color: var(--muted); margin-left: 2px; }
+.warn { color: #c0573a; margin: 8px 0 2px; }
+.cando { display: flex; flex-wrap: wrap; gap: 6px; }
+.cando button { font: inherit; font-size: 13px; border: 0; border-radius: 12px; padding: 6px 10px; background: #fff; box-shadow: 0 2px 0 #f1d5c4; cursor: pointer; }
+.cando button i { font-style: normal; color: #9b59d0; font-weight: 700; }
+.cando button small { margin-left: 4px; letter-spacing: -2px; }
+.shop .item.hintme { box-shadow: 0 0 0 2px #7fcf6a, 0 2px 0 #f1d5c4; }
+.shop .item.rec .ing { line-height: 1.6; }
+.shop .item.rec .ing .no { opacity: .55; }
+.shop .item.rec .ing .ok { color: #3c8f3a; font-weight: 700; }
+.shop .item.rec.none { opacity: 1; }
+
+/* ================= v18 名牌 / 屏幕边上的箭头 ================= */
+.who-tags { position: absolute; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
+.who-tags[hidden], .scene:not(.has3d) .who-tags, body.photo-on .who-tags, .scene.inside .who-tags { display: none; }
+.who-tag { position: absolute; left: 0; top: 0; pointer-events: auto; border: 0; cursor: pointer; display: flex; flex-direction: column; align-items: center;
+  padding: 3px 9px 4px; border-radius: 12px; background: rgba(255,255,255,.9); box-shadow: 0 2px 8px rgba(0,0,0,.18); color: #4a3d5c; white-space: nowrap; line-height: 1.15; }
+.who-tag[hidden] { display: none; }
+.who-tag::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px; border: 5px solid transparent; border-top-color: rgba(255,255,255,.9); }
+.who-tag b { font: 800 12.5px ui-rounded, system-ui, "PingFang SC", sans-serif; }
+.who-tag small { font-size: 10.5px; color: #7b6d86; }
+.who-tag small:empty { display: none; }
+.who-tag[data-tag="her"]:not(.self) { background: #ffe3ee; } .who-tag[data-tag="her"]:not(.self)::after { border-top-color: #ffe3ee; }
+.who-tag.self { padding: 1px 7px 2px; opacity: .8; }
+.who-tag.self b { font-size: 11px; }
+.who-tag i { display: none; }
+.who-tag.edge { width: 38px; height: 38px; padding: 0; border-radius: 50%; justify-content: center; background: #fff; box-shadow: 0 0 0 2px #ff9ab8, 0 3px 10px rgba(0,0,0,.2); }
+.who-tag.edge::after { display: none; }
+.who-tag.edge b { font-size: 18px; }
+.who-tag.edge i { display: block; position: absolute; left: 50%; top: 50%; width: 0; height: 0; transform: rotate(var(--a, 0rad)) translateX(24px); }
+.who-tag.edge i::before { content: ""; position: absolute; left: -4px; top: -6px; border: 6px solid transparent; border-left: 8px solid #ff6f99; }
+.leads span.far { opacity: .55; }

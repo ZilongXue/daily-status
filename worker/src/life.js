@@ -18,6 +18,7 @@ import { FISH } from "../../site/fishdata.js";
 import {
   GOODS, RECIPES, DARK_DISH, EGG_FEEDS, EGG_MIN_HOURS, INCUBATOR_SLOTS, HATCH, PETS, SHINY_P, EGG_PATTERNS,
   MOVE_IN, VISITORS, VISIT_REWARD, VOYAGE, VOYAGE_EGG_P, VOYAGE_FISH_P, EVENTS, EVENT_P, EVENT_HOURS, BOOK_MILESTONES, STARTER,
+  itemTags as itemTagsFor, matchRecipe as matchRecipeFor,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -76,37 +77,8 @@ export async function bagAdd(env, items) {
 }
 
 // ---------------------------------------------------------------- 料理
-function itemTags(k) {
-  if (k.startsWith("f:")) {
-    const f = FISH[k.slice(2)];
-    if (!f) return null;
-    return { tags: [k.slice(2), f.food === "shell" ? "#shell" : f.food === "fish" ? "#fish" : "#inedible"], pond: f.spot === "pool" };
-  }
-  if (k.startsWith("d:")) return { tags: ["#dish"] };
-  const g = GOODS[k];
-  return g ? { tags: [k, "#" + g[2]] } : null;
-}
-function matchRecipe(items) {
-  const info = items.map(itemTags);
-  if (info.some((x) => !x)) return null;
-  const cands = Object.entries(RECIPES).filter(([, r]) => r.in.length === items.length)
-    .sort((a, b) => b[1].in.filter((x) => x[0] !== "#").length - a[1].in.filter((x) => x[0] !== "#").length);
-  for (const [id, r] of cands) {
-    const used = new Array(items.length).fill(false);
-    const ok = (si) => {
-      if (si === r.in.length) return true;
-      for (let i = 0; i < items.length; i++) {
-        if (used[i] || !info[i].tags.includes(r.in[si])) continue;
-        used[i] = true;
-        if (ok(si + 1)) return true;
-        used[i] = false;
-      }
-      return false;
-    };
-    if (ok(0)) return id;
-  }
-  return "dark";
-}
+const itemTags = (k) => itemTagsFor(k, FISH);
+const matchRecipe = (items) => matchRecipeFor(items, FISH);
 export const dishInfo = (key) => {
   const [, id, pond] = key.split(":");
   const r = id === "dark" ? DARK_DISH : RECIPES[id];

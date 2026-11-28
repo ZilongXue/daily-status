@@ -51,6 +51,68 @@ export const RECIPES = {
 };
 export const DARK_DISH = { id: "dark", name: "黑暗料理", emoji: "🌑", tag: "dark", q: 0 };
 
+// 配菜规则（网页和后端共用；FISH 由调用方传进来，这个文件不 import 别的）
+// 每样东西有哪些"标签"：具体 id + 分类（#veg / #fish / #shell …）
+export function itemTags(k, FISH) {
+  if (k.startsWith("f:")) {
+    const f = FISH[k.slice(2)];
+    if (!f) return null;
+    return { tags: [k.slice(2), f.food === "shell" ? "#shell" : f.food === "fish" ? "#fish" : "#inedible"], pond: f.spot === "pool" };
+  }
+  if (k.startsWith("d:")) return { tags: ["#dish"] };
+  const g = GOODS[k];
+  return g ? { tags: [k, "#" + g[2]] } : null;
+}
+// items 能不能一一对上菜谱的格子（full：格子要正好用完；否则 items 只要能放进一部分格子）→ 没对上的格子
+function fitSlots(slots, info) {
+  const used = new Array(slots.length).fill(false);
+  const go = (i) => {
+    if (i === info.length) return true;
+    for (let j = 0; j < slots.length; j++) {
+      if (used[j] || !info[i].tags.includes(slots[j])) continue;
+      used[j] = true;
+      if (go(i + 1)) return true;
+      used[j] = false;
+    }
+    return false;
+  };
+  return go(0) ? slots.filter((_, j) => !used[j]) : null;
+}
+// 锅里正好是这些 → 哪道菜（对不上就是黑暗料理）；具体食材多的菜谱优先
+export function matchRecipe(items, FISH) {
+  const info = items.map((k) => itemTags(k, FISH));
+  if (info.some((x) => !x)) return null;
+  const cands = Object.entries(RECIPES).filter(([, r]) => r.in.length === items.length)
+    .sort((a, b) => b[1].in.filter((x) => x[0] !== "#").length - a[1].in.filter((x) => x[0] !== "#").length);
+  for (const [id, r] of cands) { const left = fitSlots(r.in, info); if (left && !left.length) return id; }
+  return "dark";
+}
+// 锅里放了一部分 → 还能往哪些菜走，各自还差哪几格（给网页提示用）
+export function recipeLeads(items, FISH) {
+  const info = items.map((k) => itemTags(k, FISH));
+  if (info.some((x) => !x)) return [];
+  const out = [];
+  for (const [id, r] of Object.entries(RECIPES)) {
+    if (items.length > r.in.length) continue;
+    const left = fitSlots(r.in, info);
+    if (left) out.push({ id, missing: left });
+  }
+  return out.sort((a, b) => a.missing.length - b.missing.length);
+}
+// 用背包里的东西凑这道菜：返回放进锅里的具体东西（凑不齐返回 null）。分类格子优先用数量多的
+export function fillRecipe(id, bag, FISH) {
+  const r = RECIPES[id];
+  if (!r) return null;
+  const left = { ...bag }, pick = [];
+  const slots = r.in.slice().sort((a, b) => (a[0] === "#") - (b[0] === "#")); // 先填具体的
+  for (const sl of slots) {
+    const ks = Object.keys(left).filter((k) => left[k] > 0 && !k.startsWith("d:") && (itemTags(k, FISH) || { tags: [] }).tags.includes(sl)).sort((a, b) => left[b] - left[a]);
+    if (!ks.length) return null;
+    left[ks[0]]--; pick.push(ks[0]);
+  }
+  return pick;
+}
+
 // 用了水潭里的鱼做菜，额外带 "pond" 口味（孵六角恐龙）
 // ---------------------------------------------------------------- 宠物蛋
 // 喂 3 次菜就能孵；孵什么看喂过的口味里哪个最多（平手或没有 → 小黄鸭）。两个人都喂过，闪光概率翻倍。

@@ -4,13 +4,13 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildPet, SPECIES } from "./pet3d.js?v=17";
-import { buildDino } from "./dino3d.js?v=17";
-import { createDecor, encodePos } from "./decor3d.js?v=17";
-import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=17";
-import { MAP, POOL } from "./island3d.js?v=17";
-import { createBatcher } from "./batch3d.js?v=17";
-import { glowSprite, season } from "./home3d.js?v=17";
+import { buildPet, SPECIES } from "./pet3d.js?v=18";
+import { buildDino } from "./dino3d.js?v=18";
+import { createDecor, encodePos } from "./decor3d.js?v=18";
+import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=18";
+import { MAP, POOL } from "./island3d.js?v=18";
+import { createBatcher } from "./batch3d.js?v=18";
+import { glowSprite, season } from "./home3d.js?v=18";
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -48,7 +48,7 @@ let pixelMode = store.get("nest.pixel") === "px";
 	}` + src.slice(b);
 }
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power" });
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: "low-power", stencil: true }); // stencil：角色被挡住时透出轮廓（v18）
 // 线上不查着色器编译日志（查日志会逼 GPU 当场编完，手机上加载时一卡一卡的）；本地开发照查
 renderer.debug.checkShaderErrors = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && !new URLSearchParams(location.search).has("fastshader");
 renderer.setClearColor(0x000000, 0);
@@ -386,11 +386,24 @@ function balanceLights() {
 }
 // 新模块（小岛生活、扭蛋菜地、小游戏）加进来以后，先停画几帧，在后台把它们的着色器编好（手机支持并行编译时界面不卡），最多停 3 秒
 let warming = false;
+// （自己轮询而不用 renderer.compileAsync：它在编译途中有材质被释放时会在定时器里抛错，而且永远不 resolve）
+function compileQuiet() {
+  let mats;
+  try { mats = renderer.compile(scene, camera); } catch (e) { return Promise.resolve(); }
+  if (!mats || !renderer.extensions.has("KHR_parallel_shader_compile")) return Promise.resolve();
+  return new Promise((res) => {
+    const tick = () => {
+      let pending = 0;
+      mats.forEach((m) => { const pr = renderer.properties.get(m).currentProgram; if (pr && pr.isReady && !pr.isReady()) pending++; });
+      if (pending) setTimeout(tick, 16); else res();
+    };
+    tick();
+  });
+}
 function warmUp(max = 3000) {
-  if (!renderer.compileAsync) return Promise.resolve();
   warming = true;
   balanceLights();
-  return Promise.race([renderer.compileAsync(scene, camera).catch(() => {}), new Promise((r) => setTimeout(r, max))]).then(() => { warming = false; });
+  return Promise.race([compileQuiet(), new Promise((r) => setTimeout(r, max))]).then(() => { warming = false; });
 }
 const idle = () => new Promise((r) => (window.requestIdleCallback ? requestIdleCallback(() => r(), { timeout: 800 }) : setTimeout(r, 120)));
 
@@ -453,6 +466,7 @@ function setSpecies(k) {
   tappables.push(pet.root);
   placePet(true);
   castShadows();
+  if (typeof xray === "function") xray(pet.root, 0xffe08a);
   document.querySelectorAll("[data-species]").forEach((b) => b.classList.toggle("on", b.dataset.species === kind));
   dispatchEvent(new CustomEvent("nest:species", { detail: { kind } }));
 }
@@ -461,7 +475,7 @@ const GACHA_IDS = new Set(["paper_lantern", "pinwheel", "mushroom_lamp", "bird_h
   "xmas_tree", "reindeer", "gingerbread", "snow_family", "candy_lane"]);
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id),
-  build: async (id) => (await import("./gacha3d.js?v=17")).buildGachaDecor(id, { toon, outlined }),
+  build: async (id) => (await import("./gacha3d.js?v=18")).buildGachaDecor(id, { toon, outlined }),
 } });
 
 /* ---------------------------------------------------------------- state from data */
@@ -608,7 +622,7 @@ renderer.domElement.addEventListener("wheel", (e) => {
 }, { passive: false });
 // 视角（v17）：viewTarget = 用户自己挪到 / 双击飞到的看点（null = 看岛中心）；tiltReq = 想要的俯仰角（越小越俯视）；
 // topDown = 挖宝时自动俯视；follow = 镜头跟着自己的角色
-let viewTarget = null, tiltReq = null, topDown = false, followMe = false, tiltBase = 1.13;
+let viewTarget = null, tiltReq = null, topDown = false, followMe = false, followWho = null, tiltBase = 1.13;
 const ISLAND_PAN = 4.2;
 function panBy(dx, dy) {
   const h = host.clientHeight || 400;
@@ -621,7 +635,7 @@ function panBy(dx, dy) {
   const flat = new THREE.Vector2(base.x - baseTarget.x, base.z - baseTarget.z);
   if (flat.length() > ISLAND_PAN) flat.setLength(ISLAND_PAN);
   viewTarget = new THREE.Vector3(baseTarget.x + flat.x, 0.35, baseTarget.z + flat.y);
-  followMe = false;
+  followMe = false; followWho = null;
   controls.autoRotate = false; clearTimeout(resumeTimer);
 }
 // 俯仰范围：沉浸模式 / 电脑上可以上下拖调俯仰；普通模式手机上竖着划是滚页面，所以锁住（俯视按钮、挖宝时例外）
@@ -633,6 +647,7 @@ function applyPolar() {
   else controls.minPolarAngle = controls.maxPolarAngle = tiltBase;
 }
 function setView(kind) {
+  followWho = null;
   if (kind === "all") { viewTarget = null; followMe = false; setZoom(1); tiltReq = tiltBase; topDown = false; }
   if (kind === "top") { viewTarget = null; followMe = false; setZoom(0.95); tiltReq = 0.36; topDown = true; }
   if (kind === "me") { viewTarget = null; followMe = true; setZoom(0.55); tiltReq = Math.min(tiltBase, 0.95); topDown = false; }
@@ -643,7 +658,7 @@ function setView(kind) {
 }
 function flyTo(p) {
   viewTarget = new THREE.Vector3(p.x, Math.max(0.35, p.y || 0), p.z);
-  followMe = false;
+  followMe = false; followWho = null;
   if (userZoom > 0.62) setZoom(0.55);
   controls.autoRotate = false; clearTimeout(resumeTimer);
   syncViewBtns(null);
@@ -993,6 +1008,7 @@ function loop(now) {
   const c1 = performance.now();
   balanceLights();
   renderer.render(scene, camera);
+  syncTags();
   if (PERF) perfTick(gap, c1 - c0, performance.now() - c1);
   adapt(gap, now);
 }
@@ -1038,7 +1054,7 @@ if (quality) applyQuality(false); // 上次在这台设备上降过档（尺寸�
 
 // ?perf：右上角显示帧率 / 绘制次数 / 三角形数（?perf=max 不限 45fps，看极限）。平时不开，零开销。
 const PERF = params.has("perf"), PERF_MAX = params.get("perf") === "max";
-if (PERF) { window.__scene = scene; window.__renderer = renderer; } // 只在 ?perf 下暴露，方便在控制台拆分开销
+if (PERF) { window.__scene = scene; window.__renderer = renderer; window.__camera = camera; window.__controls = controls; window.__THREE = THREE; } // 只在 ?perf 下暴露，方便在控制台拆分开销
 let perfBox = null, perfAcc = { n: 0, gap: 0, js: 0, rd: 0 };
 function perfTick(gap, js, rd) {
   const a = perfAcc;
@@ -1083,8 +1099,9 @@ function focusCamera() {
     if (viewTarget) { wantT = viewTarget; follow = true; }
     // 拉近了（或者点了"跟着我"）：镜头跟着自己的角色（他是小恐龙，她是小猫），越近跟得越紧
     else if (userZoom < 0.8 || followMe) {
-      const k = cast && window.NEST_WHO === "her" ? (cast.kitten.root || cast.kitten) : pet && pet.root;
-      if (k) { follow = true; wantT = new THREE.Vector3(k.position.x, 0.55, k.position.z).lerp(baseTarget, Math.max(0, (userZoom - 0.4) / 0.4) * 0.5); }
+      const who = followWho || (window.NEST_WHO === "her" ? "her" : "me");
+      const k = who === "her" ? cast && cast.kittenHead() : pet && pet.root.getWorldPosition(new THREE.Vector3());
+      if (k) { follow = true; wantT = new THREE.Vector3(k.x, 0.55, k.z).lerp(baseTarget, followMe ? 0 : Math.max(0, (userZoom - 0.4) / 0.4) * 0.5); }
     }
   }
   const active = fishing || !!focusReq || follow;
@@ -1106,9 +1123,9 @@ function focusCamera() {
 /* ---------------------------------------------------------------- 视角按钮：全景 / 俯视 / 跟着我 */
 const viewBox = document.createElement("div");
 viewBox.className = "view-chips";
-viewBox.innerHTML = `<button type="button" data-view="all" title="全景">🏝</button><button type="button" data-view="top" title="俯视">🗺</button><button type="button" data-view="me" title="跟着我">🎯</button>`;
+viewBox.innerHTML = `<button type="button" data-view="all" title="全景">🏝</button><button type="button" data-view="top" title="俯视">🗺</button><button type="button" data-view="me" title="跟着我">🎯</button><button type="button" data-view="find" title="找对方">🔍</button>`;
 sceneEl.appendChild(viewBox);
-viewBox.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (b) setView(b.dataset.view); });
+viewBox.addEventListener("click", (e) => { const b = e.target.closest("[data-view]"); if (!b) return; if (b.dataset.view === "find") findWho(window.NEST_WHO === "her" ? "me" : "her"); else setView(b.dataset.view); });
 function syncViewBtns(k) { viewBox.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.view === k)); }
 
 /* ---------------------------------------------------------------- buttons */
@@ -1134,12 +1151,109 @@ const dinoApi = {
     walkTo.copy(p).setY(0); arriveCb = res;
   }),
 };
-const castReady = import("./cast3d.js?v=17").then(({ createCast }) => {
+const castReady = import("./cast3d.js?v=18").then(({ createCast }) => {
   cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
   castActors.push(cast.kitten.root, cast.pony.root);
+  if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__cast = cast; // 本地测试用
   castShadows();
   return cast;
 }).catch((e) => { console.warn("cast3d", e); return null; });
+
+/* ---------------------------------------------------------------- v18 找人：名牌、透视轮廓、屏幕边上的箭头、「找她」 */
+// 透视轮廓：角色本体写模板值 1（而且排在别的不透明物体之后画，所以只有真正露出来的像素才写）；
+// 再给最大的几块身体挂一层"只在被挡住的地方画"的半透明色块（深度比别人远 + 模板不是 1）
+function xray(root, color) {
+  const meshes = [];
+  root.traverse((o) => {
+    if (o.userData.xray) return;
+    if (!o.isMesh || !o.material || o.material.side === THREE.BackSide) return;
+    for (const m of [].concat(o.material)) Object.assign(m, { stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+    o.renderOrder = 5;
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    meshes.push(o);
+  });
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthWrite: false, depthFunc: THREE.GreaterDepth, fog: false,
+    stencilWrite: true, stencilRef: 1, stencilFunc: THREE.NotEqualStencilFunc, stencilWriteMask: 0 });
+  const wr = (o) => { const sc = new THREE.Vector3(); o.getWorldScale(sc); return o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z); };
+  meshes.sort((a, b) => wr(b) - wr(a)).slice(0, 8).forEach((o) => {
+    if (o.children.some((c) => c.userData.xray)) return;
+    const x = new THREE.Mesh(o.geometry, mat);
+    x.userData.xray = true; x.renderOrder = 6; x.raycast = () => {};
+    o.add(x);
+  });
+}
+if (pet) xray(pet.root, 0xffe08a);
+castReady.then((c) => { if (c) xray(c.kitten.root, 0xffb3cf); });
+
+const tagBox = document.createElement("div");
+tagBox.className = "who-tags";
+sceneEl.appendChild(tagBox);
+const tagEls = {};
+for (const w of ["me", "her"]) {
+  const el = document.createElement("button");
+  el.type = "button"; el.className = "who-tag"; el.dataset.tag = w;
+  el.innerHTML = `<b></b><small></small><i></i>`;
+  el.addEventListener("click", (e) => { e.stopPropagation(); findWho(w); });
+  tagBox.appendChild(el); tagEls[w] = el;
+}
+let presence = { me: true, her: false }, tagW = 0, tagH = 0;
+const herName = () => (window.NEST && window.NEST.data && window.NEST.data.names && window.NEST.data.names.her) || "她";
+function actorHead(w) {
+  if (w === "her") return cast ? cast.kittenHead() : null;
+  return pet ? headWorld() : null;
+}
+function actorStatus(w) {
+  if (w === "her") {
+    if (!cast) return "";
+    if (cast.fishing("her")) return "🎣 钓鱼中";
+    const st = cast.herState();
+    if (!presence.her) return "💤 不在岛上";
+    if (st.asleep) return "😴 睡着了";
+    return "🟢 在岛上";
+  }
+  if (cast && cast.fishing("me")) return "🎣 钓鱼中";
+  if (mood === "sleep") return "😴 睡着了";
+  if (!presence.me) return "💤 不在岛上";
+  return "🟢 在岛上";
+}
+function syncTags() {
+  const viewer = window.NEST_WHO === "her" ? "her" : "me";
+  const hide = !!(life3d && life3d.inside()) || !!edit;
+  tagBox.hidden = hide;
+  if (hide) return;
+  tagW = host.clientWidth; tagH = host.clientHeight;
+  for (const w of ["me", "her"]) {
+    const el = tagEls[w], h = actorHead(w);
+    if (!h) { el.hidden = true; continue; }
+    el.hidden = false;
+    const self = w === viewer;
+    const p = h.clone().project(camera);
+    let x = (p.x + 1) / 2 * tagW, y = (1 - p.y) / 2 * tagH;
+    const behind = p.z > 1, m = 26, top = 60;
+    const off = behind || x < m || x > tagW - m || y < top || y > tagH - 40;
+    el.classList.toggle("edge", off);
+    el.classList.toggle("self", self);
+    el.querySelector("b").textContent = off ? (w === "her" ? "🐱" : "🦖") : self ? "我" : w === "her" ? herName() : "Zilong";
+    el.querySelector("small").textContent = off || self ? "" : actorStatus(w);
+    if (off) {
+      // 夹到屏幕边上，箭头指向角色所在的方向
+      let dx = x - tagW / 2, dy = y - tagH / 2;
+      if (behind) { dx = -dx; dy = -dy; }
+      const k = Math.min((tagW / 2 - m) / Math.abs(dx || 1e-6), (tagH / 2 - top) / Math.abs(dy || 1e-6));
+      x = tagW / 2 + dx * k; y = tagH / 2 + dy * k;
+      el.style.setProperty("--a", Math.atan2(dy, dx) + "rad");
+    }
+    el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, ${off ? "-50%" : "-100%"})`;
+  }
+}
+// 「找她 / 找他」：镜头飞过去并跟着那个角色
+function findWho(w) {
+  followWho = w;
+  viewTarget = null; followMe = true;
+  setZoom(0.55);
+  controls.autoRotate = false; clearTimeout(resumeTimer);
+  syncViewBtns(w === (window.NEST_WHO === "her" ? "her" : "me") ? "me" : "find");
+}
 
 /* ---------------------------------------------------------------- 布置模式：点一件装饰选中，拖到草地上任意位置，↻ 转 45° */
 let edit = null;
@@ -1193,6 +1307,8 @@ window.NEST3D = {
   leaveDock: (who) => cast && cast.leaveDock(who),
   pullFish: () => cast && cast.pull(),
   setKing: (k) => cast && cast.setKing(k),
+  setPresence: (p) => { presence = { ...presence, ...p }; },
+  findWho: (w) => findWho(w),
   fishSpot: () => (cast ? cast.localSpot() : null),
   fishBusy: () => !!(cast && cast.localBusy()),
   leaveFish: () => (cast ? cast.leaveLocal() : Promise.resolve()),
@@ -1201,7 +1317,7 @@ window.NEST3D = {
   // v15 小岛生活：宠物 / 岛民 / 小船 / 突发事件 / 远方小岛 / 小木屋室内 / 拍照
   lifeReady: castReady.then(() => warmUp()).then(idle).then(async () => {
     try {
-      const { createLife3D } = await import("./life3d.js?v=17");
+      const { createLife3D } = await import("./life3d.js?v=18");
       life3d = createLife3D({ scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       castShadows();
@@ -1227,7 +1343,7 @@ window.NEST3D = {
   extrasReady: castReady.then(async (c) => {
     await window.NEST3D.lifeReady; await idle(); // 一个一个来，别挤在同一帧里初始化
     try {
-      const { createExtras } = await import("./extras3d.js?v=17");
+      const { createExtras } = await import("./extras3d.js?v=18");
       extras = await createExtras({ world, toon, outlined, tag, W, cast: c, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
       await warmUp();
     } catch (e) { console.warn("extras", e); }
@@ -1246,7 +1362,7 @@ window.NEST3D = {
     if (!c) return null;
     await window.NEST3D.extrasReady; await idle();
     try {
-      const { createPlay } = await import("./play3d.js?v=17");
+      const { createPlay } = await import("./play3d.js?v=18");
       play = createPlay({ world, toon, outlined, W, cast: c, dino: dinoApi, setFocus, clearFocus, DOCK });
       castShadows();
       await warmUp();
