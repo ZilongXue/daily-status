@@ -104,11 +104,25 @@ $("#logout").addEventListener("click", (ev) => {
   location.reload();
 });
 
-// 每 10 分钟悄悄刷新一次（页面在前台时）
-setInterval(async () => {
+// 悄悄刷新数据：
+//   - 页面在前台时，距离上次拉取满 10 分钟就再拉一次（每分钟看一眼；后台被系统冻住的计时器回来也能接上）；
+//   - 每次切回前台 / 网络恢复，只要上次拉取超过 1 分钟就马上拉一次；
+//   - 在后台待了 3 小时以上再回来：整页重新加载，顺便拿到新版本的代码（有离线缓存，很快）。
+// 安卓 App 和"装到桌面"的网页会在后台一直活着、好几天都不重新加载；以前只靠一个 10 分钟的定时器，
+// 每次只打开两三分钟的话基本等不到它，看到的就一直是旧数据。
+let lastFetch = Date.now(), hiddenAt = 0;
+async function refreshData() {
   if (document.hidden || !KEY || !DATA) return;
+  lastFetch = Date.now();
   try { BLOB = await fetchBlob(); show(await decrypt(KEY, BLOB), true); } catch {}
-}, 10 * 60 * 1000);
+}
+setInterval(() => { if (Date.now() - lastFetch >= 10 * 60 * 1000) refreshData(); }, 60 * 1000);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (hiddenAt && Date.now() - hiddenAt > 3 * 3600 * 1000) { location.reload(); return; }
+  if (Date.now() - lastFetch > 60 * 1000) refreshData();
+});
+addEventListener("online", () => { if (Date.now() - lastFetch > 60 * 1000) refreshData(); });
 setInterval(() => DATA && renderClocks(DATA), 30 * 1000);
 
 /* ---------------------------------------------------------------- time helpers */
@@ -222,11 +236,15 @@ function say(text) {
   b.style.animation = "none"; void b.offsetWidth; b.style.animation = "";
 }
 
+let firstLine = "";
 function renderScene(d, quiet) {
   const wrap = $("#pet-wrap");
   const mood = moodOf(d);
   wrap.className = "pet-wrap mood-" + (mood === "sleep" ? "tired" : mood);
-  if (!quiet) { lineIdx = 0; say(lines(d)[0]); }
+  // 静默刷新时，数据变了（比如早上恢复分出来了）气泡也跟着换，不然顶上一直挂着旧的那句
+  const first = lines(d)[0];
+  if (!quiet || first !== firstLine) { lineIdx = 0; say(first); }
+  firstLine = first;
   renderPokes();
 }
 
