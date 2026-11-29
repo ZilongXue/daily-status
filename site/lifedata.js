@@ -49,6 +49,8 @@ export const RECIPES = {
   pearl_pudding: { name: "珍珠布丁", emoji: "🍮", in: ["pearl", "milk", "honey"], tag: "star", q: 3 },
   xmas_cookie: { name: "圣诞花饼干", emoji: "🎄", in: ["poinsettia", "sunflower"], tag: "flower", q: 2 },
   usucha: { name: "樱花薄茶", emoji: "🍵", in: ["matcha", "sakura"], tag: "flower", q: 2 }, // 樱花岛茶屋的茶道也能做（v21）
+  mallow: { name: "烤棉花糖", emoji: "🍢", in: ["honey", "milk"], tag: "cold", q: 2 }, // 雪岛篝火上也能烤（v25）
+  lava_fish: { name: "熔岩烤鱼", emoji: "🐟", in: ["#fish", "chili", "salt"], tag: "hot", q: 3 }, // 火山岛熔岩石上只要一条鱼（v25）
   // v22 新菜：把背包里囤着的作物、河豚、星星碎片用掉
   pumpkin_pie: { name: "南瓜派", emoji: "🥧", in: ["pumpkin", "honey"], tag: "sweet", q: 2 },
   veg_stew: { name: "蔬菜炖锅", emoji: "🍲", in: ["#veg", "#veg", "#veg"], tag: "land", q: 2 },
@@ -254,6 +256,14 @@ export const NATIVES = {
   kitsune: { name: "狐狸巫女", emoji: "🦊", isle: "sakura", hi: ["欢迎来参拜～", "今天也要好好许愿哦"], thanks: "谢谢！愿神明保佑你们", wants: ["d:sakura_mochi", "d:flower_tea", "d:usucha", "sakura*2"], gift: ["sakura", "matcha", "honey"] },
   tanuki: { name: "狸猫茶师", emoji: "🦝", isle: "sakura", hi: ["来喝杯茶吗？", "茶要慢慢喝才香"], thanks: "好东西！下次请你喝茶", wants: ["matcha*1", "f:petal", "f:dango", "d:matcha_latte"], gift: ["matcha", "rice", "milk"] },
   maneki: { name: "招财猫", emoji: "🐱", isle: "sakura", hi: ["欢迎光临～", "招财进宝！"], thanks: "生意兴隆！这个送你", wants: ["honey*2", "strawberry*2", "rice*2", "d:onigiri"], gift: ["strawberry", "honey", "sakura"] },
+  // 雪岛（v25）
+  penguin: { name: "企鹅店长", emoji: "🐧", isle: "snow", egg: "snow", hi: ["欢迎来冬日小铺～", "外面好冷，进来看看吧"], thanks: "谢谢！这个送你暖暖手", wants: ["f:icecube", "f:glassfish", "d:sushi", "salt*2"], gift: ["snowberry", "milk", "salt"] },
+  polarbear: { name: "北极熊大叔", emoji: "🐻‍❄️", isle: "snow", egg: "snow", hi: ["来杯热可可吧", "炉子刚生好火"], thanks: "好孩子！带点回去喝", wants: ["d:hot_cocoa", "honey*2", "d:snow_icecream", "d:fish_soup"], gift: ["milk", "honey", "snowberry"] },
+  reindeer: { name: "驯鹿向导", emoji: "🦌", isle: "snow", egg: "snow", hi: ["要滑雪橇吗？抓稳哦", "山顶的风景最好"], thanks: "呦呦！这个给你", wants: ["carrot*2", "d:salad", "snowberry*2", "d:snow_parfait"], gift: ["snowberry", "carrot", "milk"] },
+  // 火山岛（v25）
+  parrot: { name: "鹦鹉老板", emoji: "🦜", isle: "volcano", egg: "flame", hi: ["阿罗哈！欢迎光临", "今天的椰子特别甜"], thanks: "太棒啦！拿着拿着", wants: ["corn*2", "d:fruit_bowl", "watermelon*1", "sunflower*2"], gift: ["chili", "cocoa", "watermelon"] },
+  capybara: { name: "水豚", emoji: "🦫", isle: "volcano", egg: "flame", hi: ["……泡温泉真舒服……", "要一起泡吗……"], thanks: "……谢谢……送你……", wants: ["d:melon_juice", "watermelon*1", "d:hot_cocoa", "pumpkin*1"], gift: ["cocoa", "honey", "pumpkin"] },
+  trike: { name: "三角龙博士", emoji: "🦕", isle: "volcano", egg: "flame", hi: ["今天也挖到好东西了吗？", "化石可是很娇气的"], thanks: "有了这个，研究又能前进一步！", wants: ["d:hotpot", "chili*2", "d:spicy_shell", "f:lavafish"], gift: ["chili", "cocoa", "starbit"] },
 };
 export const NATIVE_REWARD = { stars: 2, eggP: 0.12 };
 export const RESIDENT_HI = { stars: 1 }; // 主岛搬来的岛民去别的岛玩：每人每天打招呼一次
@@ -265,3 +275,46 @@ export const JP_SHOP = {
   mini_torii: { name: "小鸟居", emoji: "⛩️", price: 20 },
   koi_pond: { name: "锦鲤小池", emoji: "🎏", price: 25 },
 };
+
+// ---------------------------------------------------------------- 雪岛 2.0（v25）
+// 滑雪橇：按当天最好成绩给星（每档只给一次），破个人纪录再 +2（每天一次）
+export const SLED = { tiers: [[60, 1], [120, 2], [200, 3]], record: 2, maxScore: 999 };
+// 篝火烤棉花糖：每人每天 2 串，烤得金黄（q ≥ 0.75）+1 ⭐
+export const ROAST = { perDay: 2, good: 0.75, star: 1 };
+// 看极光：夜里才有；每人每天 +1 ⭐，两个人同一天都看过再 +3
+export const AURORA = { stars: 1, both: 3 };
+// 冬日小铺（企鹅店长）：北欧风装饰，买了摆在主岛上
+export const SNOW_SHOP = {
+  snowman_mini: { name: "小雪人", emoji: "⛄", price: 12 },
+  ice_lantern: { name: "冰灯", emoji: "🧊", price: 10 },
+  sled_mini: { name: "小雪橇", emoji: "🛷", price: 15 },
+  fir_lights: { name: "彩灯冷杉", emoji: "🎄", price: 20 },
+  igloo_mini: { name: "小冰屋", emoji: "🏠", price: 25 },
+};
+
+// ---------------------------------------------------------------- 火山岛 2.0（v25）
+// 化石挖掘：每人每天挖一次，最多挖出 2 块；两个人一起拼一具骨架（6 块），拼齐换下一种
+export const FOSSIL_PARTS = { skull: "头骨", spine: "脊椎", ribs: "肋骨", tail: "尾巴", arms: "前腿", legs: "后腿" };
+export const FOSSILS = [
+  { id: "trex", name: "霸王龙", emoji: "🦖" },
+  { id: "trike", name: "三角龙", emoji: "🦕" },
+  { id: "stego", name: "剑龙", emoji: "🦕" },
+];
+export const DIG = { perDay: 1, maxFind: 2, doneStars: 10, partStars: 1 };
+// 熔岩烧烤：用一条鱼（或虾蟹贝），烤得好（q ≥ 0.7）+1 ⭐
+export const GRILL = { good: 0.7, star: 1 };
+// 提基小铺（鹦鹉老板）：热带风装饰
+export const VOLC_SHOP = {
+  tiki_torch: { name: "提基火把", emoji: "🔥", price: 10 },
+  tiki_mask: { name: "提基图腾", emoji: "🗿", price: 15 },
+  palm_mini: { name: "小椰子树", emoji: "🌴", price: 12 },
+  lava_lamp: { name: "熔岩石灯", emoji: "🌋", price: 20 },
+  palm_hammock: { name: "椰林吊床", emoji: "🏝️", price: 25 },
+};
+// 每座岛的小卖部 + 看店的岛民（看店的委托也放在小卖部界面里）
+export const ISLE_SHOPS = {
+  sakura: { title: "🏮 小卖部", keeper: "maneki", items: JP_SHOP, hi: "都是从京都进的好货喵～" },
+  snow: { title: "🏪 冬日小铺", keeper: "penguin", items: SNOW_SHOP, hi: "都是北边小镇手工做的～" },
+  volcano: { title: "🏝 提基小铺", keeper: "parrot", items: VOLC_SHOP, hi: "阿罗哈！热带好货，样样都有！" },
+};
+

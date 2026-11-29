@@ -25,8 +25,12 @@
     snow: ["下雪天", "❄️"], telescope: ["望远镜", "🔭"], swing: ["秋千", "🎠"], tent: ["帐篷", "⛺"], sakura: ["樱花树", "🌸"],
     pond: ["小池塘", "🦆"], balloon: ["热气球", "🎈"], windmill: ["风车", "🌬️"], cabin: ["小木屋", "🏡"],
     stone_lantern: ["石灯笼", "🏮"], bamboo_fence: ["竹篱笆", "🎋"], chochin_string: ["灯笼串", "🏮"], mini_torii: ["小鸟居", "⛩️"], koi_pond: ["锦鲤小池", "🎏"], // 樱花岛小卖部（v21）
+    snowman_mini: ["小雪人", "⛄"], ice_lantern: ["冰灯", "🧊"], sled_mini: ["小雪橇", "🛷"], fir_lights: ["彩灯冷杉", "🎄"], igloo_mini: ["小冰屋", "🏠"], // 雪岛冬日小铺（v25）
+    tiki_torch: ["提基火把", "🔥"], tiki_mask: ["提基图腾", "🗿"], palm_mini: ["小椰子树", "🌴"], lava_lamp: ["熔岩石灯", "🌋"], palm_hammock: ["椰林吊床", "🏝️"], // 火山岛提基小铺（v25）
   };
-  const JP_ONLY = new Set(["stone_lantern", "bamboo_fence", "chochin_string", "mini_torii", "koi_pond"]);
+  // 远方小岛小卖部的装饰：只在岛上的小卖部卖，主岛商店里只显示已经买了的（摆放用）
+  const JP_ONLY = new Set(["stone_lantern", "bamboo_fence", "chochin_string", "mini_torii", "koi_pond",
+    "snowman_mini", "ice_lantern", "sled_mini", "fir_lights", "igloo_mini", "tiki_torch", "tiki_mask", "palm_mini", "lava_lamp", "palm_hammock"]);
   const REASONS = {
     welcome: "开张礼包 🎉", bed: "按时睡觉 🛏", sleep7: "睡够 7 小时 😴", green: "恢复满格 💚", regular: "作息规律 📅",
     active: "今天动起来了 🏸", streak3: "连续 3 晚按时睡 🔥", nudge: "一催就睡 🔔", feed: "今天第一次喂食 🍙",
@@ -641,7 +645,7 @@
     // 从下面的按钮点进来时页面是往下滚的：先把小岛滚回来，才看得到浮漂、点得到水面
     const sc = $("#scene").getBoundingClientRect();
     if (sc.top < -40 || sc.bottom > innerHeight + 40) $("#scene").scrollIntoView({ behavior: "smooth", block: "start" });
-    say(spot.startsWith("far:") ? "在小岛的码头甩一竿 🎣" : at === spot ? "再甩一竿～ 🎣" : spot === "pool" ? "去水潭边钓鱼啦 🎣" : "走去码头钓鱼啦 🎣");
+    say(spot === "far:snow" ? "在冰洞里放下鱼线 🎣" : spot.startsWith("far:") ? "在小岛的码头甩一竿 🎣" : at === spot ? "再甩一竿～ 🎣" : spot === "pool" ? "去水潭边钓鱼啦 🎣" : "走去码头钓鱼啦 🎣");
     syncFishBar();
     const request = async () => {
       const r = await fetch(API + "/fish", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, pay, spot }) });

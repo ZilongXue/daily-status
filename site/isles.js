@@ -2,12 +2,14 @@
 //   地形和樱花树直接用天边那座小岛的模型（events3d.js 的 buildFarIsland）放大 3 倍，再加上码头、茶屋、采集点、钓点。
 //   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
 //   v21：樱花岛换成专门设计的日式小岛（sakura3d.js 的 buildSakuraIsle：神社、千本鸟居、茶屋、锦鲤池、太鼓桥、竹林、小卖部），
-//   还有三位岛民（狐狸巫女 / 狸猫茶师 / 招财猫）和来串门的主岛岛民。雪岛、火山岛还是天边模型放大。
+//   还有三位岛民（狐狸巫女 / 狸猫茶师 / 招财猫）和来串门的主岛岛民。
+//   v25：雪岛（snow3d.js：北欧小雪村）、火山岛（volcano3d.js：热带火山岛）也换成专门设计的岛，三座岛共用 moduleLand。
+//   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=24";
-import { buildNav } from "./navgrid.js?v=24";
-import { ISLES } from "./lifedata.js?v=24";
+import { buildFarIsland } from "./events3d.js?v=25";
+import { buildNav } from "./navgrid.js?v=25";
+import { ISLES } from "./lifedata.js?v=25";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
@@ -102,8 +104,10 @@ export function createIsle(kind, ctx) {
     const [type, id] = k.split(":");
     return { id: "isle:" + k, at: n.at, r: 1.0, label: type === "native" ? "💬 " + ((ctx.npcName && ctx.npcName(id)) || "岛民") : "👋 打招呼", use: () => ev({ act: type, id }) };
   });
-  const land = kind === "sakura" && ctx.buildSakuraIsle ? sakuraLand() : farLand();
+  const land = kind === "sakura" && ctx.buildSakuraIsle ? sakuraLand() : kind === "snow" && ctx.buildSnowIsle ? snowLand() : kind === "volcano" && ctx.buildVolcanoIsle ? volcLand() : farLand();
   const { heightAt, PIER_TIP, PIER_MID, TOP } = land;
+  // 钓点：默认在码头尽头、浮漂落在前面的海里；雪岛改在冰湖的冰洞
+  const FISH_AT = land.FISH_AT || PIER_TIP;
 
   /* ================= 天边模型放大的岛（雪岛、火山岛；没有新樱花岛模块时樱花岛也用它） */
   function farLand() {
@@ -213,70 +217,141 @@ export function createIsle(kind, ctx) {
     };
   }
 
-  /* ================= 樱花岛 2.0（v21）：专门设计的日式小岛 */
-  function sakuraLand() {
-    const sk = ctx.buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
-    root.add(sk.root);
-    const S2 = sk.spots, heightAt = sk.heightAt;
+  /* ================= 专门设计的岛（v21 樱花岛 / v25 雪岛、火山岛）：场景模块 + 每座岛自己的交互点 */
+  // mod：buildSakuraIsle / buildSnowIsle / buildVolcanoIsle 的返回值；cfg：采集点放在哪些地方旁边、岛民、交互点、点击标签、状态 / 特效怎么传给场景
+  function moduleLand(mod, cfg) {
+    root.add(mod.root);
+    const S2 = mod.spots, heightAt = mod.heightAt;
     // 小船停在栈桥中段旁边
     const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
     if (boat) { boat.root.scale.setScalar(2); boat.root.position.set(S2.pierMid.x + 0.95, SEA_Y, S2.pierMid.z + 0.3); boat.root.rotation.y = Math.PI; root.add(boat.root); }
-    // 采集点（花瓣 ×2、抹茶）：在几个好地方旁边找平坦、空着的地面
-    const spotsList = [S2.pierTip, S2.pierMid, S2.omikuji, S2.ema, S2.shrine, S2.teaDoor, S2.koiFeed, S2.picnic, S2.shop, ...Object.values(S2.natives), ...S2.residents, S2.photo].filter(Boolean);
+    // 采集点：在几个好地方旁边找平坦、空着的地面
+    const spotsList = Object.entries(S2).flatMap(([k, v]) => (k === "natives" ? Object.values(v) : Array.isArray(v) ? v : v && v.isVector3 ? [v] : [])).filter(Boolean);
     const okAt = (x, z) => {
-      if (sk.waterAt(x, z) || sk.deckAt(x, z) != null) return false;
+      if (mod.waterAt(x, z) || mod.deckAt(x, z) != null) return false;
       const h = heightAt(x, z);
       if (Math.abs(heightAt(x + 0.25, z) - h) > 0.12 || Math.abs(heightAt(x, z + 0.25) - h) > 0.12 || h < SEA_Y + 0.4) return false;
-      if (sk.blockers.some((b) => (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + 0.55) ** 2)) return false;
+      if (mod.blockers.some((b) => (x - b.x) ** 2 + (z - b.z) ** 2 < (b.r + 0.55) ** 2)) return false;
       if (spotsList.some((p) => (x - p.x) ** 2 + (z - p.z) ** 2 < 1.0)) return false;
       if (Object.values(nodes).some((n) => (x - n.at.x) ** 2 + (z - n.at.z) ** 2 < 1.6)) return false;
       return true;
     };
     const place = (id, anchor) => {
-      for (let r = 1.1; r <= 2.6; r += 0.3) for (let i = 0; i < 16; i++) {
+      if (!anchor) return;
+      for (let r = 1.1; r <= 3.2; r += 0.3) for (let i = 0; i < 16; i++) {
         const a = (i / 16) * Math.PI * 2 + id.length, x = anchor.x + Math.cos(a) * r, z = anchor.z + Math.sin(a) * r;
         if (okAt(x, z)) { addNode(id, x, z, heightAt); return; }
       }
     };
-    place("petal1", S2.picnic); place("petal2", S2.residents[0] || S2.photo || S2.koiFeed); place("matcha", S2.teaDoor);
+    for (const [id, anchor] of cfg.nodes(S2)) place(id, anchor);
     // 岛民：三位常驻 + 今天来串门的主岛岛民
-    for (const id of ["kitsune", "tanuki", "maneki"]) { const v = addNpc(id, S2.natives[id], "native"); if (v && sk.nativeRot && sk.nativeRot[id] != null) v.root.rotation.y = sk.nativeRot[id]; }
-    let state = null;
-    function setState(st) {
-      state = st || null;
-      syncResident(st, S2.residents);
-      if (!st) return;
-      sk.setEmaCount(Math.min(12, (st.ema || []).length));
-      sk.setOmikujiTied(st.omikuji && st.omikuji.tied ? 1 : 0);
-      sk.setKoi({ fed: !!(st.koi && st.koi.fed), gold: !!(st.koi && st.koi.gold) });
-      sk.setPicnic(!!(st.picnic && (st.picnic.me || st.picnic.her)));
-    }
-    let tied = 0, emas = 0;
-    function fx(k, a) {
-      if (k === "omitie") sk.setOmikujiTied(++tied);
-      if (k === "ema") sk.setEmaCount(Math.min(12, (state && state.ema ? state.ema.length : emas) + 1));
-      if (k === "koi") { if (a && a.gold) sk.setKoi({ fed: true, gold: true }); sk.feedKoi(); }
-      if (k === "picnic") { sk.setPicnic(true); sk.burstPetals(S2.picnic.clone()); }
-    }
-    const HS = [
-      ["isle:omikuji", S2.omikuji, 0.8, "⛩️ 求签", () => ev({ act: "omikuji" })],
-      ["isle:ema", S2.ema, 0.8, "📝 绘马", () => ev({ act: "ema" })],
-      ["isle:tea", S2.teaDoor, 0.95, "🍵 茶屋", () => ev({ act: "tea" })],
-      ["isle:koi", S2.koiFeed, 0.9, "🎏 喂锦鲤", () => ev({ act: "koi" })],
-      ["isle:picnic", S2.picnic, 0.95, "🧺 赏花野餐", () => ev({ act: "picnic" })],
-      ["isle:shop", S2.shop, 0.9, "🏮 小卖部", () => ev({ act: "shop" })],
-    ];
-    const TAP = { "sk:omikuji": "isle:omikuji", "sk:shrine": "isle:omikuji", "sk:ema": "isle:ema", "sk:tea": "isle:tea", "sk:koi": "isle:koi", "sk:picnic": "isle:picnic", "sk:shop": "isle:shop" };
+    for (const id of cfg.natives) { const v = addNpc(id, S2.natives[id], "native"); if (v && mod.nativeRot && mod.nativeRot[id] != null) v.root.rotation.y = mod.nativeRot[id]; }
+    const HS = cfg.hotspots(S2).filter((h) => h[1]);
     const groundMeshes = [];
-    sk.root.traverse((o) => { if (o.isMesh && o.userData.what === "isleground" && o.material && o.material.side !== THREE.BackSide) groundMeshes.push(o); });
+    mod.root.traverse((o) => { if (o.isMesh && o.userData.what === "isleground" && o.material && o.material.side !== THREE.BackSide) groundMeshes.push(o); });
+    let nightK = 0;
     return {
-      heightAt, TOP: heightAt(0, 0), PIER_TIP: S2.pierTip, PIER_MID: S2.pierMid, blockers: sk.blockers, waterAt: sk.waterAt, deckAt: sk.deckAt,
+      heightAt, TOP: heightAt(0, 0), PIER_TIP: S2.pierTip, PIER_MID: S2.pierMid, blockers: mod.blockers, waterAt: mod.waterAt, deckAt: mod.deckAt,
+      FISH_AT: cfg.fishAt ? cfg.fishAt(S2) : null, BOB_AT: cfg.bobAt ? cfg.bobAt(S2) : null, fishLabel: cfg.fishLabel,
       bounds: { x0: -7.5, z0: -7.5, x1: 7.5, z1: 8.6 }, groundMeshes,
       hotspots: () => [...HS.map(([id, at, r, label, use]) => ({ id, at, r, label, use })), ...npcHotspots()],
-      tapWhat: (w, o) => TAP[w] || (w === "islenpc" ? "isle:" + o.userData.id : null),
-      setDuo() {}, setState, fx, setNight: (k) => sk.setNight(k),
-      update(t, dt, p) { sk.update(t, dt, other ? [p, other.root.position] : p); for (const n of Object.values(npcs)) n.v.update(t, dt, "idle"); },
+      tapWhat: (w, o) => cfg.TAP[w] || (w === "islenpc" ? "isle:" + o.userData.id : null),
+      setDuo: (st) => cfg.setDuo && cfg.setDuo(st || {}),
+      setState(st) { syncResident(st, S2.residents); if (st && cfg.setState) cfg.setState(st); },
+      fx: (k, a) => cfg.fx && cfg.fx(k, a, S2),
+      setNight: (k) => { nightK = k; mod.setNight(k); },
+      night: () => nightK,
+      update(t, dt, p) { mod.update(t, dt, other ? [p, other.root.position] : p); for (const n of Object.values(npcs)) n.v.update(t, dt, "idle"); },
     };
+  }
+  function H(id, at, r, label, act, extra) { return [id, at, r, label, () => ev({ act, ...(extra ? extra() : {}) })]; }
+
+  /* ---------------- 樱花岛 2.0（v21）：神社、千本鸟居、茶屋、锦鲤池、太鼓桥、竹林、小卖部 */
+  function sakuraLand() {
+    const sk = ctx.buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    let state = null, tied = 0;
+    return moduleLand(sk, {
+      nodes: (S2) => [["petal1", S2.picnic], ["petal2", S2.residents[0] || S2.photo || S2.koiFeed], ["matcha", S2.teaDoor]],
+      natives: ["kitsune", "tanuki", "maneki"],
+      hotspots: (S2) => [
+        H("isle:omikuji", S2.omikuji, 0.8, "⛩️ 求签", "omikuji"),
+        H("isle:ema", S2.ema, 0.8, "📝 绘马", "ema"),
+        H("isle:tea", S2.teaDoor, 0.95, "🍵 茶屋", "tea"),
+        H("isle:koi", S2.koiFeed, 0.9, "🎏 喂锦鲤", "koi"),
+        H("isle:picnic", S2.picnic, 0.95, "🧺 赏花野餐", "picnic"),
+        H("isle:shop", S2.shop, 0.9, "🏮 小卖部", "shop"),
+      ],
+      TAP: { "sk:omikuji": "isle:omikuji", "sk:shrine": "isle:omikuji", "sk:ema": "isle:ema", "sk:tea": "isle:tea", "sk:koi": "isle:koi", "sk:picnic": "isle:picnic", "sk:shop": "isle:shop" },
+      setState(st) {
+        state = st;
+        sk.setEmaCount(Math.min(12, (st.ema || []).length));
+        sk.setOmikujiTied(st.omikuji && st.omikuji.tied ? 1 : 0);
+        sk.setKoi({ fed: !!(st.koi && st.koi.fed), gold: !!(st.koi && st.koi.gold) });
+        sk.setPicnic(!!(st.picnic && (st.picnic.me || st.picnic.her)));
+      },
+      fx(k, a, S2) {
+        if (k === "omitie") sk.setOmikujiTied(++tied);
+        if (k === "ema") sk.setEmaCount(Math.min(12, (state && state.ema ? state.ema.length : 0) + 1));
+        if (k === "koi") { if (a && a.gold) sk.setKoi({ fed: true, gold: true }); sk.feedKoi(); }
+        if (k === "picnic") { sk.setPicnic(true); sk.burstPetals(S2.picnic.clone()); }
+      },
+    });
+  }
+
+  /* ---------------- 雪岛 2.0（v25）：北欧小雪村 —— 冰湖冰钓、雪橇道、热可可屋 + 篝火、雪人、极光、冬日小铺 */
+  function snowLand() {
+    const sn = ctx.buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    let L = null;
+    const land = moduleLand(sn, {
+      nodes: (S2) => [["berry1", S2.residents[1] || S2.shop], ["berry2", S2.aurora || S2.residents[0]], ["milk", S2.cabinDoor]],
+      natives: ["penguin", "polarbear", "reindeer"],
+      fishAt: (S2) => S2.iceHole, bobAt: (S2) => S2.iceBob, fishLabel: "🎣 冰洞钓鱼",
+      hotspots: (S2) => [
+        H("isle:sled", S2.sledTop, 0.9, "🛷 滑雪橇", "sled"),
+        H("isle:fire", S2.campfire, 0.95, "🔥 烤棉花糖", "roast"),
+        H("isle:cabin", S2.cabinDoor, 0.9, "☕ 热可可屋", "cabin"),
+        H("isle:aurora", S2.aurora, 0.9, "🌌 看极光", "aurora", () => ({ night: L.night() > 0.5 })),
+        H("isle:snowman", S2.snowmanAt, 0.9, "⛄ 堆雪人", "duo"),
+        H("isle:shop", S2.shop, 0.9, "🏪 冬日小铺", "shop"),
+      ],
+      TAP: { "sn:cabin": "isle:cabin", "sn:fire": "isle:fire", "sn:shop": "isle:shop", "sn:sled": "isle:sled", "sn:ice": "isle:fish", "sn:snowman": "isle:snowman", "sn:aurora": "isle:aurora" },
+      setDuo: (st) => sn.setSnowman({ n: (st.me ? 1 : 0) + (st.her ? 1 : 0), done: !!st.done }),
+      fx(k, a, S2) {
+        if (k === "sled") sn.sledRun();
+        if (k === "roast") sn.roast();
+        if (k === "aurora") sn.auroraBoost();
+        if (k === "native" && a && S2.natives[a.id]) sn.burstSnow(S2.natives[a.id].clone());
+        if (k === "duo") sn.burstSnow((S2.snowman || S2.snowmanAt).clone());
+      },
+    });
+    L = land;
+    return land;
+  }
+
+  /* ---------------- 火山岛 2.0（v25）：热带火山岛 —— 化石挖掘 + 骨架展台、熔岩烧烤、温泉、提基小铺 */
+  function volcLand() {
+    const vo = ctx.buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    return moduleLand(vo, {
+      nodes: (S2) => [["chili1", S2.grill], ["chili2", S2.residents[0] || S2.photo], ["cocoa", S2.spring]],
+      natives: ["parrot", "capybara", "trike"],
+      hotspots: (S2) => [
+        H("isle:dig", S2.dig, 0.9, "🦴 挖化石", "dig"),
+        H("isle:museum", S2.museum, 0.9, "🦖 化石展台", "museum"),
+        H("isle:grill", S2.grill, 0.95, "🍖 熔岩烧烤", "grill"),
+        H("isle:spring", S2.spring, 0.95, "♨️ 泡温泉", "duo"),
+        H("isle:shop", S2.shop, 0.9, "🏝 提基小铺", "shop"),
+        H("isle:crater", S2.crater, 0.9, "🌋 火山口", "crater"),
+      ],
+      TAP: { "vo:dig": "isle:dig", "vo:museum": "isle:museum", "vo:grill": "isle:grill", "vo:spring": "isle:spring", "vo:shop": "isle:shop", "vo:volcano": "isle:crater" },
+      setDuo: (st) => vo.setSpring({ n: (st.me ? 1 : 0) + (st.her ? 1 : 0), done: !!st.done }),
+      setState(st) { if (st.fossil) vo.setSkeleton({ species: st.fossil.species, have: st.fossil.have || [], finished: st.fossil.finished || 0 }); },
+      fx(k, a) {
+        if (k === "dig") vo.digFx();
+        if (k === "grill") vo.grillFx();
+        if (k === "erupt") vo.erupt();
+        if (k === "fossil" && a && a.fossil) vo.setSkeleton(a.fossil);
+      },
+    });
   }
 
   /* ---------------- 光（跟着主岛的天色） */
@@ -342,15 +417,15 @@ export function createIsle(kind, ctx) {
   /* ---------------- 钓鱼：码头尽头，浮漂落在前面的海里 */
   const bob = mk(new THREE.SphereGeometry(0.09, 10, 8), 0xff6b6b, 0.012);
   bob.visible = false; root.add(bob);
-  const BOB_AT = PIER_TIP.clone().add(new THREE.Vector3(0, 0, 1.5)).setY(SEA_Y + 0.03);
+  const BOB_AT = land.BOB_AT ? land.BOB_AT.clone() : PIER_TIP.clone().add(new THREE.Vector3(0, 0, 1.5)).setY(SEA_Y + 0.03);
   let pullFn = null, T = 0;
   const waitS = (s) => new Promise((r) => setTimeout(r, s * 1000));
   async function fish(request) {
     const res = request();
-    me.root.rotation.y = 0;
+    me.root.rotation.y = Math.atan2(BOB_AT.x - me.root.position.x, BOB_AT.z - me.root.position.z);
     bob.visible = true; bob.position.copy(BOB_AT);
     await waitS(1.2 + Math.random() * 1.8);
-    bob.position.y = SEA_Y - 0.06;
+    bob.position.y = BOB_AT.y - 0.09;
     const at = screenOf(BOB_AT.clone());
     dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who: "me", ...at } }));
     await Promise.race([new Promise((r) => { pullFn = r; }), waitS(2.2)]);
@@ -367,7 +442,7 @@ export function createIsle(kind, ctx) {
   /* ---------------- 交互点 */
   function hotspots() {
     const L = [
-      { id: "isle:fish", at: PIER_TIP, r: 0.9, label: "🎣 钓鱼", use: () => ev({ act: "fish" }) },
+      { id: "isle:fish", at: FISH_AT, r: 0.9, label: land.fishLabel || "🎣 钓鱼", use: () => ev({ act: "fish" }) },
       { id: "isle:home", at: PIER_MID, r: 0.7, label: "⛵ 回主岛", use: () => ev({ act: "home" }) },
       ...land.hotspots(),
     ];

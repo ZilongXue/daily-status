@@ -20,6 +20,7 @@ import {
   MOVE_IN, VISITORS, VISIT_REWARD, VOYAGE, VOYAGE_EGG_P, VOYAGE_FISH_P, EVENTS, EVENT_P, EVENT_HOURS, BOOK_MILESTONES, STARTER,
   itemTags as itemTagsFor, matchRecipe as matchRecipeFor, ISLES,
   OMIKUJI, KOI_GOLD_DAYS, KOI, PICNIC, EMA_KEEP, TEA_CEREMONY, NATIVES, NATIVE_REWARD, RESIDENT_HI, feedTag, specialFor, SPECIAL_STARS, COOK_MAX_TIMES,
+  SLED, ROAST, AURORA, FOSSILS, FOSSIL_PARTS, DIG, GRILL,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -197,12 +198,10 @@ function residentsAway(s, day) {
 }
 // 樱花岛岛民今天的委托（按日期固定）
 function nativesToday(s, day) {
-  if (!s.natives || s.natives.day !== day) {
-    const list = {};
-    for (const [id, n] of Object.entries(NATIVES)) list[id] = { want: n.wants[fnv(day + id) % n.wants.length], done: null };
-    s.natives = { day, list };
-  }
-  return s.natives.list;
+  if (!s.natives || s.natives.day !== day) s.natives = { day, list: {} };
+  const list = s.natives.list;
+  for (const [id, n] of Object.entries(NATIVES)) if (!list[id]) list[id] = { want: n.wants[fnv(day + id) % n.wants.length], done: null }; // v25 新来的岛民当天也补上
+  return list;
 }
 function wantOk(want, item) {
   if (want.startsWith("d:")) return item === want || item.startsWith(want + ":");
@@ -219,6 +218,34 @@ function sakuraView(s, who, today) {
     ema: (s.ema || []).map((e) => ({ id: e.id, who: e.who, box: e.box, ts: e.ts })), emaToday: !!(s.emaDay && s.emaDay[who] === today),
     natives: Object.entries(nativesToday(s, today)).map(([id, x]) => ({ id, want: x.want, done: x.done })),
     away: residentsAway(s, today), hi: s.resHi && s.resHi.day === today ? Object.keys(s.resHi.by).filter((x) => x.startsWith(who + ":")).map((x) => x.slice(who.length + 1)) : [],
+  };
+}
+// ---------------------------------------------------------------- 雪岛 / 火山岛 2.0（v25）
+const here = (s, who) => (s.where && s.where[who]) || "home";
+const clampQ = (q) => (typeof q === "number" && q >= 0 && q <= 1 ? q : 0);
+const otherOf = (who) => (who === "me" ? "her" : "me");
+function noteRecipe(s, rid, who, T) {
+  const r = s.recipes[rid], first = !r;
+  s.recipes[rid] = { n: (r ? r.n : 0) + 1, by: r ? r.by : who, ts: r ? r.ts : T };
+  return first;
+}
+function fossilState(s) { return (s.fossil ||= { i: 0, have: [], done: [] }); }
+function snowView(s, who, today) {
+  const sl = s.sled || {}, by = sl.day === today ? sl.by || {} : {};
+  return {
+    sled: { best: (by[who] && by[who].best) || 0, otherBest: (by[otherOf(who)] && by[otherOf(who)].best) || 0, rec: sl.rec || {} },
+    roastLeft: ROAST.perDay - ((s.roast && s.roast.day === today && s.roast.by[who]) || 0),
+    aurora: s.aur && s.aur.day === today ? { me: !!s.aur.by.me, her: !!s.aur.by.her } : { me: false, her: false },
+  };
+}
+function volcView(s, who, today) {
+  const F = s.fossil || { i: 0, have: [], done: [] };
+  return {
+    // 今天刚拼好一具：展台上先摆着拼好的那具，明天再换下一种
+    fossil: F.lastDay === today && !F.have.length ? { species: F.lastSp, have: Object.keys(FOSSIL_PARTS), finished: F.done.length, done: F.done, complete: true }
+      : { species: FOSSILS[F.i % FOSSILS.length].id, have: F.have, finished: F.done.length, done: F.done },
+    dug: !!(s.dig && s.dig.day === today && s.dig.by[who]),
+    dugOther: !!(s.dig && s.dig.day === today && s.dig.by[otherOf(who)]),
   };
 }
 // /fish 用：今天抽到大吉的人钓鱼更容易出稀有鱼
@@ -238,6 +265,7 @@ function view(s, who, extra) {
     claims: s.claims, aquarium: s.aquarium, bedpet: s.bedpet, book: extra.book, now: now(),
     where: s.where || { me: "home", her: "home" },
     sakura: sakuraView(s, who, today),
+    snow: snowView(s, who, today), volcano: volcView(s, who, today),
     special: { id: specialFor(today), done: !!(s.special && s.special.day === today && s.special.by[who]) },
     gathered: s.gather && s.gather.day === today ? Object.keys(s.gather.taken).filter((k) => k.startsWith(who + ":")).map((k) => k.slice(who.length + 1)) : [],
     duo: Object.fromEntries(Object.keys(ISLES).map((k) => { const d = s.duo && s.duo.day === today && s.duo.isles[k]; return [k, { me: !!(d && d.by.me), her: !!(d && d.by.her), done: !!(d && d.done) }]; })),
@@ -597,7 +625,7 @@ export async function lifePost(env, b, deps) {
         const g = pick(N.gift);
         addBag(s, g, 2);
         const egg = rand01() < NATIVE_REWARD.eggP;
-        if (egg) addEgg(s, "flower");
+        if (egg) addEgg(s, N.egg || "flower");
         fx.push(() => deps.mint(env, `native:${b.native}:${today}`, NATIVE_REWARD.stars));
         log(fx, "life", "native:" + b.native);
         return { stars: NATIVE_REWARD.stars, gift: g, n: 2, egg };
@@ -614,9 +642,88 @@ export async function lifePost(env, b, deps) {
         fx.push(() => deps.mint(env, `reshi:${key}:${today}`, RESIDENT_HI.stars));
         return { stars: RESIDENT_HI.stars, gift: g };
       }
+      case "sled": { // 雪岛：滑雪橇小游戏（按当天最好成绩给星，破个人纪录 +2）
+        if (here(s, who) !== "snow") return { error: "not here", status: 409 };
+        const score = typeof b.score === "number" && isFinite(b.score) ? Math.max(0, Math.min(SLED.maxScore, Math.round(b.score))) : 0;
+        if (!s.sled || s.sled.day !== today) s.sled = { day: today, by: {}, rec: (s.sled && s.sled.rec) || {} };
+        const m = (s.sled.by[who] ||= { best: 0, paid: 0, recDay: false });
+        m.best = Math.max(m.best, score);
+        const tier = SLED.tiers.reduce((a, [min, st]) => (m.best >= min ? st : a), 0);
+        let stars = 0, record = false;
+        if (tier > m.paid) { const add = tier - m.paid, k = tier; m.paid = tier; stars += add; fx.push(() => deps.mint(env, `sled:${who}:${today}:${k}`, add)); }
+        const rec = s.sled.rec[who] || 0;
+        if (score > rec) {
+          s.sled.rec[who] = score;
+          if (rec > 0 && !m.recDay) { m.recDay = true; record = true; stars += SLED.record; fx.push(() => deps.mint(env, `sledrec:${who}:${today}`, SLED.record)); }
+        }
+        log(fx, "life", "sled:" + score);
+        return { score, best: m.best, tier, stars, record, rec: s.sled.rec };
+      }
+      case "roast": { // 雪岛：篝火烤棉花糖（每人每天 2 串）
+        if (here(s, who) !== "snow") return { error: "not here", status: 409 };
+        if (!s.roast || s.roast.day !== today) s.roast = { day: today, by: {} };
+        const n = s.roast.by[who] || 0;
+        if (n >= ROAST.perDay) return { error: "roasted enough", status: 409 };
+        s.roast.by[who] = n + 1;
+        const q = clampQ(b.q);
+        addBag(s, "d:mallow");
+        const first = noteRecipe(s, "mallow", who, T);
+        const good = q >= ROAST.good ? ROAST.star : 0;
+        if (good) fx.push(() => deps.mint(env, `roast:${who}:${today}:${n}`, good));
+        if (first) fx.push(() => deps.mint(env, "recipe:mallow", 2));
+        log(fx, "cook", "mallow");
+        return { dish: "d:mallow", q, stars: good + (first ? 2 : 0), first, left: ROAST.perDay - n - 1 };
+      }
+      case "grill": { // 火山岛：熔岩石上烤一条鱼
+        if (here(s, who) !== "volcano") return { error: "not here", status: 409 };
+        const f = typeof b.fish === "string" && b.fish.startsWith("f:") ? FISH[b.fish.slice(2)] : null;
+        if (!f || !f.food) return { error: "bad fish" };
+        if (!take(s, b.fish)) return { error: "not in bag", status: 409 };
+        const q = clampQ(b.q);
+        addBag(s, "d:lava_fish");
+        const first = noteRecipe(s, "lava_fish", who, T);
+        const good = q >= GRILL.good ? GRILL.star : 0;
+        if (good) fx.push(() => deps.mint(env, `grill:${who}:${T}`, good));
+        if (first) fx.push(() => deps.mint(env, "recipe:lava_fish", 2));
+        log(fx, "cook", "lava_fish");
+        return { dish: "d:lava_fish", q, stars: good + (first ? 2 : 0), first };
+      }
+      case "aurora": { // 雪岛：看极光（每人每天一次；两个人同一天都看过再 +3）
+        if (here(s, who) !== "snow") return { error: "not here", status: 409 };
+        if (!s.aur || s.aur.day !== today) s.aur = { day: today, by: {}, both: false };
+        if (s.aur.by[who]) return { error: "already watched", status: 409 };
+        s.aur.by[who] = T;
+        let stars = AURORA.stars;
+        const both = !!(s.aur.by.me && s.aur.by.her) && !s.aur.both;
+        if (both) { s.aur.both = true; stars += AURORA.both; }
+        fx.push(() => deps.mint(env, `aurora:${who}:${today}`, stars));
+        log(fx, "life", both ? "aurora:both" : "aurora");
+        return { stars, both };
+      }
+      case "dig": { // 火山岛：化石挖掘（每人每天一次，最多挖出 2 块；两个人一起拼骨架）
+        if (here(s, who) !== "volcano") return { error: "not here", status: 409 };
+        if (!s.dig || s.dig.day !== today) s.dig = { day: today, by: {} };
+        if (s.dig.by[who]) return { error: "already dug", status: 409 };
+        s.dig.by[who] = T;
+        const found = Math.max(0, Math.min(DIG.maxFind, Math.floor(Number(b.found) || 0)));
+        const F = fossilState(s), sp = FOSSILS[F.i % FOSSILS.length];
+        const missing = Object.keys(FOSSIL_PARTS).filter((p) => !F.have.includes(p)), got = [];
+        for (let k = 0; k < found && missing.length; k++) got.push(missing.splice(Math.floor(rand01() * missing.length), 1)[0]);
+        F.have.push(...got);
+        let stars = got.length * DIG.partStars, complete = null, egg = false;
+        if (F.have.length >= Object.keys(FOSSIL_PARTS).length) {
+          complete = sp.id; F.done.push(sp.id); F.i++; F.have = []; F.lastDay = today; F.lastSp = sp.id;
+          stars += DIG.doneStars; addEgg(s, "flame"); egg = true;
+          log(fx, "life", "fossil:" + sp.id);
+        } else if (got.length) log(fx, "life", "dig:" + got.length);
+        if (stars) fx.push(() => deps.mint(env, `dig:${who}:${today}`, stars));
+        return { got, species: sp.id, complete, stars, egg, next: FOSSILS[F.i % FOSSILS.length].id, have: F.have };
+      }
       case "debug_isles": {
         if (env.DEV !== "1") return { error: "nope", status: 403 };
         if (b.reset) { s.omi = null; s.pic = null; s.emaDay = {}; s.natives = null; s.resHi = null; s.gather = null; s.duo = null; if (s.koiS) s.koiS.fed = {}; }
+        if (b.reset) { s.roast = null; s.aur = null; s.dig = null; if (s.sled) s.sled = { day: null, by: {}, rec: s.sled.rec || {} }; }
+        if (b.bones) { const F = fossilState(s); F.have = Object.keys(FOSSIL_PARTS).slice(0, 5); }
         for (const k of Object.keys(ISLES)) if (!s.islands.includes(k)) s.islands.push(k);
         if (b.gold) { s.koiS ||= { streak: 0, last: null, fed: {}, goldDay: null, goldGot: {} }; s.koiS.goldDay = today; }
         if (b.resident && VISITORS[b.resident] && !s.residents.includes(b.resident)) s.residents.push(b.resident);

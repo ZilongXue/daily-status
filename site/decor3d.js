@@ -22,6 +22,9 @@ const GACHA_SPOTS = {
   snow_family: [2.3, 2.3, -0.5], candy_lane: [0.55, 2.1, 0],
   // 樱花岛小卖部（v21）
   stone_lantern: [-1.85, 2.6, 0.4], bamboo_fence: [-3.0, -0.45, 1.4], chochin_string: [1.45, 2.65, -0.3], mini_torii: [2.7, -1.9, -0.9], koi_pond: [2.95, 0.25, 0],
+  // 雪岛冬日小铺 / 火山岛提基小铺（v25）
+  snowman_mini: [-1.2, 2.85, 0.3], ice_lantern: [0.35, 2.75, 0], sled_mini: [2.2, 1.55, -0.8], fir_lights: [-2.95, 1.9, 0.6], igloo_mini: [-2.4, -1.75, 0.8],
+  tiki_torch: [1.3, -1.5, 0], tiki_mask: [-1.6, -2.55, 0.4], palm_mini: [3.05, 1.75, -1.0], lava_lamp: [0.2, -1.45, 0], palm_hammock: [-3.1, 0.1, 1.5],
 };
 
 export function createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet, extra }) {

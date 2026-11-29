@@ -1,6 +1,7 @@
 // 岛上的小生命（v15「小岛生活」），全部程序生成，没有外部模型：
 //   buildPet     —— 蛋里孵出来的小宠物：9 种，每种 3 个普通色 + 1 个稀有闪光色
-//   buildVisitor —— 来岛上串门的访客（Q 版直立小动物，各带一件标志性小道具；8 位原住民 + 樱花岛的狐狸巫女 / 狸猫茶师 / 招财猫）
+//   buildVisitor —— 来岛上串门的访客（Q 版直立小动物，各带一件标志性小道具；8 位原住民 + 樱花岛的狐狸巫女 / 狸猫茶师 / 招财猫
+//                   + 雪岛的企鹅店长 / 北极熊大叔 / 驯鹿 + 火山岛的鹦鹉老板 / 水豚 / 三角龙博士）
 //   buildEgg     —— 8 种花纹的宠物蛋（会摇、会裂、顶壳会掀开）
 //   buildBoat    —— 奶油色小帆船（粉色腰线，帆上一颗爱心）
 // 省 draw call 的做法：一只角色的所有部件按顶点色烤进「一个蒙皮网格」，头 / 耳朵 / 尾巴 / 腿 / 眼睛 / 嘴
@@ -893,6 +894,10 @@ export const VISITOR_LOOKS = {
   frog: { name: "青蛙诗人" }, squirrel: { name: "松鼠邮差" }, piglet: { name: "小猪厨师" }, owl: { name: "猫头鹰博士" },
   // 樱花岛（和风）的三位
   kitsune: { name: "狐狸巫女" }, tanuki: { name: "狸猫茶师" }, maneki: { name: "招财猫" },
+  // 雪岛（北欧雪村）的三位
+  penguin: { name: "企鹅店长" }, polarbear: { name: "北极熊大叔" }, reindeer: { name: "驯鹿向导" },
+  // 火山岛（热带火山）的三位
+  parrot: { name: "鹦鹉老板" }, capybara: { name: "水豚" }, trike: { name: "三角龙博士" },
 };
 
 // 访客通用骨架：身体 / 头 / 两只手 / 两条腿（单位尺寸：高约 1）
@@ -918,7 +923,7 @@ function limbAB(k, a, b, rad, color, bone, o = {}) {
 }
 // 蓬松大尾巴：沿曲线 pts 的一根粗细变化的软管，rad(u) 是 0..1 处的半径（尾巴尖收成 0 就是圆圆的尖），
 // col(u) 是那一段的颜色（顶点按离曲线最近的位置取 u）；根部埋在身体里，不用封口
-function tailTube(k, pts, rad, col, bone, ts = 22, rs = 12) {
+function tailTube(k, pts, rad, col, bone, ts = 22, rs = 12, o = {}) {
   const cv = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)));
   const g = new THREE.TubeGeometry(cv, ts, 1, rs, false), P = g.attributes.position, c = V(), q = V();
   for (let i = 0; i <= ts; i++) {
@@ -928,7 +933,26 @@ function tailTube(k, pts, rad, col, bone, ts = 22, rs = 12) {
   }
   const S = cv.getSpacedPoints(64);
   const near = (p) => { let bi = 0, bd = Infinity; for (let i = 0; i < S.length; i++) { const d = S[i].distanceToSquared(p); if (d < bd) { bd = d; bi = i; } } return bi / 64; };
-  return k.add(smooth(g), { color: (p) => col(near(p)), bone });
+  return k.add(smooth(g), { ...o, color: (p) => col(near(p)), bone });
+}
+// 大块贴花用：一圈一圈细分过的椭圆片（CircleGeometry 是扇形大三角，贴到曲面上中间会陷进去）
+const discG = (rx, ry, cx = 0, cy = 0, seg = 28, rings = 4) => flatOnly(new THREE.RingGeometry(0.0001, 1, seg, rings).scale(rx, ry, 1).translate(cx, cy, 0));
+// 方圆体：单位球每个分量做 sign·|x|^e（e 越小越方），水豚的方嘴筒 / 桶身子用
+function boxyG(e, ws = 18, hs = 12) {
+  const g = new THREE.SphereGeometry(1, ws, hs), P = g.attributes.position, f = (v) => Math.sign(v) * Math.abs(v) ** e;
+  for (let i = 0; i < P.count; i++) P.setXYZ(i, f(P.getX(i)), f(P.getY(i)), f(P.getZ(i)));
+  return smooth(g);
+}
+// 按「摆放之前」的本地坐标取色：Kit.add 先套 m 再取色，这里把顶点反变换回去（帽子花带、毛衣罗纹、围巾条纹用）
+const localCol = (m, fn) => { const inv = m.clone().invert(), q = V(); return (p, n) => fn(q.copy(p).applyMatrix4(inv), n); };
+// 一条细线（折线加粗成带子），平面小图形，给眼皮线 / 小纹路用
+function lineG(pts, w) {
+  const parts = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [x0, y0] = pts[i], [x1, y1] = pts[i + 1], len = Math.hypot(x1 - x0, y1 - y0);
+    parts.push(rectG(len + w * 0.9, w, (x0 + x1) / 2, (y0 + y1) / 2, Math.atan2(y1 - y0, x1 - x0)));
+  }
+  return joinG(...parts);
 }
 
 const VIS = {
@@ -1405,6 +1429,437 @@ const VIS = {
         if (armR) armR.rotation.set(0.25 * c[AXR] - 0.1 * f * amp, 0, 0.05 * Math.sin(t * 2.6) * amp);
         if (paw) paw.rotation.set(0.95 * amp * f ** 1.4, 0, 0);
         if (bell) bell.rotation.set(0.15 * Math.sin(t * 5.2 + 0.8) * amp, 0, 0.22 * Math.sin(t * 7.1) * (0.3 + 0.7 * amp));
+      } } };
+  },
+
+  /* ---------------- 雪岛的三位（北欧雪村） ---------------- */
+  // 企鹅店长：冬日集市小摊的店长。圆滚滚的帝企鹅宝宝（灰绒毛 + 黑脑袋白脸盘），红白北欧花纹毛线帽（白花带上一圈红雪花 + 罗纹翻边 + 大绒球），
+  // 腰上系一条绿色小围裙（口袋上绣一条小鱼）；走路一摇一摆，站着时两只小鳍时不时扑棱两下
+  penguin(k) {
+    biped(k, { neck: 0.48, sx: 0.235, shoulder: 0.4 });
+    const HC = [0, 0.685, -0.01], HR = 0.3, TILT = -0.32, tiltE = new THREE.Euler(TILT, 0, 0);
+    const onHat = (x, y, z) => V(x, y, z).applyEuler(tiltE).add(V(...HC));
+    k.bone("tail", "body", [0, 0.1, -0.2]).bone("pom", "head", onHat(0, HR - 0.01, 0).toArray());
+    const GR = 0xb7bfcb, GR2 = 0x8d96a6, BELLY = 0xe7ebf1, BK = 0x363c4c, W = 0xffffff, BEAK = 0x3b3644, FEET = 0x55535f,
+      RED = 0xe2464f, RED2 = 0xbf3542, KW = 0xfff9f1, AP = 0x4f9673, AP2 = 0x3c7a5b, POCK = 0xf6eed8, FISH = 0x5fa8dc, BILL = 0xf2995e;
+    const BE = { c: [0, 0.29, 0], r: [0.26, 0.28, 0.24] };
+    k.ball(BE.c, BE.r, bellyMix(GR, BELLY, BE.c, BE.r, 0.3, 0.9), "body", { ws: 24, hs: 16 });
+    k.cone([0, 0.1, -0.24], 0.06, 0.1, GR2, "tail", { rot: [-2.0, 0, 0], scl: [1, 1, 0.5], seg: 8 });
+    // 腰间小围裙：前面一片弧面 + 一圈系带 + 背后一个小蝴蝶结；口袋上一条小鱼
+    const AE = { c: BE.c, r: BE.r.map((x) => x * 1.035) };
+    k.ball(AE.c, AE.r, AP, "body", { ws: 24, hs: 12, part: [Math.PI / 2 - 1.0, 2.0, 1.5, 1.05] });
+    k.torus([0, 0.31, 0], 0.27, 0.014, AP2, "body", { rot: [Math.PI / 2, 0, 0], scl: [1, 0.93, 1], ts: 28, rs: 5, out: false });
+    for (const s of [-1, 1]) k.cone([s * 0.035, 0.31, -0.255], 0.03, 0.065, AP2, "body", { rot: [0, 0, s * Math.PI / 2], scl: [1, 1, 0.45] });
+    const pk = front(AE, 0.07, 0.17);
+    k.decal(AE, pk, rectG(0.11, 0.085), POCK, "body", { layer: "main", out: false });
+    k.decal(AE, pk, joinG(ellG(0.026, 0.015, -0.008, 0, 14), polyG([[0.012, 0], [0.034, 0.015], [0.034, -0.015]])), FISH, "body", { lift: 0.009 });
+    // 小鳍（灰色，鳍尖深一点）+ 扁扁的脚
+    for (const s of [-1, 1]) {
+      k.ball([s * 0.27, 0.29, 0.01], [0.05, 0.15, 0.1], (p) => mix(GR2, BK, (0.25 - p.y) / 0.12), s < 0 ? "armL" : "armR", { rot: [0.05, 0, s * 0.32], ws: 14, hs: 12 });
+      k.ball([s * 0.1, 0.035, 0.08], [0.085, 0.032, 0.105], FEET, s < 0 ? "legL" : "legR", { ws: 14, hs: 8 });
+    }
+    // 头：黑脑袋 + 白脸盘（眼睛两个圆 + 下巴一大片连成心形，黑色只剩帽子下面一圈「兜帽」）
+    const HE = { c: [0, 0.68, 0.01], r: [0.29, 0.25, 0.25] };
+    k.ball(HE.c, HE.r, BK, "head", { ws: 26, hs: 18 });
+    k.decal(HE, front(HE, 0, 0.67), joinG(discG(0.118, 0.11, -0.088, 0.012, 22, 3), discG(0.118, 0.11, 0.088, 0.012, 22, 3), discG(0.15, 0.115, 0, -0.06, 24, 4)), W, "head", { layer: "main", out: false, lift: 0.003 });
+    // 小尖嘴：上半片黑、在头上；下半片橘粉色、挂 mouth 骨头（说话一张一合）
+    k.cone([0, 0.622, 0.285], 0.04, 0.11, BEAK, "head", { rot: [Math.PI / 2 + 0.22, 0, 0], scl: [1.15, 1, 0.62] });
+    k.bone("mouth", "head", [0, 0.6, 0.24]);
+    k.cone([0, 0.594, 0.27], 0.03, 0.08, BILL, "mouth", { rot: [Math.PI / 2 + 0.02, 0, 0], scl: [1.1, 1, 0.45] });
+    addFace(k, HE, { ex: 0.105, ey: 0.69, erx: 0.047, ery: 0.058, skin: W, bx: 0.165, by: 0.615, brx: 0.04, bry: 0.024 });
+    // 北欧毛线帽：往后歪着戴，帽身是头外面大一圈的球冠，分三段（红顶 / 白花带 / 红底），花带上一圈红雪花
+    for (const [t0, tl, col] of [[0, 0.62, RED], [0.62, 0.42, KW], [1.04, 0.38, RED]])
+      k.ball(HC, HR, col, "head", { ws: 32, hs: 6, part: [0, TAU, t0, tl], rot: [TILT, 0, 0] });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * TAU, d = V(Math.sin(0.83) * Math.sin(a), Math.cos(0.83), Math.sin(0.83) * Math.cos(a)).applyEuler(tiltE);
+      k.decal({ c: HC, r: [HR, HR, HR] }, d.toArray(), snowG(0.034), RED, "head", { layer: "main", out: false, lift: 0.004 });
+    }
+    // 罗纹翻边（一棱一棱深浅相间）
+    const cm = mat4(onHat(0, Math.cos(1.38) * HR, 0).toArray(), [Math.PI / 2 + TILT, 0, 0], [1, 1, 1.3]);
+    k.add(new THREE.TorusGeometry(HR * 0.99, 0.04, 6, 56), { color: localCol(cm, (q) => mix(RED, RED2, 0.5 + 0.5 * Math.cos(Math.atan2(q.y, q.x) * 28))), bone: "head", m: cm });
+    // 大绒球（几团小球揉在一起，挂 pom 骨头上跟着晃）
+    k.add(smooth(mergeGeometries([[0, 0.05, 0, 0.075], [0.045, 0.06, 0.01, 0.05], [-0.045, 0.06, 0.01, 0.05], [0, 0.085, 0.04, 0.05], [0.01, 0.08, -0.045, 0.05], [0, 0.11, 0, 0.05]]
+      .map(([x, y, z, r]) => new THREE.SphereGeometry(r, 10, 7).translate(x, y, z)), false)), { color: KW, bone: "pom", m: mat4(onHat(0, HR - 0.01, 0).toArray(), [TILT, 0, 0]) });
+    return { S: 0.46, prof: { gait: "waddle", step: 9, tail: 0.5, ear: 0, beak: true, waveArm: "R",
+      // 站着时两只小鳍每隔几秒扑棱两下；帽子绒球跟着脑袋晃
+      extra(a, t, c) {
+        const { armL, armR, pom } = a.b, w = a.w;
+        const ph = t % 4.3, f = ph < 0.7 ? 0.95 * Math.sin((ph / 0.7) * TAU) ** 2 : 0, kf = (w[SI.idle] + 0.6 * w[SI.talk]) * f;
+        if (armL) armL.rotation.z -= kf;
+        if (armR) armR.rotation.z += kf;
+        if (pom) pom.rotation.set(-0.6 * c[HX] + 0.1 * Math.sin(t * 2.9), 0, -1.4 * c[ROLL] - 0.6 * c[HZ] + 0.12 * Math.sin(t * 2.1));
+      } } };
+  },
+
+  // 北极熊大叔：热可可小屋的老板。又大又软的白熊（腮边蓬蓬的毛、两撇淡淡的小眉毛），蓝色麻花高领毛衣，
+  // 右手端着一大杯热可可（红底白点马克杯 + 奶油 + 粉色棉花糖，杯口一缕一缕冒热气），表情温温吞吞的
+  polarbear(k) {
+    biped(k, { neck: 0.55, sx: 0.28, shoulder: 0.47 });
+    const MC = [0.075, 0.37, 0.345];
+    k.bone("earL", "head", [-0.22, 0.99, -0.03]).bone("earR", "head", [0.22, 0.99, -0.03]).bone("steam", "armR", [MC[0], MC[1] + 0.1, MC[2]]);
+    const FUR = 0xfbfaf5, BROW = 0xd9dde4, INNER = 0xf3cfd6, NOSE = 0x2f2a34, SW = 0x4c7db8, SW2 = 0x3a659c, SW3 = 0x6c98cc,
+      MUG = 0xe2545b, DOT = 0xfff4ec, COCOA = 0x7a4732, CREAM = 0xfffaf0, MARSH = 0xffc2d4, STEAM = 0xffffff;
+    const BE = { c: [0, 0.31, 0], r: [0.3, 0.3, 0.26] };
+    k.ball(BE.c, BE.r, FUR, "body", { ws: 18, hs: 12 }); // 大半被毛衣盖住
+    // 麻花毛衣：比身体大一圈，表面一棱一棱（半径按角度起伏），棱上深浅交替的斜纹
+    const sg = new THREE.SphereGeometry(1, 42, 16, 0, TAU, 0.42, 1.8), SP = sg.attributes.position;
+    for (let i = 0; i < SP.count; i++) { const x = SP.getX(i), z = SP.getZ(i), f = 1 + 0.03 * Math.cos(Math.atan2(x, z) * 14); SP.setXYZ(i, x * f, SP.getY(i), z * f); }
+    sg.computeVertexNormals();
+    const swm = mat4(BE.c, [0, 0, 0], BE.r.map((x) => x * 1.045));
+    k.add(sg, { color: localCol(swm, (q) => {
+      const g = Math.cos(Math.atan2(q.x, q.z) * 14);
+      if (g < -0.2) return SW2;
+      const u = Math.atan2(q.x, q.z) * 14 / TAU, f = Math.abs(u - Math.round(u)); // 0（棱中间）..0.5
+      return (((q.y * 6 + f * 3) % 1) + 1) % 1 < 0.5 ? SW : SW3;
+    }), bone: "body", m: swm });
+    // 高领 + 下摆罗纹
+    const ribC = (m, n, a, b) => localCol(m, (q) => mix(a, b, 0.5 + 0.5 * Math.cos(Math.atan2(q.y, q.x) * n)));
+    const nm = mat4([0, 0.565, 0.0], [Math.PI / 2, 0, 0], [1, 0.92, 1.25]);
+    k.add(new THREE.TorusGeometry(0.17, 0.055, 6, 36), { color: ribC(nm, 24, SW, SW2), bone: "body", m: nm });
+    const hm = mat4([0, 0.12, 0.0], [Math.PI / 2, 0, 0], [1, 0.87, 1]);
+    k.add(new THREE.TorusGeometry(0.255, 0.028, 5, 32), { color: ribC(hm, 16, SW, SW2), bone: "body", m: hm });
+    // 大脚丫（脚底粉灰色肉垫）
+    for (const s of [-1, 1]) {
+      const leg = s < 0 ? "legL" : "legR";
+      k.ball([s * 0.125, 0.055, 0.06], [0.1, 0.06, 0.115], FUR, leg, { ws: 16, hs: 10 });
+      k.ball([s * 0.125, 0.045, 0.165], [0.05, 0.03, 0.02], INNER, leg, { out: false, ws: 10, hs: 6 });
+    }
+    // 左手：毛衣袖子垂着，袖口罗纹，白爪子（挥手用这只）
+    k.ball([-0.315, 0.36, 0.03], [0.078, 0.13, 0.082], SW, "armL", { rot: [0, 0, -0.22], ws: 14, hs: 10 });
+    k.torus([-0.337, 0.255, 0.035], 0.062, 0.022, SW2, "armL", { rot: [Math.PI / 2, 0.22, 0], ts: 16, rs: 5 });
+    k.ball([-0.342, 0.215, 0.04], [0.062, 0.056, 0.062], FUR, "armL", { ws: 14, hs: 10 });
+    // 右手：往前弯，端着可可杯（握着杯把）
+    limbAB(k, [0.28, 0.46, 0.02], [0.2, 0.34, 0.24], 0.075, SW, "armR", { rz: 0.08, ws: 14, hs: 10 });
+    k.ball([0.175, 0.345, 0.3], [0.058, 0.056, 0.058], FUR, "armR", { ws: 14, hs: 10 });
+    // 可可杯：红底白点大马克杯 + 杯把 + 可可 + 奶油（一大团 + 尖尖）+ 一块棉花糖
+    k.cyl(MC, 0.068, 0.062, 0.125, MUG, "armR", { seg: 20 });
+    const ME = { c: MC, r: [0.066, 0.6, 0.066] }; // 竖着拉长的椭球 ≈ 杯壁，白点贴在上面
+    for (const [a, y] of [[-0.5, 0.025], [0.25, 0.03], [-0.15, -0.03], [0.6, -0.02], [-0.85, -0.025]]) k.decal(ME, [Math.sin(a), y * 15, Math.cos(a)], ellG(0.011, 0.011, 0, 0, 10), DOT, "armR", { layer: "main", out: false, lift: 0.003 });
+    k.torus([MC[0] + 0.07, MC[1], MC[2]], 0.035, 0.012, MUG, "armR", { arc: Math.PI, rot: [0, 0, -Math.PI / 2], rs: 5, ts: 10 });
+    k.cyl([MC[0], MC[1] + 0.057, MC[2]], 0.06, 0.06, 0.012, COCOA, "armR", { out: false, seg: 20 });
+    k.ball([MC[0] - 0.008, MC[1] + 0.07, MC[2] + 0.004], [0.048, 0.03, 0.048], CREAM, "armR", { ws: 14, hs: 8 });
+    k.cone([MC[0] - 0.005, MC[1] + 0.105, MC[2] + 0.004], 0.03, 0.05, CREAM, "armR", { seg: 10 });
+    k.box([MC[0] + 0.03, MC[1] + 0.08, MC[2] + 0.028], [0.03, 0.026, 0.03], MARSH, "armR", { rot: [0.3, 0.5, 0.2] });
+    // 热气：两缕 S 形的白烟（不受光、不描边），挂 steam 骨头上，extra 里一扭一扭地飘
+    for (const [dx, h, ph] of [[-0.022, 0.15, 0], [0.024, 0.12, 0.9]]) {
+      const pts = [0, 1, 2, 3, 4].map((i) => [MC[0] + dx + 0.014 * Math.sin(i * 1.6 + ph), MC[1] + 0.13 + (i / 4) * h, MC[2] + 0.01 * i / 4]);
+      tailTube(k, pts, (u) => 0.013 * Math.sin(Math.PI * Math.min(1, 0.15 + u)) ** 0.6, () => STEAM, "steam", 14, 6, { layer: "face", out: false });
+    }
+    // 头：大圆脸 + 腮边蓬毛 + 小圆耳朵
+    const HE = { c: [0, 0.8, 0], r: [0.31, 0.27, 0.27] };
+    k.ball(HE.c, HE.r, FUR, "head", { ws: 24, hs: 16 });
+    for (const s of [-1, 1]) k.ball([s * 0.26, 0.7, 0.03], [0.09, 0.075, 0.085], FUR, "head", { rot: [0, 0, -s * 0.5], ws: 12, hs: 8 });
+    for (const s of [-1, 1]) {
+      const bone = s < 0 ? "earL" : "earR";
+      k.ball([s * 0.22, 1.0, -0.03], [0.075, 0.07, 0.045], FUR, bone, { ws: 12, hs: 8 });
+      k.ball([s * 0.218, 0.995, 0.0], [0.042, 0.04, 0.02], INNER, bone, { out: false, ws: 10, hs: 6 });
+    }
+    // 嘴筒 + 大黑鼻头
+    const MZ = { c: [0, 0.715, 0.2], r: [0.15, 0.1, 0.11] };
+    k.ball(MZ.c, MZ.r, 0xffffff, "head", { ws: 16, hs: 10 });
+    k.ball([0, 0.765, 0.3], [0.055, 0.037, 0.03], NOSE, "head", { out: false, ws: 14, hs: 10 });
+    // 两撇淡灰小眉毛（中间高、外侧低 = 温和）
+    for (const s of [-1, 1]) k.decal(HE, front(HE, s * 0.13, 0.925), ellG(0.042, 0.013), BROW, "head", { lift: 0.004, spin: -s * 0.25 });
+    addFace(k, HE, { ex: 0.125, ey: 0.835, erx: 0.042, ery: 0.05, skin: FUR, bx: 0.21, by: 0.75, brx: 0.05, bry: 0.028 });
+    k.bone("mouth", "head", [0, 0.665, 0.3]);
+    k.decal(MZ, [0, -0.32, 1], joinG(arcG(0.013, 0.0065, Math.PI, Math.PI, -0.013, 0, 8), arcG(0.013, 0.0065, Math.PI, Math.PI, 0.013, 0, 8)), MOUTHC, "head", { lift: 0.004 });
+    k.decal(MZ, [0, -0.52, 1], ellG(0.024, 0.026), ORAL, "mouth", { lift: 0.006 });
+    return { S: 0.53, prof: { gait: "biped", step: 6, tail: 0.2, ear: 0.3, holdR: true, waveArm: "L",
+      // 可可杯跟着呼吸慢慢晃；热气一扭一扭（抵消手臂的转动，保持往上飘）
+      extra(a, t, c) {
+        const { armR, steam } = a.b, w = a.w;
+        if (armR) { armR.rotation.x += 0.06 * Math.sin(t * 1.2) * (w[SI.idle] + w[SI.talk]); armR.rotation.z += 0.03 * Math.sin(t * 0.9); }
+        if (steam) {
+          const s = 1 + 0.15 * Math.sin(t * 3.1);
+          steam.scale.set(s, 1 + 0.22 * Math.sin(t * 1.7), s);
+          steam.rotation.set(-(armR ? armR.rotation.x : 0) - c[LEAN], 0, 0.22 * Math.sin(t * 1.9) - (armR ? armR.rotation.z : 0) - c[ROLL]);
+        }
+      } } };
+  },
+
+  // 驯鹿：雪橇滑道顶上的向导。浅棕色毛 + 奶油色肚皮 / 嘴筒 / 小尾巴，一对小小的分叉鹿角，横着长的叶子耳朵（时不时抖一下），
+  // 薄荷绿条纹围巾（一头垂在胸前带流苏）+ 胸口一颗小金铃；深棕色小鼻头（原创形象，不是红鼻子）
+  reindeer(k) {
+    biped(k, { neck: 0.5, sx: 0.21, shoulder: 0.42 });
+    k.bone("earL", "head", [-0.21, 0.79, -0.01]).bone("earR", "head", [0.21, 0.79, -0.01]).bone("tail", "body", [0, 0.2, -0.18]).bone("bell", "body", [0, 0.425, 0.2]);
+    const FUR = 0xcf9a68, CR = 0xf8ead3, HOOF = 0x5a3e33, ANT = 0xf0dfb8, ANT2 = 0xc9a674, NOSE = 0x4b3029, INNER = 0xf6c3b4,
+      SC = 0x45a597, SC2 = 0xfff3dc, GOLD = 0xffcc3d, GOLD2 = 0xd4951e, SLOT = 0x7a4a14;
+    const BE = { c: [0, 0.3, 0], r: [0.21, 0.25, 0.19] };
+    k.ball(BE.c, BE.r, bellyMix(FUR, CR, BE.c, BE.r, 0.35, 0.8), "body", { ws: 22, hs: 16 });
+    // 手：棕色胳膊 + 深色蹄尖；脚：深色小蹄子
+    for (const s of [-1, 1]) {
+      const arm = s < 0 ? "armL" : "armR", leg = s < 0 ? "legL" : "legR";
+      k.ball([s * 0.245, 0.335, 0.03], [0.058, 0.11, 0.058], FUR, arm, { rot: [0, 0, s * 0.22], ws: 14, hs: 10 });
+      k.ball([s * 0.266, 0.237, 0.035], [0.046, 0.036, 0.046], HOOF, arm, { ws: 12, hs: 8 });
+      k.ball([s * 0.1, 0.05, 0.04], [0.07, 0.055, 0.085], HOOF, leg, { ws: 14, hs: 10 });
+    }
+    k.ball([0, 0.22, -0.195], [0.06, 0.07, 0.05], CR, "tail", { ws: 12, hs: 8 });
+    // 头
+    const HE = { c: [0, 0.69, 0.01], r: [0.27, 0.24, 0.24] };
+    k.ball(HE.c, HE.r, FUR, "head", { ws: 24, hs: 18 });
+    const MZ = { c: [0, 0.615, 0.17], r: [0.125, 0.085, 0.1] };
+    k.ball(MZ.c, MZ.r, CR, "head", { ws: 16, hs: 10 });
+    k.ball([0, 0.655, 0.268], [0.04, 0.028, 0.024], NOSE, "head", { out: false, ws: 12, hs: 8 });
+    // 横着长的叶子耳朵（里面粉粉的）
+    for (const s of [-1, 1]) {
+      const bone = s < 0 ? "earL" : "earR", rot = [0.15, 0, -s * (Math.PI / 2 + 0.35)];
+      k.cone([s * 0.29, 0.785, -0.01], 0.062, 0.17, FUR, bone, { rot, scl: [1, 1, 0.5] });
+      k.cone([s * 0.292, 0.79, 0.012], 0.037, 0.12, INNER, bone, { rot, scl: [1, 1, 0.35], out: false });
+    }
+    // 小鹿角：主枝往外上方弯，中段往前分一个小叉、顶上往外再分一个小叉；根部深、往尖上越来越浅
+    const antC = (p) => mix(ANT2, ANT, (p.y - 0.88) / 0.18);
+    for (const s of [-1, 1]) {
+      const P = (x, y, z) => [s * (0.1 + (x - 0.1) * 0.88), 0.88 + (y - 0.88) * 0.85, z]; // 整体缩小一点（以鹿角根为中心）
+      k.stick(P(0.1, 0.88, -0.03), P(0.15, 0.99, -0.05), 0.024, antC, "head", { seg: 7 });
+      k.stick(P(0.15, 0.99, -0.05), P(0.22, 1.08, -0.045), 0.021, antC, "head", { seg: 7 });
+      k.stick(P(0.22, 1.08, -0.045), P(0.235, 1.15, -0.005), 0.017, antC, "head", { seg: 7 });
+      k.stick(P(0.155, 1.0, -0.045), P(0.12, 1.08, 0.03), 0.017, antC, "head", { seg: 7 });
+      k.stick(P(0.215, 1.075, -0.045), P(0.3, 1.11, -0.075), 0.016, antC, "head", { seg: 7 });
+    }
+    // 条纹围巾：脖子一圈（薄荷绿 / 奶白相间）+ 左胸垂下来一截（四段条纹 + 流苏）
+    const scm = mat4([0, 0.47, 0.0], [Math.PI / 2, 0, 0], [1, 0.95, 1]);
+    k.add(new THREE.TorusGeometry(0.17, 0.05, 7, 40), { color: localCol(scm, (q) => (Math.cos(Math.atan2(q.y, q.x) * 8) > 0.45 ? SC2 : SC)), bone: "body", m: scm });
+    const sd = V(0, -0.955, 0.295).normalize();
+    for (let i = 0; i < 4; i++) {
+      const p = V(-0.085, 0.45, 0.19).addScaledVector(sd, 0.024 + i * 0.046);
+      k.box(p.toArray(), [0.088, 0.047, 0.03], i % 2 ? SC2 : SC, "body", { rot: [-0.3, 0, -0.1] });
+    }
+    for (let i = 0; i < 4; i++) {
+      const p = V(-0.085 + (i - 1.5) * 0.02, 0.45, 0.19).addScaledVector(sd, 0.2);
+      k.stick(p.toArray(), p.clone().addScaledVector(sd, 0.03).toArray(), 0.0065, SC, "body", { out: false, seg: 5 });
+    }
+    // 小金铃（挂 bell 骨头上，走路时晃）
+    const BL = { c: [0, 0.385, 0.215], r: [0.036, 0.036, 0.036] };
+    k.ball(BL.c, BL.r, (p) => mix(GOLD, GOLD2, sstep(0.4, 0.36, p.y)), "bell", { ws: 14, hs: 10 });
+    k.decal(BL, [0, 0, 1], rectG(0.056, 0.006), GOLD2, "bell", { lift: 0.002 });
+    k.decal(BL, [0, -0.55, 1], joinG(ellG(0.008, 0.008), rectG(0.005, 0.018, 0, -0.009)), SLOT, "bell", { lift: 0.002 });
+    addFace(k, HE, { ex: 0.105, ey: 0.72, erx: 0.046, ery: 0.058, skin: FUR, bx: 0.18, by: 0.645, brx: 0.042, bry: 0.025 });
+    // 眼角两根小睫毛（挂 eyeO，闭眼时一起藏起来）
+    for (const s of [-1, 1]) for (const [dx, dy, r] of [[0.044, 0.05, 0.75], [0.054, 0.032, 0.35]])
+      k.decal(HE, front(HE, s * (0.105 + dx), 0.72 + dy), rectG(0.022, 0.0075, 0, 0, s * r), EYE, "eyeO", { lift: 0.006 });
+    k.bone("mouth", "head", [0, 0.575, 0.26]);
+    k.decal(MZ, [0, -0.35, 1], joinG(arcG(0.011, 0.006, Math.PI, Math.PI, -0.011, 0, 8), arcG(0.011, 0.006, Math.PI, Math.PI, 0.011, 0, 8)), MOUTHC, "head", { lift: 0.004 });
+    k.decal(MZ, [0, -0.55, 1], ellG(0.02, 0.022), ORAL, "mouth", { lift: 0.006 });
+    return { S: 0.5, prof: { gait: "biped", step: 9, tail: 0.7, ear: 0.3, waveArm: "R",
+      // 耳朵：隔一会儿就有一只飞快地抖两下（左右轮流）；铃铛跟着身子晃
+      extra(a, t, c) {
+        const { earL, earR, bell } = a.b;
+        const ph = t % 2.9, side = Math.floor(t / 2.9) % 2, f = ph < 0.4 ? Math.sin((ph / 0.4) * Math.PI * 3) * (1 - ph / 0.4) : 0;
+        if (earL && side === 0) earL.rotation.z -= 0.5 * f;
+        if (earR && side === 1) earR.rotation.z += 0.5 * f;
+        if (bell) bell.rotation.set(0.25 * c[LA] + 0.06 * Math.sin(t * 2.3), 0, -1.5 * c[ROLL] + 0.1 * Math.sin(t * 3.1));
+      } } };
+  },
+
+  /* ---------------- 火山岛的三位（热带火山） ---------------- */
+  // 鹦鹉老板：提基酒吧的老板。金刚鹦鹉配色（红身子，翅膀 红 → 黄 → 蓝），眼睛周围一块白脸盘，弯弯的钩嘴（上嘴象牙白、下嘴黑），
+  // 脖子上一串花环，左翅膀端一杯椰子特调（插小纸伞 + 吸管），身后两根长长的红蓝尾羽；站着时跟着音乐一伸一缩地点头
+  parrot(k) {
+    biped(k, { neck: 0.5, sx: 0.21, shoulder: 0.44 });
+    k.bone("tail", "body", [0, 0.17, -0.16]);
+    const RED = 0xec4640, YEL = 0xffcd3c, BLU = 0x3d8ae0, BLU2 = 0x2b62b8, FACE = 0xfffaf4, LINES = 0xf2a3a0, BEAK = 0xf7eedc, BEAK2 = 0x3a3138,
+      FEET = 0x9b97a3, COCO = 0x8b5a3a, COCOW = 0xfff7ea, JUICE = 0xff9a5a, UMB = 0xff6f9f, STRAW = 0x5cc8b8,
+      LEI = [0xff6f9e, 0xffd94a, 0xffffff, 0xff9a4a, 0xc58cff];
+    const BE = { c: [0, 0.3, 0], r: [0.21, 0.25, 0.19] };
+    k.ball(BE.c, BE.r, RED, "body", { ws: 22, hs: 16 });
+    // 翅膀颜色：按离肩膀的距离 红 → 黄 → 蓝
+    const wingC = (sh) => (p) => { const d = Math.hypot(p.x - sh[0], p.y - sh[1], p.z - sh[2]); return d < 0.12 ? mix(RED, YEL, sstep(0.08, 0.12, d)) : mix(YEL, BLU, sstep(0.15, 0.2, d)); };
+    // 右翅膀：垂着（挥手用这只），下面露出三根蓝色飞羽
+    k.ball([0.25, 0.31, -0.01], [0.062, 0.165, 0.115], wingC([0.21, 0.44, 0.02]), "armR", { rot: [0.1, 0, 0.2] });
+    for (const i of [-1, 0, 1]) k.ball([0.285 + i * 0.004, 0.17, -0.01 + i * 0.045], [0.022, 0.06, 0.026], BLU2, "armR", { rot: [i * 0.3, 0, 0.2], ws: 8, hs: 8 });
+    // 左翅膀：往前弯，端着椰子杯
+    limbAB(k, [-0.22, 0.44, 0.02], [-0.12, 0.31, 0.2], 0.065, wingC([-0.21, 0.44, 0.02]), "armL", { rz: 0.08 });
+    k.ball([-0.095, 0.3, 0.235], [0.045, 0.04, 0.045], BLU, "armL", { ws: 12, hs: 8 });
+    const CC = [-0.015, 0.315, 0.29];
+    k.ball(CC, [0.072, 0.068, 0.072], COCO, "armL", { part: [0, TAU, Math.PI / 2, Math.PI / 2], ws: 18, hs: 6 });
+    k.cyl([CC[0], CC[1] + 0.004, CC[2]], 0.069, 0.069, 0.012, COCOW, "armL", { out: false, seg: 18 });
+    k.cyl([CC[0], CC[1] + 0.009, CC[2]], 0.054, 0.054, 0.01, JUICE, "armL", { out: false, seg: 18 });
+    k.stick([CC[0] + 0.02, CC[1], CC[2]], [CC[0] + 0.045, CC[1] + 0.13, CC[2] - 0.01], 0.008, STRAW, "armL", { out: false });
+    const UT = [CC[0] - 0.055, CC[1] + 0.15, CC[2] + 0.02];
+    k.stick([CC[0] - 0.02, CC[1], CC[2] + 0.01], UT, 0.0045, 0xfff0dc, "armL", { out: false });
+    const um = mat4(UT, [0.15, 0, 0.35], 1);
+    k.add(new THREE.ConeGeometry(0.058, 0.04, 8, 1), { color: localCol(um, (q) => (q.y > 0.012 ? 0xffffff : Math.cos(Math.atan2(q.x, q.z) * 4) > 0 ? UMB : 0xfff1f6)), bone: "armL", m: um });
+    // 三根长尾羽（红 → 蓝尖），从屁股后面往后斜斜地扇开、尖快碰到地
+    for (const [x, len, y1] of [[-0.05, 0.85, 0.05], [0, 1, 0.02], [0.05, 0.8, 0.06]])
+      limbAB(k, [x * 0.6, 0.2, -0.15], [x * 2.6, y1, -0.17 - 0.3 * len], 0.048, (p) => mix(RED, BLU, sstep(-0.29, -0.39, p.z)), "tail", { rz: 0.018, ws: 12, hs: 10 });
+    // 脚：灰色，两根脚趾朝前、一根朝后
+    for (const s of [-1, 1]) {
+      const leg = s < 0 ? "legL" : "legR";
+      for (const dx of [-0.025, 0.025]) k.ball([s * 0.085 + dx, 0.024, 0.075], [0.024, 0.022, 0.055], FEET, leg, { ws: 10, hs: 8 });
+      k.ball([s * 0.085, 0.024, -0.01], [0.022, 0.02, 0.045], FEET, leg, { ws: 10, hs: 8 });
+    }
+    // 头：红脑袋 + 两块白脸盘（上面几道小红纹）+ 头顶两根翘毛
+    const HE = { c: [0, 0.69, 0.0], r: [0.26, 0.24, 0.24] };
+    k.ball(HE.c, HE.r, RED, "head", { ws: 24, hs: 18 });
+    for (const s of [-1, 1]) {
+      k.decal(HE, front(HE, s * 0.095, 0.69), discG(0.085, 0.09, s * 0.008, -0.008), FACE, "head", { layer: "main", out: false, lift: 0.003 });
+      for (const dy of [-0.045, -0.062]) k.decal(HE, front(HE, s * 0.12, 0.69 + dy), lineG([[-0.025, 0.004], [0, 0], [0.025, 0.004]], 0.006), LINES, "head", { lift: 0.005 });
+    }
+    for (const [x, r, l] of [[-0.02, -0.35, 0.11], [0.035, 0.1, 0.085]]) k.cone([x, 0.95, -0.03], 0.032, l, (p) => mix(RED, YEL, sstep(0.95, 1.0, p.y)), "head", { rot: [-0.55, 0, r], scl: [1, 1, 0.55] });
+    // 钩嘴：上嘴一根往前再往下弯的锥管（象牙白，嘴尖稍深）；下嘴黑色小块挂 mouth 骨头（说话一张一合）
+    tailTube(k, [[0, 0.668, 0.17], [0, 0.676, 0.25], [0, 0.645, 0.312], [0, 0.585, 0.322]], (u) => 0.062 * (1 - u) ** 0.75 + 0.003, (u) => mix(BEAK, 0xd6c49e, sstep(0.55, 1, u)), "head", 16, 10);
+    k.bone("mouth", "head", [0, 0.6, 0.2]);
+    k.ball([0, 0.59, 0.255], [0.045, 0.034, 0.05], BEAK2, "mouth", { ws: 12, hs: 8 });
+    addFace(k, HE, { ex: 0.1, ey: 0.715, erx: 0.045, ery: 0.056, skin: FACE, bx: 0.17, by: 0.638, brx: 0.034, bry: 0.02 });
+    // 花环：脖子一圈小花（粉 / 黄 / 白 / 橘 / 紫），前低后高
+    for (let i = 0; i < 15; i++) {
+      const a = (i / 15) * TAU, x = Math.sin(a) * 0.178, z = Math.cos(a) * 0.162 + 0.01, y = 0.468 - 0.035 * Math.cos(a);
+      k.ball([x, y, z], 0.037, LEI[i % LEI.length], "body", { out: false, ws: 9, hs: 7 });
+    }
+    return { S: 0.48, prof: { gait: "biped", step: 10, tail: 0.5, ear: 0, beak: true, holdL: true, waveArm: "R",
+      // 点头：站着 / 说话 / 开心时一阵一阵地跟着节拍伸脖子点头
+      extra(a, t, c) {
+        const hd = a.b.head;
+        if (!hd) return;
+        if (hd.userData.z0 === undefined) hd.userData.z0 = hd.position.z;
+        const w = a.w, ph = t % 5.5, env = sstep(0, 0.3, ph) * (1 - sstep(2.6, 3.0, ph));
+        const b = Math.max(0, Math.sin(t * 8)) ** 2 * env * (w[SI.idle] + 0.5 * w[SI.talk] + 0.6 * w[SI.happy]);
+        hd.position.z = hd.userData.z0 + 0.035 * a.S * b;
+        hd.rotation.x += 0.14 * b;
+      } } };
+  },
+
+  // 水豚：泡温泉的水豚，桶一样的圆身子 + 方方钝钝的大嘴筒，小圆耳朵，眼睛半眯着一脸满足（慢慢眨眼）；
+  // 头顶顶着一颗柚子（带片小叶子，跟着慢半拍地晃），左肩上搭一条蓝条纹小毛巾
+  capybara(k) {
+    biped(k, { neck: 0.48, sx: 0.25, shoulder: 0.4 });
+    k.bone("earL", "head", [-0.18, 0.84, -0.1]).bone("earR", "head", [0.18, 0.84, -0.1]).bone("yuzu", "head", [0, 0.9, -0.02]);
+    const FUR = 0xbb8b5d, FUR2 = 0x9d714a, BELLY = 0xd8b388, DK = 0x5f4434, NOSE = 0x3e2c25, YZ = 0xffc531, YZ2 = 0xf39d1f, LEAF = 0x67b556,
+      STEM = 0x7a5a3a, TW = 0xfffdf8, TWS = 0x7db6e8;
+    // 桶身子：比椭球方一点
+    const BE = { c: [0, 0.29, 0], r: [0.29, 0.27, 0.245] };
+    k.add(boxyG(0.75, 26, 16), { color: bellyMix(FUR, BELLY, BE.c, BE.r, 0.35, 0.8), bone: "body", m: mat4(BE.c, [0, 0, 0], BE.r) });
+    for (const s of [-1, 1]) {
+      const arm = s < 0 ? "armL" : "armR", leg = s < 0 ? "legL" : "legR";
+      k.ball([s * 0.29, 0.31, 0.04], [0.06, 0.1, 0.06], FUR, arm, { rot: [0, 0, s * 0.25], ws: 14, hs: 10 });
+      k.ball([s * 0.31, 0.225, 0.05], [0.046, 0.036, 0.046], DK, arm, { ws: 12, hs: 8 });
+      k.ball([s * 0.11, 0.04, 0.06], [0.08, 0.045, 0.095], DK, leg, { ws: 14, hs: 10 });
+    }
+    // 小毛巾：一条搭在左肩上（前后各垂一截），两头各一道蓝条纹
+    const tg = new THREE.BoxGeometry(0.13, 0.022, 0.4, 1, 1, 20), TP = tg.attributes.position;
+    for (let i = 0; i < TP.count; i++) {
+      const x = TP.getX(i), y = TP.getY(i), ph = TP.getZ(i) / 0.19;
+      TP.setXYZ(i, x, (0.2 + y) * Math.cos(ph), (0.18 + y) * Math.sin(ph));
+    }
+    tg.deleteAttribute("normal"); tg.computeVertexNormals();
+    const twm = mat4([-0.2, 0.29, 0.0], [0, 0, 0.12], 1);
+    k.add(tg, { color: localCol(twm, (q) => { const ph = Math.abs(Math.atan2(q.z, q.y)); return ph > 0.72 && ph < 0.84 ? TWS : TW; }), bone: "body", m: twm });
+    // 头：圆脑袋（头顶毛色深一点）+ 一大块方方钝钝的嘴筒（占了脸的下半，前脸平平的）
+    const HE = { c: [0, 0.685, 0.0], r: [0.265, 0.215, 0.25] };
+    k.ball(HE.c, HE.r, (p) => mix(FUR, FUR2, sstep(0.79, 0.89, p.y)), "head", { ws: 24, hs: 16 });
+    const SN = { c: [0, 0.6, 0.175], r: [0.2, 0.125, 0.14] }, SE = 0.55, SK = 2 / SE;
+    k.add(boxyG(SE, 20, 14), { color: (p) => mix(FUR, FUR2, 0.3 * sstep(0.68, 0.72, p.y)), bone: "head", m: mat4(SN.c, [0, 0, 0], SN.r) });
+    // 嘴筒前脸上 (x, y) 处的 z（方圆体的隐式方程），贴花用一个贴着那一点的超大球（≈ 平面）
+    const zf = (x, y) => SN.c[2] + SN.r[2] * Math.max(0, 1 - Math.abs(x / SN.r[0]) ** SK - Math.abs((y - SN.c[1]) / SN.r[1]) ** SK) ** (1 / SK);
+    const PL = (x, y) => ({ c: [x, y, zf(x, y) - 20], r: [20, 20, 20] });
+    // 鼻头：前脸上沿一条宽宽的深棕色圆角鼻垫（上面一点高光）
+    k.decal(PL(0, 0.675), [0, 0, 1], joinG(rectG(0.09, 0.036), ellG(0.018, 0.018, -0.045, 0, 12), ellG(0.018, 0.018, 0.045, 0, 12)), NOSE, "head", { lift: 0.004 });
+    k.decal(PL(0, 0.675), [0, 0, 1], ellG(0.022, 0.007, -0.03, 0.009, 10), blend(NOSE, 0xffffff, 0.35), "head", { lift: 0.006 });
+    // 小圆耳朵（头顶后面两侧）
+    for (const s of [-1, 1]) k.ball([s * 0.19, 0.85, -0.1], [0.042, 0.036, 0.026], FUR2, s < 0 ? "earL" : "earR", { rot: [0, -s * 0.5, -s * 0.4], ws: 12, hs: 8 });
+    // 眼睛（小小的、长在头顶两侧）：「半月」眼 —— 上沿平平微拱、下半圆，像舒服得眯着；挂 eyeO（眨眼一起动），闭眼 / 开心用通用的 ‿ / ∩
+    const EX = 0.13, EY = 0.758, ERX = 0.043, ERY = 0.045, ez = HE.c[2] + front(HE, 0, EY)[2];
+    k.bone("eyeO", "head", [0, EY, ez]).bone("eyeC", "head", [0, EY, ez]).bone("eyeH", "head", [0, EY, ez]);
+    const half = [];
+    for (let i = 0; i <= 14; i++) { const a = Math.PI + (i / 14) * Math.PI; half.push([Math.cos(a) * ERX, Math.sin(a) * ERY]); }
+    for (let i = 1; i < 8; i++) { const x = ERX - (i / 8) * 2 * ERX; half.push([x, 0.01 * (1 - (x / ERX) ** 2)]); }
+    for (const s of [-1, 1]) {
+      // 头顶的曲面从上往下看，水平线会往外翘（像在皱眉），所以眼睛外侧往下转一点抵消
+      const d = front(HE, s * EX, EY), spin = -s * 0.24;
+      k.decal(HE, d, polyG(half), EYE, "eyeO", { lift: 0.006, spin });
+      k.decal(HE, d, ellG(ERX * 0.3, ERX * 0.3, ERX * 0.3, -ERY * 0.3), 0xffffff, "eyeO", { lift: 0.01, spin });
+      k.decal(HE, d, ellG(ERX * 0.14, ERX * 0.14, -ERX * 0.32, -ERY * 0.62), 0xffffff, "eyeO", { lift: 0.01, spin });
+      k.decal(HE, d, arcG(ERX * 0.85, ERX * 0.34, Math.PI + 0.35, Math.PI - 0.7, 0, ERY * 0.25), EYE, "eyeC", { lift: 0.006, spin });
+      k.decal(HE, d, arcG(ERX * 0.85, ERX * 0.36, 0.3, Math.PI - 0.6, 0, -ERY * 0.3), EYE, "eyeH", { lift: 0.006, spin });
+      k.decal(HE, front(HE, s * 0.195, 0.69), ellG(0.042, 0.024), blend(FUR, PINK, 0.6), "head", { lift: 0.004 });
+    }
+    // 嘴：鼻垫下面一道人中 + 小「ω」
+    k.decal(PL(0, 0.632), [0, 0, 1], rectG(0.0055, 0.034), MOUTHC, "head", { lift: 0.004 });
+    k.decal(PL(0, 0.612), [0, 0, 1], joinG(arcG(0.013, 0.0055, Math.PI, Math.PI, -0.013, 0, 8), arcG(0.013, 0.0055, Math.PI, Math.PI, 0.013, 0, 8)), MOUTHC, "head", { lift: 0.004 });
+    k.bone("mouth", "head", [0, 0.595, zf(0, 0.595)]);
+    k.decal(PL(0, 0.595), [0, 0, 1], ellG(0.02, 0.02), ORAL, "mouth", { lift: 0.006 });
+    // 柚子：一颗橙黄的圆球（底下稍深）+ 小果柄 + 一片叶子
+    const YC = [0, 0.97, -0.02];
+    k.ball(YC, [0.08, 0.07, 0.08], (p, n) => mix(YZ, YZ2, sstep(0.2, -0.7, n.y)), "yuzu", { ws: 18, hs: 12 });
+    k.cyl([YC[0], YC[1] + 0.075, YC[2]], 0.007, 0.009, 0.025, STEM, "yuzu", { out: false, seg: 6 });
+    k.ball([0.035, YC[1] + 0.08, YC[2] + 0.01], [0.042, 0.009, 0.02], LEAF, "yuzu", { rot: [0, -0.4, 0.35], ws: 10, hs: 6 });
+    return { S: 0.5, prof: { gait: "waddle", step: 6, tail: 0, ear: 0.3, waveArm: "R",
+      // 慢慢眨眼（盖过默认的快眨眼）；柚子跟着身子晃，慢半拍
+      extra(a, t, c) {
+        const { eyeO, yuzu } = a.b;
+        if (eyeO && eyeO.scale.x > 0.5) { const ph = t % 6.1, b = ph < 1.0 ? Math.sin((ph / 1.0) * Math.PI) : 0; eyeO.scale.y = Math.max(0.08, 1 - 0.92 * b); }
+        if (yuzu) yuzu.rotation.set(-0.8 * c[HX] + 0.06 * Math.sin(t * 1.3), 0, -1.6 * c[ROLL] - 0.9 * c[HZ] + 0.08 * Math.sin(t * 1.1));
+      } } };
+  },
+
+  // 三角龙博士：化石挖掘场的考古学家。暖橘色皮肤 + 奶油色肚皮，青绿色大颈盾（外圈一排奶白小疙瘩），三只奶白色的角，
+  // 往后推着戴的卡其色探险盔 + 圆眼镜 + 多口袋小马甲，右手一把刷化石的小刷子（时不时在指间转一圈），身后一条粗粗的尾巴
+  trike(k) {
+    biped(k, { neck: 0.5, sx: 0.23, shoulder: 0.42 });
+    k.bone("tail", "body", [0, 0.15, -0.17]).bone("brush", "armR", [0.29, 0.22, 0.07]);
+    const SK = 0xf5a35b, SK2 = 0xe2863f, BELLY = 0xfde5c2, FR = 0x48ad9f, FR2 = 0x358a7f, HORN = 0xfff5df, HORN2 = 0xe3c999,
+      HAT = 0xf1e1b4, HAT2 = 0xd5bf86, BAND = 0x7e5236, VEST = 0xb98f55, VEST2 = 0x98703d, GL = 0x4a3328, WOOD = 0xc8915f, BRS = 0xf4e4c4, METAL = 0xbfc4cf;
+    const BE = { c: [0, 0.3, 0], r: [0.23, 0.26, 0.21] };
+    k.ball(BE.c, BE.r, bellyMix(SK, BELLY, BE.c, BE.r, 0.35, 0.8), "body", { ws: 22, hs: 16 });
+    // 多口袋小马甲：前面敞开，四个口袋（上小下大，都带翻盖 + 扣子）
+    const VE = { c: BE.c, r: BE.r.map((x) => x * 1.045) };
+    k.ball(VE.c, VE.r, VEST, "body", { ws: 22, hs: 12, part: [Math.PI / 2 + 0.5, TAU - 1.0, 0.75, 1.45] });
+    for (const [x, y, w, h] of [[-0.15, 0.37, 0.065, 0.05], [0.15, 0.37, 0.065, 0.05], [-0.165, 0.21, 0.085, 0.07], [0.165, 0.21, 0.085, 0.07]]) {
+      const d = front(VE, x, y);
+      k.decal(VE, d, rectG(w, h), VEST2, "body", { layer: "main", out: false, lift: 0.004 });
+      k.decal(VE, d, rectG(w * 1.1, h * 0.36, 0, h * 0.42), blend(VEST2, 0x000000, 0.18), "body", { layer: "main", out: false, lift: 0.007 });
+      k.decal(VE, d, ellG(0.008, 0.008, 0, h * 0.26), 0xf6d58a, "body", { lift: 0.009 });
+    }
+    // 手 + 粗短的脚（三颗奶白脚趾甲）
+    for (const s of [-1, 1]) {
+      const arm = s < 0 ? "armL" : "armR", leg = s < 0 ? "legL" : "legR";
+      k.ball([s * 0.26, 0.33, 0.03], [0.065, 0.12, 0.065], SK, arm, { rot: [0, 0, s * 0.22], ws: 14, hs: 10 });
+      k.ball([s * 0.1, 0.06, 0.04], [0.09, 0.065, 0.1], SK, leg, { ws: 14, hs: 10 });
+      for (const dx of [-0.035, 0, 0.035]) k.ball([s * 0.1 + dx, 0.035, 0.135], [0.018, 0.016, 0.014], HORN, leg, { out: false, ws: 8, hs: 6 });
+    }
+    // 小刷子：木柄 + 金属箍 + 一排刷毛（挂 brush 骨头上，extra 里在指间转一圈）
+    k.stick([0.29, 0.14, 0.07], [0.293, 0.31, 0.09], 0.012, WOOD, "brush");
+    k.cyl([0.293, 0.33, 0.092], 0.024, 0.016, 0.03, METAL, "brush", { rot: [0.11, 0, 0], seg: 10, scl: [1.3, 1, 0.6] });
+    k.box([0.294, 0.372, 0.096], [0.062, 0.055, 0.02], BRS, "brush", { rot: [0.11, 0, 0] });
+    // 粗尾巴：往后拖到地上，背上几道深色的斑
+    tailTube(k, [[0, 0.17, -0.12], [0, 0.13, -0.27], [0.03, 0.07, -0.4], [0.07, 0.035, -0.5]], (u) => 0.12 * (1 - u) ** 0.8, (u) => (u > 0.25 && Math.sin(u * 26) > 0.6 ? SK2 : SK), "tail", 18, 10);
+    // 头
+    const HE = { c: [0, 0.69, 0.03], r: [0.27, 0.235, 0.24] };
+    k.ball(HE.c, HE.r, SK, "head", { ws: 24, hs: 16 });
+    // 颈盾：头后面一大片椭圆（往后仰），中间深、外圈浅；边上一排奶白小疙瘩
+    const FM = mat4([0, 0.82, -0.13], [-0.72, 0, 0], [0.39, 0.33, 0.085]);
+    k.add(new THREE.SphereGeometry(1, 24, 12), { color: localCol(FM, (q) => mix(FR2, FR, sstep(0.3, 0.85, Math.hypot(q.x, q.y)))), bone: "head", m: FM });
+    for (let i = 0; i <= 8; i++) { const a = -1.6 + (i / 8) * 3.2; k.ball(V(Math.sin(a) * 0.98, Math.cos(a) * 0.98, 0).applyMatrix4(FM).toArray(), 0.032, HORN, "head", { ws: 8, hs: 6 }); }
+    // 嘴筒（浅一点）+ 鼻角 + 两只眉角（往上往前翘）
+    const MZ = { c: [0, 0.615, 0.2], r: [0.13, 0.09, 0.1] };
+    k.ball(MZ.c, MZ.r, blend(SK, BELLY, 0.55), "head", { ws: 16, hs: 10 });
+    const hornC = (y0, y1) => (p) => mix(HORN2, HORN, sstep(y0, y1, p.y));
+    for (const s of [-1, 1]) k.cone([s * 0.1, 0.88, 0.18], 0.036, 0.17, hornC(0.83, 0.95), "head", { rot: [0.85, 0, -s * 0.15], seg: 10 });
+    k.cone([0, 0.705, 0.285], 0.028, 0.075, hornC(0.68, 0.73), "head", { rot: [0.6, 0, 0], seg: 10 });
+    for (const s of [-1, 1]) k.decal(MZ, [s * 0.3, 0.1, 1], ellG(0.009, 0.006), 0x7a4a2e, "head", { lift: 0.003 });
+    // 探险盔：往后推着戴（露出两只眉角），圆顶 + 往下斜的宽帽檐 + 深棕帽带 + 顶上小纽
+    const HT = -0.42, HM = mat4([0, 0.91, -0.1], [HT, 0, 0], 1), at = (x, y, z) => V(x, y, z).applyMatrix4(HM).toArray();
+    k.ball(at(0, 0, 0), [0.2, 0.17, 0.21], HAT, "head", { rot: [HT, 0, 0], part: [0, TAU, 0, Math.PI / 2], ws: 24, hs: 8 });
+    k.cyl(at(0, -0.012, 0), 0.2, 0.3, 0.04, HAT, "head", { rot: [HT, 0, 0], seg: 28, scl: [1, 1, 1.05] });
+    k.cyl(at(0, 0.028, 0), 0.203, 0.207, 0.04, BAND, "head", { rot: [HT, 0, 0], seg: 24, out: false });
+    k.ball(at(0, 0.17, 0), [0.03, 0.02, 0.03], HAT2, "head", { rot: [HT, 0, 0], ws: 10, hs: 6 });
+    // 圆眼镜
+    for (const s of [-1, 1]) {
+      const p = V(...HE.c).add(V(...front(HE, s * 0.1, 0.715)));
+      k.torus([p.x, p.y, p.z + 0.03], 0.066, 0.01, GL, "head", { rot: [0, s * 0.35, 0], out: false, rs: 5, ts: 18 });
+    }
+    k.stick([-0.035, 0.73, 0.295], [0.035, 0.73, 0.295], 0.008, GL, "head", { out: false });
+    addFace(k, HE, { ex: 0.1, ey: 0.715, erx: 0.044, ery: 0.055, skin: SK, bx: 0.185, by: 0.635, brx: 0.042, bry: 0.024 });
+    k.bone("mouth", "head", [0, 0.57, 0.29]);
+    k.decal(MZ, [0, -0.35, 1], arcG(0.025, 0.008, Math.PI + 0.4, Math.PI - 0.8, 0, 0.014, 12), MOUTHC, "head", { lift: 0.004 });
+    k.decal(MZ, [0, -0.55, 1], ellG(0.02, 0.022), ORAL, "mouth", { lift: 0.006 });
+    return { S: 0.5, prof: { gait: "biped", step: 7, tail: 0.6, ear: 0, holdR: true, waveArm: "L",
+      // 刷子：每隔几秒在指间转一圈（绕着握点）；说话时拿刷子比划
+      extra(a, t, c) {
+        const br = a.b.brush;
+        if (!br) return;
+        const w = a.w, ph = t % 4.7, e = ph < 0.9 ? sstep(0, 0.9, ph) : 0;
+        br.rotation.set(0.3 * w[SI.talk] * Math.sin(t * 6), 0, -TAU * e * (w[SI.idle] + w[SI.talk] + w[SI.happy]));
       } } };
   },
 };

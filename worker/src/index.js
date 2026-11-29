@@ -33,7 +33,7 @@ import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
 import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf } from "./life.js";
 import { FISH } from "../../site/fishdata.js";
-import { PHOTO_LIMITS, JP_SHOP } from "../../site/lifedata.js";
+import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP } from "../../site/lifedata.js";
 
 const KINDS = new Set(["feed", "angry", "hit", "calm", "sorry", "flower", "note", "nudge", "buy", "place", "mood", "sleep", "wake", "act", "answer", "night", "tuck", "wear", "move", "wish", "wishdone"]);
 const MOODS = new Set(["happy", "tired", "miss", "angry", "sleepy"]);
@@ -56,6 +56,7 @@ const SHOP = {
   campfire: 15, snowman: 15, snow: 15, telescope: 18, swing: 20, tent: 20, sakura: 25, pond: 25,
   balloon: 30, windmill: 35, cabin: 45,
   ...Object.fromEntries(Object.entries(JP_SHOP).map(([k, v]) => [k, v.price])), // 樱花岛小卖部的日式装饰（v21）
+  ...Object.fromEntries(Object.entries({ ...SNOW_SHOP, ...VOLC_SHOP }).map(([k, v]) => [k, v.price])), // 雪岛 / 火山岛小铺的装饰（v25）
 };
 // 小猫的衣橱（星星价格）
 const OUTFITS = {

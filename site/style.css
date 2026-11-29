@@ -716,3 +716,38 @@ body.immersive #subtabs { order: 2; }
 .ema b { font-size: 13px; color: #4a2f1f; }
 .ema.her { background: #f7d3dc; box-shadow: inset 0 -3px 0 #e8a9b8; }
 #ema-text { width: 100%; box-sizing: border-box; font: inherit; border: 2px solid var(--line); border-radius: 12px; padding: 8px; }
+
+/* ---------------- v25：雪岛 / 火山岛的小游戏（滑雪橇、烤棉花糖 / 烤鱼、挖化石） */
+.mini-ov { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(30, 36, 56, .38); touch-action: none; user-select: none; -webkit-user-select: none; }
+.mini-box { background: #fffaf0; border-radius: 22px; padding: 12px 14px 10px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.25); max-width: 92vw; animation: pop .3s cubic-bezier(.2, 1.6, .4, 1); }
+.mini-t { margin: 0 0 8px; font: 800 15px ui-rounded, system-ui, "PingFang SC", sans-serif; }
+.mini-h { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
+.sled .mini-box { background: #f4f9ff; }
+.sled-cv { display: block; margin: 0 auto; border-radius: 14px; box-shadow: inset 0 0 0 2px #c9dcf3; touch-action: none; }
+.roast-stage { position: relative; width: 220px; height: 150px; margin: 0 auto; border-radius: 16px; background: linear-gradient(#2b2f4a, #4a3b4f); overflow: hidden; cursor: pointer; }
+.roast.grill .roast-stage { background: linear-gradient(#5a2f22, #2a1814); }
+.roast-stick { position: absolute; left: 30px; top: 42px; width: 150px; height: 6px; border-radius: 3px; background: #c89a63; transform-origin: 0 50%; transition: transform .1s; }
+.roast-food { position: absolute; right: -6px; top: -20px; width: 44px; height: 44px; border-radius: 14px; background: #fffaf2; box-shadow: none; }
+.roast.grill .roast-food { width: 70px; height: 30px; top: -12px; right: -20px; border-radius: 50% 40% 40% 50% / 50%; clip-path: polygon(0 50%, 18% 0, 82% 8%, 100% 0, 92% 50%, 100% 100%, 82% 92%, 18% 100%); }
+.roast-fire { position: absolute; left: 50%; bottom: 6px; transform: translateX(-10%); font-size: 54px; animation: flick .25s ease-in-out infinite alternate; }
+.roast.grill .roast-fire { font-size: 46px; filter: drop-shadow(0 0 10px #ff7a2a); animation: none; }
+@keyframes flick { from { transform: translateX(-10%) scale(1, 1); } to { transform: translateX(-12%) scale(1.06, .94); } }
+.roast-bar { position: relative; height: 12px; margin: 12px 6px 8px; border-radius: 9px; background: linear-gradient(90deg, #fff4dd, #f2c77a 50%, #8a4a22 75%, #2d211c); }
+.roast-bar b { position: absolute; top: -3px; bottom: -3px; border-radius: 6px; box-shadow: 0 0 0 2px #5cc96b; }
+.roast-bar i { position: absolute; top: -6px; width: 4px; height: 24px; margin-left: -2px; border-radius: 2px; background: #333; }
+.roast-btn { font: 800 16px ui-rounded, system-ui, "PingFang SC", sans-serif; border: 0; border-radius: 14px; padding: 10px 26px; background: #ff8a4c; color: #fff; box-shadow: 0 4px 0 #d8642a; touch-action: none; }
+.roast-btn.on { transform: translateY(3px); box-shadow: 0 1px 0 #d8642a; }
+.dig .mini-box { background: #fff6ea; }
+.dig-grid { display: grid; grid-template-columns: repeat(5, 48px); gap: 5px; justify-content: center; padding: 8px; border-radius: 14px; background: #8a6440; box-shadow: inset 0 0 0 3px #6b4a2c; }
+.dig-c { width: 48px; height: 48px; border: 0; border-radius: 9px; background: radial-gradient(circle at 35% 30%, #c79a68, #a37548); box-shadow: inset 0 -3px 0 rgba(0,0,0,.18); font-size: 26px; line-height: 48px; padding: 0; cursor: pointer; }
+.dig-c.rock { background: radial-gradient(circle at 35% 30%, #9a9aa2, #6c6c76); }
+.dig-c.cracked { background: radial-gradient(circle at 35% 30%, #a9a9b0, #7a7a84); box-shadow: inset 0 -3px 0 rgba(0,0,0,.18), inset 6px 6px 0 -4px #555; }
+.dig-c.dug { background: #5a3e26; box-shadow: inset 0 3px 6px rgba(0,0,0,.4); cursor: default; }
+.dig-c.warm { box-shadow: inset 0 3px 6px rgba(0,0,0,.4), 0 0 0 2px #ffd34d; }
+.dig-c.warm::after { content: "✨"; font-size: 16px; }
+.dig-c.bone { background: #f3e6c8; animation: pop .3s; }
+.dig-c.miss { box-shadow: inset 0 0 0 3px rgba(255,255,255,.55); }
+.dig-c.miss::after { content: "🦴"; opacity: .45; font-size: 22px; }
+.fossil-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 6px 0; }
+.fossil-row span { padding: 3px 8px; border-radius: 99px; background: #eee3cf; font-size: 12px; color: #7a6a55; }
+.fossil-row span.have { background: #f6d77a; color: #5a3e10; font-weight: 700; }
