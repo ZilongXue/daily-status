@@ -71,6 +71,7 @@ public class MainActivity extends Activity {
 
     void immersive() {
         if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false); // 画面铺到摄像头那一圈（页面自己用 safe-area 留边）
             WindowInsetsController c = getWindow().getInsetsController();
             if (c != null) {
                 c.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());

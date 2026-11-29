@@ -13,10 +13,17 @@ export PATH="$JAVA_HOME/bin:$BT:$PATH"
 KS_DIR="$ROOT/state/android"; KS="$KS_DIR/nest.jks"; PASS="$KS_DIR/ks.pass"
 [ -f "$PLAT" ] || { echo "找不到 $PLAT（先装 Android SDK）"; exit 1; }
 
-rm -rf build && mkdir -p build/gen build/classes build/dex
+rm -rf build && mkdir -p build/gen build/classes build/dex build/src
+# 测试版：NEST_URL=http://localhost:8765/?demo=green ./build.sh → App 打开本机的测试页面（模拟器里配合 adb reverse），允许 http
+cp -R src/. build/src/; MANIFEST=AndroidManifest.xml
+if [ -n "$NEST_URL" ]; then
+  sed -i '' "s#https://zilongxue.github.io/daily-status/?src=app#$NEST_URL#; s#\"zilongxue.github.io\"#\"localhost\"#" build/src/io/github/zilongxue/nest/MainActivity.java
+  sed 's#android:usesCleartextTraffic="false"#android:usesCleartextTraffic="true"#' AndroidManifest.xml > build/AndroidManifest.xml; MANIFEST=build/AndroidManifest.xml
+  echo "测试版：打开 $NEST_URL"
+fi
 aapt2 compile --dir res -o build/res.zip
-aapt2 link -o build/base.apk -I "$PLAT" --manifest AndroidManifest.xml --java build/gen --min-sdk-version 24 --target-sdk-version 34 build/res.zip
-javac -encoding UTF-8 --release 11 -classpath "$PLAT" -d build/classes $(find src build/gen -name '*.java')
+aapt2 link -o build/base.apk -I "$PLAT" --manifest "$MANIFEST" --java build/gen --min-sdk-version 24 --target-sdk-version 34 build/res.zip
+javac -encoding UTF-8 --release 11 -classpath "$PLAT" -d build/classes $(find build/src build/gen -name '*.java')
 d8 --release --min-api 24 --lib "$PLAT" --output build/dex $(find build/classes -name '*.class')
 cp build/base.apk build/unsigned.apk
 (cd build/dex && zip -q ../unsigned.apk classes.dex)
@@ -29,6 +36,7 @@ if [ ! -f "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass:file "$PASS" -keypass:file "$PASS" -alias nest -keyalg RSA -keysize 2048 -validity 36500 -dname "CN=Xiaowo" >/dev/null 2>&1
   echo "生成了新的签名证书：$KS（别删，升级 App 要用同一个）"
 fi
-apksigner sign --ks "$KS" --ks-pass "file:$PASS" --key-pass "file:$PASS" --ks-key-alias nest --out build/xiaowo.apk build/aligned.apk
+apksigner sign --ks "$KS" --ks-pass "file:$PASS" --ks-key-alias nest --out build/xiaowo.apk build/aligned.apk
 apksigner verify build/xiaowo.apk
-echo "好了 → $(pwd)/build/xiaowo.apk（$(du -h build/xiaowo.apk | cut -f1)）"
+OUT=build/xiaowo.apk; [ -n "$NEST_URL" ] && { mv build/xiaowo.apk build/xiaowo-test.apk; OUT=build/xiaowo-test.apk; }
+echo "好了 → $(pwd)/$OUT（$(du -h $OUT | cut -f1)）"

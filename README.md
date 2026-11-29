@@ -203,6 +203,19 @@ launchctl kickstart gui/$(id -u)/com.zilong.whoop-sync     # 手动跑一次，�
 - **岛民**（`site/critters3d.js`）：狐狸巫女、狸猫茶师、招财猫，各有每天一个委托；搬来的主岛岛民每天随机去某座远方小岛串门（`residentsAway`），打个招呼给一份小礼物。
 - 寻路网格支持自定义范围、`deckAt`（桥、栈桥），码头参数变成可选。
 
+## v24：装到桌面 + 安卓 App（2026-11-28）
+
+- **网页**：
+  - 加了 `site/manifest.webmanifest` 和图标（用岛上的 3D 小恐龙渲染），Chrome 里可以「安装到桌面」；
+  - `sw.js` 加了离线缓存：页面、数据走网络优先，其他文件先给缓存、后台再更新（没变就是 304）；
+  - `app.js` 每次打开都注册 service worker（以前只有开推送时才注册）；
+  - 实测第二次打开时，42 个静态文件全部从手机缓存里读。
+- **安卓 App**（`android/`）：
+  - 一个全屏 WebView 外壳：沉浸式全屏、不自动锁屏、返回键回到后台、第一次就断网时显示重试页，User-Agent 里带 `NestApp/1`；
+  - 不用 Android Studio / Gradle，`android/build.sh` 直接用 SDK 命令行工具打包，签名证书在 `state/android/`（不进 git，丢了就没法覆盖安装升级）；
+  - `NEST_URL=http://localhost:8765/?demo=green ./build.sh` 打测试版（模拟器里配合 `adb reverse`）；
+  - 构建环境：JDK 17 在 `~/Library/Java/jdk-17`，SDK 在 `~/Library/Android/sdk`（build-tools 34、android-34、模拟器 + arm64 镜像，AVD 名叫 `nest`）。
+
 ## v21–v22：精简 + 加强主力（2026-11-29，按 22 天的使用数据定）
 
 - **精简**：
