@@ -697,3 +697,22 @@ body.immersive #subtabs { order: 2; }
 .farm-ups button.poor { opacity: .55; }
 .farm-ups .done { font-size: 13px; color: #3c8f3a; }
 .dseason { background: #fff8e0; border-radius: 12px; padding: 6px 10px; font-size: 13px; margin: 6px 0; }
+
+/* ================= 樱花岛 2.0：茶道小游戏、求签、绘马 ================= */
+.whisk { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(40, 30, 50, .35); touch-action: none; user-select: none; -webkit-user-select: none; }
+.whisk-box { background: #fffaf0; border-radius: 22px; padding: 14px 16px 12px; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.25); width: min(320px, 88vw); animation: pop .3s cubic-bezier(.2, 1.6, .4, 1); }
+.whisk-t { margin: 0 0 10px; font: 800 15px ui-rounded, system-ui, "PingFang SC", sans-serif; }
+.whisk-bowl { position: relative; margin: 0 auto; width: 220px; height: 150px; border-radius: 0 0 110px 110px; background: #3f2f2a; box-shadow: inset 0 6px 0 #5a463e; overflow: hidden; cursor: grab; }
+.whisk-tea { position: absolute; left: 12px; right: 12px; top: 10px; height: 64px; border-radius: 50%; background: #6aa84f; overflow: hidden; display: grid; place-items: center; }
+.whisk-foam { width: 100%; height: 100%; border-radius: 50%; background: radial-gradient(circle, #e9f5c9 0 40%, #c6e19a 70%, transparent 72%); transform: scale(.15); opacity: .35; transition: transform .15s; }
+.whisk-tool { position: absolute; left: 50%; top: 40px; font-size: 34px; transform: translate(-50%, -60%) rotate(-20deg); pointer-events: none; }
+.whisk-bar { height: 10px; border-radius: 9px; background: #eadfd6; margin: 12px 8px 4px; overflow: hidden; }
+.whisk-bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #a6d36b, #5fae4c); border-radius: 9px; }
+.whisk-h { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+.omi-line { font: 700 16px "Hiragino Mincho ProN", "Songti SC", serif; margin: 6px 0; }
+.ema-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; margin-top: 10px; }
+.ema { background: #f3dcb6; border-radius: 10px 10px 6px 6px; padding: 8px 10px; box-shadow: inset 0 -3px 0 #d9b98a; clip-path: polygon(0 18%, 50% 0, 100% 18%, 100% 100%, 0 100%); padding-top: 16px; }
+.ema small { display: block; color: #8a5a3c; font-size: 11px; }
+.ema b { font-size: 13px; color: #4a2f1f; }
+.ema.her { background: #f7d3dc; box-shadow: inset 0 -3px 0 #e8a9b8; }
+#ema-text { width: 100%; box-sizing: border-box; font: inherit; border: 2px solid var(--line); border-radius: 12px; padding: 8px; }

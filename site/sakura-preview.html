@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sakura isle preview</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 13px system-ui, "PingFang SC", sans-serif; overflow: hidden; background: linear-gradient(#bfe6ff, #e9f6ff); }
+  body.dusk { background: linear-gradient(#f3a98f, #ffd9b8); }
+  body.night { background: linear-gradient(#141c3e, #2c3768); }
+  #c { display: block; width: 100%; height: 100%; touch-action: none; }
+  .bar { position: fixed; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+  .bar b { align-self: center; color: #456; font-size: 11px; margin: 0 2px 0 6px; }
+  body.night .bar b { color: #cfd8ff; }
+  button { border: 1px solid #b9cfd8; background: #fff; border-radius: 8px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
+  button.on { background: #ffe1ea; border-color: #f39ab4; }
+  #stat { position: fixed; top: 6px; left: 8px; font: 11px/1.35 ui-monospace, monospace; color: #fff; background: rgba(20,30,50,.62); padding: 5px 8px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #err { position: fixed; top: 6px; right: 8px; max-width: 50%; font: 11px monospace; color: #fff; background: #c0392b; padding: 4px 8px; border-radius: 6px; white-space: pre-wrap; display: none; z-index: 9; }
+  #report { display: none; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .lb { position: absolute; transform: translate(-50%, -120%); background: rgba(255,255,255,.88); color: #6b4a3a; border-radius: 999px; padding: 1px 6px; font-size: 10px; white-space: nowrap; }
+  .lb.bad { background: #e74c3c; color: #fff; }
+  body.shot .bar, body.shot #stat { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.min.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+<script>
+  // 页面上直接显示报错（无头截图时也能看到）
+  window.__errs = [];
+  const showErr = (m) => { window.__errs.push(String(m)); const b = document.getElementById("err"); if (b) { b.style.display = "block"; b.textContent = window.__errs.join("\n"); } };
+  addEventListener("error", (e) => showErr((e.message || e) + " @" + (e.filename || "") + ":" + (e.lineno || "")));
+  addEventListener("unhandledrejection", (e) => showErr("promise: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  const ce = console.error; console.error = (...a) => { showErr(a.join(" ")); ce.apply(console, a); };
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="stat"></div>
+<div id="err"></div>
+<pre id="report"></pre>
+<div class="bar" id="bar"></div>
+<script type="module">
+// 参数：?sky=day|dusk|night  ?cam=game|top|shrine|torii|tea|zen|pond|bridge|shop|picnic|bamboo|pier|front  ?az=<度> ?el=<度> ?d=<距离>
+//       ?t=<秒>（定格时间）  ?shot（隐藏按钮，截图用）  ?check（跑寻路检查，结果写进 #report 和控制台）  ?spots（标出站位）  ?blk（标出碰撞圈）
+//       ?ema=<0..12> ?omi=<0..10> ?picnic ?fed ?gold ?burst ?fade（树冠半透明）  ?decor（看主岛的 5 件日式装饰）
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { glowSprite } from "./home3d.js?v=24";
+import { buildNav } from "./navgrid.js?v=24";
+import { buildSakuraIsle, buildJapanDecor, JAPAN_DECOR_IDS } from "./sakura3d.js?v=1";
+
+const params = new URLSearchParams(location.search);
+if (params.has("shot")) document.body.classList.add("shot");
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.info.autoReset = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+
+/* ------------------------------------------------ 和 scene3d.js 一样的 toon / outlined（按几何体缓存外壳） */
+const grad = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = THREE.NearestFilter;
+grad.needsUpdate = true;
+const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
+const outlineGeo = new WeakMap();
+function outlined(mesh, thickness = 0.04) {
+  let m = outlineGeo.get(mesh.geometry);
+  if (!m) {
+    const g = mesh.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== "position") g.deleteAttribute(k);
+    m = mergeVertices(g, 1e-4);
+    m.computeVertexNormals();
+    outlineGeo.set(mesh.geometry, m);
+  }
+  const mat = new THREE.MeshBasicMaterial({ color: 0x4a2f25, side: THREE.BackSide });
+  mat.userData.outline = thickness;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.thickness = { value: thickness };
+    sh.vertexShader = "uniform float thickness;\n" + sh.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\ntransformed += normalize(normal) * thickness;");
+  };
+  const o = new THREE.Mesh(m, mat);
+  o.raycast = () => {};
+  mesh.add(o);
+  return mesh;
+}
+function textSprite(text, color, size = 64) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  g.font = `800 ${size * 0.8}px ui-rounded, system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = size * 0.1; g.strokeStyle = "#fff"; g.strokeText(text, size / 2, size / 2); g.fillStyle = color; g.fillText(text, size / 2, size / 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.raycast = () => {};
+  return s;
+}
+
+/* ------------------------------------------------ 光（同 scene3d 的 SKY 表；isles.js 把主场景的灯同步过来） */
+const SEA_Y = -0.85;
+const hemi = new THREE.HemisphereLight(0xdff3ff, 0x6f8f5a, 1.6);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(5, 8, 6);
+const fill = new THREE.DirectionalLight(0xffffff, 0.4); fill.position.set(0, 3, 10);
+scene.add(hemi, sun, fill);
+const SKY = {
+  day: { hemi: [0xd4eaff, 0x8a9a7a, 1.2], sun: [0xfff1dc, 2.75], fill: 0.28, fog: 0xc4e9ff, night: 0 },
+  dusk: { hemi: [0xffb8a6, 0x5e6478, 1.0], sun: [0xff9466, 2.1], fill: 0.45, fog: 0xf0b8a8, night: 0.4 },
+  night: { hemi: [0x5f6cc4, 0x1d2742, 0.85], sun: [0xa3b6ff, 0.8], fill: 0.5, fog: 0x1d2547, night: 1 },
+};
+scene.fog = new THREE.Fog(0xc4e9ff, 24, 46);
+const seaMat = new THREE.MeshToonMaterial({ color: 0x5fb3d9, gradientMap: grad });
+const sea = new THREE.Mesh(new THREE.CircleGeometry(80, 48), seaMat);
+sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
+scene.add(sea);
+
+/* ------------------------------------------------ 岛 */
+const decorMode = params.has("decor");
+const t0 = performance.now();
+const sk = decorMode ? null : buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+const buildMs = performance.now() - t0;
+window.sk = sk;
+if (sk) scene.add(sk.root);
+let skyKind = "day";
+function applySky(k) {
+  skyKind = SKY[k] ? k : "day";
+  const s = SKY[skyKind];
+  hemi.color.setHex(s.hemi[0]); hemi.groundColor.setHex(s.hemi[1]); hemi.intensity = s.hemi[2];
+  sun.color.setHex(s.sun[0]); sun.intensity = s.sun[1]; fill.intensity = s.fill;
+  scene.fog.color.setHex(s.fog);
+  seaMat.color.setHex(0x5fb3d9).lerp(new THREE.Color(0x1d2c5c), s.night);
+  document.body.className = (params.has("shot") ? "shot " : "") + skyKind;
+  if (sk) sk.setNight(s.night);
+  decorNight = s.night > 0.5;
+  document.querySelectorAll("[data-sky]").forEach((b) => b.classList.toggle("on", b.dataset.sky === skyKind));
+}
+let decorNight = false;
+
+// 主岛装饰：一排摆开
+const decors = [];
+if (decorMode) {
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.2, 0.3, 40), toon(0x9fd57c));
+  ground.position.y = -0.15; scene.add(ground);
+  JAPAN_DECOR_IDS.forEach((id, i) => {
+    const d = buildJapanDecor(id, { toon, outlined });
+    d.root.position.set((i - 2) * 1.25, 0, 0);
+    scene.add(d.root);
+    const lb = textSprite(String(i + 1), "#c0392b", 64); lb.scale.setScalar(0.3); lb.position.set((i - 2) * 1.25, 1.55, 0); scene.add(lb);
+    // 0.9 × 1.3 的框（检查尺寸）
+    // 只量实体网格（光晕小精灵和描边外壳不算）
+    d.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    d.root.traverse((o) => { if (!o.isMesh || o.material.side === THREE.BackSide) return; o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); });
+    box.translate(new THREE.Vector3(-d.root.position.x, 0, 0));
+    const sz = box.getSize(new THREE.Vector3());
+    let calls = 0; d.root.traverse((o) => { if ((o.isMesh || o.isPoints || o.isSprite) && o.visible) calls++; });
+    decors.push({ id, d, size: [+sz.x.toFixed(2), +sz.y.toFixed(2), +sz.z.toFixed(2)], meshes: calls });
+  });
+}
+
+/* ------------------------------------------------ 镜头 */
+const CAMS = {
+  game: { t: [0.2, 0.4, -0.6], az: 0, el: 50, d: 17 },
+  arrive: { t: [0.55, -0.45, 7.1], az: 0, el: 32.7, d: 16.6 }, // 刚下船：scene3d 的 goIsle 把镜头放在栈桥尖 + (0, 9, 14)
+  front: { t: [0.2, 0.6, -0.4], az: 0, el: 28, d: 18 },
+  top: { t: [0, 0, -0.6], az: 0, el: 88, d: 19 },
+  shrine: { t: [-0.1, 2.2, -4.6], az: -28, el: 20, d: 6.0 },
+  torii: { t: [-0.1, 0.9, -2.2], az: -32, el: 20, d: 6.5 },
+  tea: { t: [-3.4, 0.9, -0.8], az: 18, el: 24, d: 6.2 },
+  zen: { t: [-4.2, 0.2, 1.2], az: 10, el: 48, d: 4.2 },
+  pond: { t: [-1.0, 0, 0.3], az: 5, el: 45, d: 5.5 },
+  bridge: { t: [-2.1, 0.4, 2.3], az: -40, el: 26, d: 4.6 },
+  shop: { t: [3.6, 0.8, 2.9], az: -10, el: 20, d: 5.2 },
+  picnic: { t: [2.1, 0.9, 1.7], az: -12, el: 30, d: 6.0 },
+  bamboo: { t: [4.3, 1.4, -1.9], az: 40, el: 20, d: 6.5 },
+  pier: { t: [0.6, 0.0, 5.6], az: 30, el: 30, d: 6.5 },
+  decor: { t: [0, 0.55, 0], az: 0, el: 22, d: 8.5 },
+};
+function setCam(k) {
+  const c = CAMS[k] || CAMS.game;
+  const az = ((params.has("az") ? +params.get("az") : c.az) * Math.PI) / 180, el = ((params.has("el") ? +params.get("el") : c.el) * Math.PI) / 180, d = params.has("d") ? +params.get("d") : c.d;
+  controls.target.set(...c.t);
+  camera.position.set(c.t[0] + Math.sin(az) * Math.cos(el) * d, c.t[1] + Math.sin(el) * d, c.t[2] + Math.cos(az) * Math.cos(el) * d);
+  controls.update();
+}
+setCam(decorMode ? "decor" : params.get("cam") || "game");
+
+/* ------------------------------------------------ 状态 */
+if (sk) {
+  sk.setEmaCount(params.has("ema") ? +params.get("ema") : 7);
+  sk.setOmikujiTied(params.has("omi") ? +params.get("omi") : 4);
+  sk.setPicnic(params.has("picnic"));
+  sk.setKoi({ fed: params.has("fed"), gold: params.has("gold") });
+}
+applySky(params.get("sky") || "day");
+
+/* ------------------------------------------------ 调试标记：站位 + 碰撞圈 */
+const labels = document.getElementById("labels");
+const marks = [];
+function spotList() {
+  const S = sk.spots, L = [];
+  for (const k of ["pierTip", "pierMid", "omikuji", "ema", "shrine", "teaDoor", "koiFeed", "picnic", "shop", "photo"]) L.push([k, S[k]]);
+  for (const [k, v] of Object.entries(S.natives)) L.push(["npc:" + k, v]);
+  S.residents.forEach((v, i) => L.push(["resident" + i, v]));
+  return L;
+}
+if (sk && params.has("spots")) {
+  for (const [k, v] of spotList()) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: 0xff2d6f, depthTest: false }));
+    m.position.copy(v).add(new THREE.Vector3(0, 0.05, 0)); m.renderOrder = 10; scene.add(m);
+    const el = document.createElement("div"); el.className = "lb"; el.textContent = k; labels.appendChild(el);
+    marks.push({ v: v.clone().add(new THREE.Vector3(0, 0.15, 0)), el, k });
+  }
+}
+if (sk && params.has("blk")) {
+  const g = new THREE.Group();
+  for (const b of sk.blockers) {
+    const r = new THREE.Mesh(new THREE.RingGeometry(b.r - 0.02, b.r, 24), new THREE.MeshBasicMaterial({ color: 0xff3030, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }));
+    r.rotation.x = -Math.PI / 2; r.position.set(b.x, sk.heightAt(b.x, b.z) + 0.03, b.z); r.renderOrder = 9; g.add(r);
+  }
+  scene.add(g);
+}
+
+/* ------------------------------------------------ 按钮 */
+const bar = document.getElementById("bar");
+const btn = (label, fn, data) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; if (data) Object.assign(b.dataset, data); bar.appendChild(b); return b; };
+const lab = (t) => { const b = document.createElement("b"); b.textContent = t; bar.appendChild(b); };
+lab("天色"); for (const k of Object.keys(SKY)) btn(k, () => applySky(k), { sky: k });
+if (sk) {
+  lab("玩法");
+  btn("喂锦鲤", () => sk.feedKoi());
+  let gold = params.has("gold"); btn("金锦鲤", () => { gold = !gold; sk.setKoi({ gold }); });
+  let pic = params.has("picnic"); btn("野餐", () => { pic = !pic; sk.setPicnic(pic); if (pic) sk.burstPetals(sk.spots.picnic.clone()); });
+  let ema = 7; btn("绘马+1", () => sk.setEmaCount((ema = (ema + 1) % 13)));
+  let omi = 4; btn("系签+1", () => sk.setOmikujiTied((omi = (omi + 1) % 11)));
+  btn("花瓣风", () => sk.burstPetals(sk.spots.picnic.clone()));
+}
+lab("镜头"); for (const k of Object.keys(CAMS)) if (k !== "decor") btn(k, () => setCam(k));
+
+/* ------------------------------------------------ 检查：站位能不能走、互相连不连通（用真的 navgrid，和 isles.js 一样配置） */
+async function runCheck() {
+  const out = { buildMs: +buildMs.toFixed(0), stats: sk.stats(), spots: {}, problems: [] };
+  const nav = await new Promise((res) => {
+    const n = buildNav({ heightAt: sk.heightAt, waterAt: sk.waterAt, deckAt: sk.deckAt, SEA_Y, blockers: sk.blockers, bounds: { x0: -7.5, z0: -7.5, x1: 7.5, z1: 8.6 }, onReady: () => res(n) });
+  });
+  out.nav = nav.stats();
+  // 能点的东西：按 userData.what 数一下（不算描边外壳），再从正上方往每个站位附近打一条射线看看先碰到什么
+  const tags = {};
+  sk.root.traverse((o) => { if ((o.isMesh) && o.userData.what && o.material.side !== THREE.BackSide) tags[o.userData.what] = (tags[o.userData.what] || 0) + 1; });
+  out.tags = tags;
+  const ray = new THREE.Raycaster(), hitAt = (x, z) => { ray.set(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)); const h = ray.intersectObject(sk.root, true).find((h) => h.object.visible && h.object.material && h.object.material.side !== THREE.BackSide); return h ? h.object.userData.what || h.object.name || "?" : null; };
+  { ray.set(new THREE.Vector3(0.55, 20, 6.5), new THREE.Vector3(0, -1, 0)); out.pierHits = ray.intersectObject(sk.root, true).map((h) => [h.object.name || h.object.type, h.object.userData.what, +h.point.y.toFixed(2)]); }
+  out.rayDown = { shrine: hitAt(-0.1, -5.0), tea: hitAt(-3.55, -1.35), shop: hitAt(3.75, 2.85), omikuji: hitAt(-2.0, -3.9), ema: hitAt(1.95, -4.0), pond: hitAt(-1.05, 0.25), mat: hitAt(1.6, 2.5), bridge: hitAt(sk.bridge.x, sk.bridge.z), pier: hitAt(0.55, 6.5), grass: hitAt(0.6, 2.0) };
+  const tip = sk.spots.pierTip;
+  for (const [k, v] of spotList()) {
+    const deck = sk.deckAt(v.x, v.z);
+    const h = deck ?? sk.heightAt(v.x, v.z);
+    let slope = 0;
+    if (deck == null) for (const [dx, dz] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) slope = Math.max(slope, Math.abs(sk.heightAt(v.x + dx, v.z + dz) - h));
+    let clear = Infinity, near = null;
+    for (const b of sk.blockers) { const d = Math.hypot(v.x - b.x, v.z - b.z) - b.r; if (d < clear) { clear = d; near = b; } }
+    const p = nav.path(tip, v);
+    const end = p && p.length ? p[p.length - 1] : null;
+    const reach = v === tip || !!(end && Math.hypot(end.x - v.x, end.z - v.z) < 0.2);
+    const r = { x: +v.x.toFixed(2), y: +v.y.toFixed(3), z: +v.z.toFixed(2), deck: deck != null, water: sk.waterAt(v.x, v.z), slope: +slope.toFixed(3), clear: +clear.toFixed(2), near: near && [near.x, near.z, near.r], walk: nav.walkable(v.x, v.z), reach, yErr: +Math.abs(v.y - h).toFixed(3) };
+    out.spots[k] = r;
+    const bad = [];
+    if (r.water) bad.push("water"); if (!r.walk) bad.push("notWalkable"); if (!reach) bad.push("unreachable"); if (slope > 0.12) bad.push("steep"); if (clear < 0.12) bad.push("nearBlocker"); if (r.yErr > 0.01) bad.push("yErr");
+    if (bad.length) out.problems.push(k + ": " + bad.join(","));
+    const m = marks.find((m) => m.k === k); if (m && bad.length) m.el.classList.add("bad");
+  }
+  // 连通：从栈桥尖开始洪水填充，看看有多少能走的格子到不了（按 navgrid 的规则：相邻格高差 ≤ 0.22）
+  const C = 0.15, X0 = -7.5, Z0 = -7.5, NX = Math.ceil(15 / C), NZ = Math.ceil(16.1 / C);
+  const ok = new Uint8Array(NX * NZ), hy = new Float32Array(NX * NZ), seen = new Uint8Array(NX * NZ);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C, k = j * NX + i; ok[k] = nav.walkable(x, z) ? 1 : 0; hy[k] = nav.groundY(x, z); }
+  const si = Math.floor((tip.x - X0) / C), sj = Math.floor((tip.z - Z0) / C), q = [sj * NX + si];
+  seen[q[0]] = 1;
+  while (q.length) {
+    const k = q.pop(), i = k % NX, j = (k / NX) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= NX || nj >= NZ) continue;
+      const nk = nj * NX + ni; if (seen[nk] || !ok[nk] || Math.abs(hy[nk] - hy[k]) > 0.22) continue;
+      seen[nk] = 1; q.push(nk);
+    }
+  }
+  let walk = 0, reach = 0; const lost = [];
+  for (let k = 0; k < ok.length; k++) if (ok[k]) { walk++; if (seen[k]) reach++; else lost.push(k); }
+  // 到不了的格子按 1.5 m 的块聚一下，方便看是哪儿
+  const groups = {};
+  for (const k of lost) { const x = X0 + ((k % NX) + 0.5) * C, z = Z0 + (((k / NX) | 0) + 0.5) * C, key = Math.round(x / 1.5) + "," + Math.round(z / 1.5); (groups[key] ||= { n: 0, x: 0, z: 0 }); groups[key].n++; groups[key].x += x; groups[key].z += z; }
+  out.flood = { walk, reach, lost: lost.length, groups: Object.values(groups).filter((g) => g.n >= 1).map((g) => [+(g.x / g.n).toFixed(1), +(g.z / g.n).toFixed(1), g.n]).sort((a, b) => b[2] - a[2]).slice(0, 12) };
+  // 码头 / 桥两头的台阶高差
+  const steps = [];
+  const pz = sk.pier.z0;
+  steps.push(["pierStart", +(sk.pier.deckY - sk.heightAt(sk.pier.x, pz - 0.08)).toFixed(3)]);
+  const B = sk.bridge;
+  for (const s of [-1, 1]) { const ux = Math.cos(B.rot) * s * (B.half + 0.08), uz = -Math.sin(B.rot) * s * (B.half + 0.08), x = B.x + ux, z = B.z + uz; const dIn = sk.deckAt(B.x + ux * 0.92, B.z + uz * 0.92); steps.push(["bridgeEnd" + s, +((dIn ?? 0) - sk.heightAt(x, z)).toFixed(3), sk.waterAt(x, z)]); }
+  out.steps = steps;
+  return out;
+}
+
+/* ------------------------------------------------ 每帧 */
+const stat = document.getElementById("stat");
+const fixedT = params.has("t") ? +params.get("t") : null;
+let last = performance.now() / 1000, frame = 0, report = null;
+const counts = {};
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+const fadeAt = params.has("fade") ? (sk ? [sk.spots.picnic] : null) : null;
+function tick() {
+  requestAnimationFrame(tick);
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - last); last = now;
+  const t = fixedT ?? now;
+  if (sk) sk.update(t, dt, fadeAt);
+  for (const d of decors) { if (d.d.root.userData.anim) d.d.root.userData.anim(t); d.d.root.traverse((o) => { if (o.userData.night) o.intensity = decorNight ? 1.6 : 0; }); }
+  controls.update();
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const ri = renderer.info.render;
+  counts[skyKind] = { calls: ri.calls, tris: ri.triangles };
+  for (const m of marks) { const p = m.v.clone().project(camera); m.el.style.left = ((p.x + 1) / 2) * innerWidth + "px"; m.el.style.top = ((1 - p.y) / 2) * innerHeight + "px"; m.el.style.display = p.z < 1 ? "" : "none"; }
+  if (frame++ % 15 === 0) {
+    stat.textContent = `${skyKind}  draw calls ${ri.calls}  tris ${(ri.triangles / 1000).toFixed(1)}k  (build ${buildMs.toFixed(0)} ms)` + (sk ? `\nmeshes ${sk.stats().meshes}  blockers ${sk.blockers.length}` : "\n" + decors.map((d) => `${d.id}: ${d.size.join("×")} ${d.meshes} meshes`).join("\n")) + (report ? `\ncheck: ${report.problems.length ? report.problems.join(" | ") : "all spots OK"}  flood ${report.flood.reach}/${report.flood.walk}` : "");
+  }
+}
+tick();
+// 白天 / 夜里各量一次绘制次数，再跑检查，结果写进 #report（headless 用 --dump-dom 读）
+if (params.has("check") || params.has("calls")) {
+  setTimeout(async () => {
+    const was = skyKind;
+    const measure = (k) => { applySky(k); if (sk) sk.update(fixedT ?? 1, 1 / 60); renderer.info.reset(); renderer.render(scene, camera); const ri = renderer.info.render; return { calls: ri.calls, tris: ri.triangles }; };
+    const calls = { day: measure("day"), night: measure("night") };
+    applySky(was);
+    report = sk ? await runCheck() : { decors: decors.map((d) => ({ id: d.id, size: d.size, meshes: d.meshes })) };
+    report.calls = calls;
+    report.cam = params.get("cam") || "game";
+    report.errors = window.__errs;
+    const txt = JSON.stringify(report);
+    document.getElementById("report").textContent = txt;
+    console.log("SAKURA_REPORT " + txt);
+  }, 300);
+}
+</script>
+</body>
+</html>

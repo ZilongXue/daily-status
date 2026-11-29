@@ -32,14 +32,14 @@
   addEventListener("unhandledrejection", (e) => showErr(String(e.reason && e.reason.stack || e.reason)));
 </script>
 <script type="module">
-// ?focus=pet | pet:<species>[:<variant>] | visitor | visitor:<id> | egg | egg:<pattern> | boat | size
+// ?focus=pet | pet:<species>[:<variant>] | visitor | visitor:<id>[,<id>…] | egg | egg:<pattern> | boat | size
 // ?state=idle|walk|hop|sleep|eat|happy|wave|talk   ?wobble=0..1 ?crack=0..1 ?sail=0..1   ?yaw=<deg> ?elev=<deg> ?t=<固定时间>
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { PET_LOOKS, VISITOR_LOOKS, EGG_PATTERNS, buildPet, buildVisitor, buildEgg, buildBoat } from "./critters3d.js?v=22";
-import { buildKitten } from "./her3d.js?v=22";
-import { buildDino } from "./dino3d.js?v=22";
+import { PET_LOOKS, VISITOR_LOOKS, EGG_PATTERNS, buildPet, buildVisitor, buildEgg, buildBoat } from "./critters3d.js?v=24";
+import { buildKitten } from "./her3d.js?v=24";
+import { buildDino } from "./dino3d.js?v=24";
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById("c");
@@ -161,10 +161,10 @@ if (showPets) {
   }
 }
 if (showVis) {
-  const ids = focus[1] ? [focus[1]] : Object.keys(VISITOR_LOOKS);
-  const list = ids.map((id) => { const v = buildVisitor(id, T); return { root: v.root, obj: v, kind: "visitor", title: VISITOR_LOOKS[id].name, sub: id, color: "#8a7fc0" }; });
-  row(list, 0.7, 0.2, 0.6);
-  items.push(...list);
+  const ids = focus[1] ? focus[1].split(",") : Object.keys(VISITOR_LOOKS);
+  const all = ids.map((id) => { const v = buildVisitor(id, T); return { root: v.root, obj: v, kind: "visitor", title: VISITOR_LOOKS[id].name, sub: id, color: "#8a7fc0" }; });
+  for (let i = 0; i < all.length; i += 6) row(all.slice(i, i + 6), 0.7, 0.2, 0.6); // 一行最多 6 位
+  items.push(...all);
 }
 if (showEggs || showBoat) {
   const list = [];
@@ -191,7 +191,7 @@ if (showSize) {
 }
 
 // ---- draw call / 尺寸统计（每个物件单独放进空场景里渲染一次）
-const report = { draws: {}, sizes: {}, errors: window.__errors || [] };
+const report = { draws: {}, sizes: {}, tris: {}, errors: window.__errors || [] };
 window.__report = report;
 const box = new THREE.Box3(), cnt = new THREE.Vector3(), siz = new THREE.Vector3();
 function measure(root) {
@@ -218,6 +218,9 @@ for (const it of items) {
   const id = it.root.userData.id + (it.kind === "pet" ? ":" + it.root.userData.variant : "");
   report.draws[it.kind + ":" + id] = m.calls;
   report.sizes[it.kind + ":" + id] = m.size;
+  let tris = 0;
+  it.root.traverse((o) => { if (o.isMesh && o.geometry) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
+  report.tris[it.kind + ":" + id] = tris;
   it.sub = (it.sub || "") + ` · ${m.calls}dc · h${m.size[1].toFixed(2)}`;
   const nl = label(it.title, it.sub, it.color, it.label.scale.x);
   nl.position.copy(it.label.position);

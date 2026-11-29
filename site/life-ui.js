@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=22";
-import * as L from "./lifedata.js?v=22";
-import * as DB from "./derbydata.js?v=22";
+import { FISH, FISH_IDS } from "./fishdata.js?v=24";
+import * as L from "./lifedata.js?v=24";
+import * as DB from "./derbydata.js?v=24";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -100,8 +100,9 @@ function push3d() {
   // v20：对方在哪座岛、今天采过哪些点
   if (life && life.where && R().setWhere) { const o = S.me() === "her" ? "me" : "her"; R().setWhere(o, life.where[o] || "home"); }
   if (life && R().setGathered) for (const k of Object.keys(L.ISLES)) R().setGathered(k, life.gathered || [], life.duo && life.duo[k]);
+  if (life && life.sakura && R().setIsleState) for (const k of Object.keys(L.ISLES)) R().setIsleState(k, k === "sakura" ? life.sakura : { away: life.sakura.away });
 }
-const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次", "already gathered": "今天已经捡过这里了", "already brewed": "今天你已经做过了，等对方也来一次", "not here": "不在这座岛上", "bad isle": "还没发现这座岛" };
+const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次", "already gathered": "今天已经捡过这里了", "already brewed": "今天你已经做过了，等对方也来一次", "not here": "不在这座岛上", "bad isle": "还没发现这座岛", "already drawn": "今天已经求过签了", "already fed": "今天已经喂过锦鲤了", "already picnicked": "今天已经野餐过了", "already wrote": "今天已经写过绘马了", "need matcha and sakura": "要 抹茶 + 樱花瓣 各一份", "nothing to tie": "没有要系的签" };
 const errText = (e) => ERR[e.message] || e.message;
 async function act(op, body, ok) {
   if (busy) return null;
@@ -145,8 +146,77 @@ async function travel(isle) {
   api("travel", { isle }).then(() => refresh()).catch((e) => S.say("没成功：" + errText(e)));
   if (isle !== "home") S.say(`到${L.ISLES[isle].name}啦 ${L.ISLES[isle].emoji} 走走看：钓鱼、捡东西、${L.ISLES[isle].duo.label.slice(2)}`);
 }
+// ---------------- 樱花岛 2.0（v21）：求签、绘马、茶屋（茶道 / 两人茶会）、锦鲤、野餐、小卖部、岛民
+const fx3 = (k, a) => R().isleFx && R().isleFx(k, a);
+const wantName = (w) => { if (w.includes("*")) { const [k, n] = w.split("*"); return `${itemInfo(k).emoji} ${itemInfo(k).name} ×${n}`; } return `${itemInfo(w).emoji} ${itemInfo(w).name}`; };
+const bagMatches = (w) => Object.keys(life.bag).filter((k) => life.bag[k] > 0 && (w.startsWith("d:") ? k === w || k.startsWith(w + ":") : w.includes("*") ? k === w.split("*")[0] && life.bag[k] >= Number(w.split("*")[1]) : k === w));
+async function sakuraAct(d) {
+  const sk = life && life.sakura;
+  if (!sk) return;
+  if (d.act === "omikuji") {
+    if (sk.omikuji) { const r = L.OMIKUJI.find((x) => x.id === sk.omikuji.rank); return omikujiCard(r, sk.omikuji.line, 0, !sk.omikuji.tied && r.tie); }
+    fx3("omikuji");
+    return act("omikuji", {}, async (j) => { await new Promise((r) => setTimeout(r, 900)); omikujiCard(L.OMIKUJI.find((x) => x.id === j.rank), j.line, j.stars, j.tie); });
+  }
+  if (d.act === "ema") return emaModal();
+  if (d.act === "tea") return modal(`<h3>🍵 茶屋</h3><p class="muted">狸猫茶师在里面烧水。要做点什么？</p>
+    <p><button class="bigbtn" data-l="teac">🍵 茶道：做一碗樱花薄茶</button><br><small class="muted">用掉 抹茶 ×1 + 樱花瓣 ×1（背包里：🍵×${life.bag.matcha || 0} · 🌸×${life.bag.sakura || 0}）</small></p>
+    <p><button class="bigbtn alt" data-l="duo2">🫖 两人茶会</button><br><small class="muted">${life.duo && life.duo.sakura && life.duo.sakura.done ? "今天的茶会已经办过啦" : "你们俩今天各来喝一杯，都来过就有奖励"}</small></p>`);
+  if (d.act === "koi") {
+    return act("koi", {}, (j) => {
+      fx3("koi", { gold: !!j.gold });
+      if (j.gold) card("🎏", "金色锦鲤来啦！", `<p>它蹭了蹭你的手</p><p class="gain">+${j.stars} ⭐</p>${j.egg ? `<p class="first">还留下了一颗海浪花纹的蛋 🥚</p>` : ""}`);
+      else S.say(`🎏 喂了锦鲤（连续 ${j.streak} 天）${j.goldTomorrow ? " · 明天金锦鲤会来！" : ` · 再坚持 ${L.KOI_GOLD_DAYS - (j.streak % L.KOI_GOLD_DAYS)} 天会有金锦鲤`} +${j.stars} ⭐`);
+    });
+  }
+  if (d.act === "picnic") {
+    if (sk.picnic[S.me()]) return S.say("今天已经野餐过啦，明天再带点好吃的来 🧺");
+    const dishes = Object.keys(life.bag).filter((k) => k.startsWith("d:") && life.bag[k] > 0);
+    if (!dishes.length) return S.say("背包里没有做好的菜，先去做一道再来野餐吧 🍳");
+    return modal(`<h3>🧺 赏花野餐</h3><p class="muted">选一道菜带去樱花树下（越好吃星星越多${sk.picnic[S.me() === "me" ? "her" : "me"] ? "，对方今天也野餐过了，再 +3 ⭐" : "；两个人同一天都来野餐再 +3 ⭐"}）</p>
+      <div class="shop">${dishes.map((k) => `<button class="item" data-l="picnic2" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}</small></button>`).join("")}</div>`);
+  }
+  if (d.act === "shop") return shopModal();
+  if (d.act === "native") return nativeModal(d.id);
+  if (d.act === "resident") {
+    const V = L.VISITORS[d.id];
+    return act("resident_hi", { resident: d.id }, (j) => S.say(`${V ? V.name : "岛民"}也来樱花岛玩啦～ 送了你 ${chip(j.gift)} +${j.stars} ⭐`));
+  }
+}
+function omikujiCard(r, line, stars, tie) {
+  card("⛩️", `${r.name}`, `<p class="omi-line">「${esc(line)}」</p>${r.buff ? `<p class="first">今天钓鱼更容易遇到稀有的鱼 🎣</p>` : ""}${stars ? `<p class="gain">+${stars} ⭐</p>` : ""}
+    ${tie ? `<p><button class="mini" data-l="omitie">🪢 系在架子上化解（+${tie} ⭐）</button></p>` : ""}`);
+}
+async function emaModal() {
+  const sk = life.sakura, list = sk.ema.slice().reverse();
+  const texts = await Promise.all(list.map((e) => S.open(e.box).catch(() => "……")));
+  modal(`<h3>📝 绘马架</h3><p class="muted">写一句心愿挂上去（每人每天一块，只有你们俩看得到）</p>
+    ${sk.emaToday ? `<p class="muted">今天已经写过一块啦</p>` : `<textarea id="ema-text" maxlength="40" rows="2" placeholder="比如：希望我们一起去看真的樱花"></textarea><p><button class="bigbtn" data-l="ema2">挂上去 🪵</button></p>`}
+    <div class="ema-list">${list.length ? list.map((e, i) => `<div class="ema ${e.who}"><small>${S.whoName(e.who)} · ${new Date(e.ts).toLocaleDateString("zh-CN", { month: "numeric", day: "numeric" })}</small><b>${esc(texts[i])}</b></div>`).join("") : `<p class="muted">还没有绘马</p>`}</div>`);
+}
+function shopModal() {
+  const w = S.wallet() || {}, owned = new Set(w.owned || []);
+  // 招财猫今天的委托也放在这里（它站在柜台后面）
+  const mx = life.sakura && life.sakura.natives.find((n) => n.id === "maneki");
+  const mk = mx && !mx.done ? bagMatches(mx.want) : [];
+  const req = mx ? (mx.done ? `<p class="muted small">今天的委托已经完成啦 🐱</p>` : `<p class="small">🐱 今天想要：<b>${wantName(mx.want)}</b>${mk.length ? mk.map((k) => ` <button class="mini" data-l="native2" data-v="${k}" data-n="maneki">给它 ${itemInfo(k).emoji}</button>`).join("") : `<span class="muted">（背包里还没有）</span>`}</p>`) : "";
+  modal(`<h3>🏮 小卖部</h3><p class="muted">招财猫：「都是从京都进的好货喵～ 买了会摆到主岛上，可以在『商店 → 布置小岛』里挪位置。」</p>${req}
+    <div class="shop">${Object.entries(L.JP_SHOP).map(([k, it]) => owned.has(k) ? `<div class="item owned"><span class="emo">${it.emoji}</span><b>${it.name}</b><small>已经有了</small></div>`
+      : `<button class="item ${(w.balance || 0) >= it.price ? "" : "poor"}" data-l="jpbuy" data-v="${k}"><span class="emo">${it.emoji}</span><b>${it.name}</b><small>⭐ ${it.price}</small></button>`).join("")}</div>`);
+}
+function nativeModal(id) {
+  const N = L.NATIVES[id], x = life.sakura.natives.find((n) => n.id === id);
+  if (!N || !x) return;
+  if (x.done) return modal(`<h3>${N.emoji} ${N.name}</h3><p>「${esc(N.thanks)}」</p><p class="muted">今天的委托${x.done === S.me() ? "你" : "对方"}已经帮它完成啦</p>`);
+  const ok = bagMatches(x.want);
+  modal(`<h3>${N.emoji} ${N.name}</h3><p>「${esc(N.hi[new Date().getDate() % N.hi.length])}」</p><p>今天想要：<b>${wantName(x.want)}</b></p>
+    ${ok.length ? `<div class="shop">${ok.map((k) => `<button class="item" data-l="native2" data-v="${k}" data-n="${id}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>给它</small></button>`).join("")}</div>`
+      : `<p class="muted">背包里还没有。${x.want.startsWith("f:") ? "在码头钓钓看" : x.want.startsWith("d:") ? "去小屋做一道" : "去采集点、菜地或者出海找找"}</p>`}
+    <p class="muted small">帮了它：+${L.NATIVE_REWARD.stars} ⭐ 和一份回礼，偶尔还有一颗花花蛋</p>`);
+}
 async function onIsle(ev) {
   const d = ev.detail || {};
+  if (["omikuji", "ema", "tea", "koi", "picnic", "shop", "native", "resident"].includes(d.act)) return sakuraAct(d);
   if (d.act === "go") return travel(d.isle);
   if (d.act === "home") return travel("home");
   if (d.act === "fish") return S.goFish(L.ISLES[d.isle].fish);
@@ -283,6 +353,19 @@ async function handle(k, d, el) {
     }
     case "dest": voyDest = d.v; renderVoyage(); break;
     case "travel": await travel(d.v); break;
+    case "omitie": await act("omikuji_tie", {}, (j) => { fx3("omitie"); S.say(`🪢 系好了，坏运气飞走啦 +${j.stars} ⭐`); }); document.querySelectorAll(".catch-card").forEach((c) => c.remove()); break;
+    case "ema2": { const t = ($("#ema-text") || {}).value || ""; if (!t.trim()) { S.say("先写点什么再挂上去～"); break; } const box = await S.seal(t.trim().slice(0, 40)); await act("ema", { box }, () => { fx3("ema"); S.say("📝 绘马挂好了"); }); emaModal(); break; }
+    case "teac": {
+      if ((life.bag.matcha || 0) < 1 || (life.bag.sakura || 0) < 1) { S.say("茶道要用 抹茶 ×1 + 樱花瓣 ×1，先去采一点"); break; }
+      closeModal();
+      const g = window.NEST_WHISK ? await window.NEST_WHISK.play() : { q: 0.6 };
+      await act("teaceremony", { q: g.q }, (j) => card("🍵", "樱花薄茶", `<p>${j.q >= 0.85 ? "泡沫细得像云一样" : j.q >= 0.6 ? "香气很好" : "有点稀，不过也很好喝"}</p>${j.first ? `<p class="first">新菜谱！收进菜谱本 📖</p>` : ""}${j.stars ? `<p class="gain">+${j.stars} ⭐</p>` : ""}<p class="muted">放进背包了</p>`));
+      break;
+    }
+    case "duo2": closeModal(); await onIsle({ detail: { act: "duo", isle: "sakura" } }); break;
+    case "picnic2": closeModal(); await act("picnic", { dish: d.v }, (j) => { fx3("picnic"); card("🧺", "樱花树下的野餐", `<p>花瓣落在${esc(itemInfo("d:" + j.dish).name)}上了</p><p class="gain">+${j.stars} ⭐</p>${j.both ? `<p class="first">你们俩今天都来野餐了，多给 ${L.PICNIC.both} ⭐</p>` : ""}`); }); break;
+    case "jpbuy": { const it = L.JP_SHOP[d.v]; if (S.buyItem && (await S.buyItem(d.v))) { fx3("shop"); shopModal(); } break; }
+    case "native2": { const N = L.NATIVES[d.n]; closeModal(); await act("native_give", { native: d.n, item: d.v }, (j) => { fx3("native", { id: d.n }); card(N.emoji, N.name, `<p>「${esc(N.thanks)}」</p><p>回礼：${chip(j.gift, j.n)}</p><p class="gain">+${j.stars} ⭐</p>${j.egg ? `<p class="first">还有一颗花花蛋 🥚</p>` : ""}`); }); break; }
     case "vdish": { const i = voyPick.indexOf(d.v); if (i >= 0) voyPick.splice(i, 1); else if (voyPick.length < 3 && countFree(d.v) > 0) voyPick.push(d.v); renderVoyage(); break; }
     case "sail": if (!voyPick.length) { S.say("至少带一道菜当补给"); break; } await act("sail", { dest: voyDest, dishes: voyPick }, () => { voyPick = []; R().lifeFx && R().lifeFx("sail"); S.say("小船出发啦 ⛵ 一路顺风"); }); break;
     case "unload": await act("unload", {}, (j) => {

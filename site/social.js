@@ -24,7 +24,9 @@
     lamppost: ["路灯", "🏮"], lights: ["串灯", "✨"], gifts: ["礼物堆", "🎁"], campfire: ["篝火", "🔥"], snowman: ["雪人", "⛄"],
     snow: ["下雪天", "❄️"], telescope: ["望远镜", "🔭"], swing: ["秋千", "🎠"], tent: ["帐篷", "⛺"], sakura: ["樱花树", "🌸"],
     pond: ["小池塘", "🦆"], balloon: ["热气球", "🎈"], windmill: ["风车", "🌬️"], cabin: ["小木屋", "🏡"],
+    stone_lantern: ["石灯笼", "🏮"], bamboo_fence: ["竹篱笆", "🎋"], chochin_string: ["灯笼串", "🏮"], mini_torii: ["小鸟居", "⛩️"], koi_pond: ["锦鲤小池", "🎏"], // 樱花岛小卖部（v21）
   };
+  const JP_ONLY = new Set(["stone_lantern", "bamboo_fence", "chochin_string", "mini_torii", "koi_pond"]);
   const REASONS = {
     welcome: "开张礼包 🎉", bed: "按时睡觉 🛏", sleep7: "睡够 7 小时 😴", green: "恢复满格 💚", regular: "作息规律 📅",
     active: "今天动起来了 🏸", streak3: "连续 3 晚按时睡 🔥", nudge: "一催就睡 🔔", feed: "今天第一次喂食 🍙",
@@ -735,6 +737,13 @@
   window.NEST_SOCIAL = {
     API, me: () => me, token: getToken, seal, open, say, sfx, buzz: (p) => buzz(p), hearts: (x, y, n) => hearts(x, y, n), burst,
     wallet: () => wallet, loadWallet, poll: () => poll(), HER, whoName: (w) => whoName(w), esc, openPanel: (k) => openPanel(k), panel: () => panel,
+    buyItem: async (k) => { // 樱花岛小卖部用（v21）
+      const it = ITEMS[k]; if (!it) return false;
+      const price = (wallet.prices || {})[k];
+      if (wallet.balance < price) { say(`星星不够哦，还差 ${price - wallet.balance} 颗 ⭐`); return false; }
+      if (!confirm(`用 ${price} 颗星星买「${it[0]}」吗？买了会摆到主岛上`)) return false;
+      try { await post({ kind: "buy", item: k }); await loadWallet(); say(`买到了${it[0]} ${it[1]}！回主岛就能看到`); burst(); return true; } catch (e) { say("没成功，网络好像不太好 😢"); return false; }
+    },
     goFish: (spot) => goFish(spot), openGroupPanel: (k) => openPanel(k, true), rtAct: (k, item) => { if (rtLive()) RT().sendAct(k, item); }, PANELS, RARITY, FOODS, GACHA_ITEMS, ITEMS, CROP_INFO,
   };
   // v21 游戏模式：走近某处，右下角直接出现能做的事（不用打开菜单）。scene3d 按交互点 id 来问这里
@@ -871,7 +880,7 @@
     if (panel === "wardrobe") renderWardrobe();
     if (panel !== "shop") return;
     const owned = new Set(wallet.owned || []), shown = wallet.shown || {}, prices = wallet.prices || {};
-    const ids = Object.keys(ITEMS).filter((k) => prices[k] != null && (!window.NEST3D || !window.NEST3D.hasDecor || k === "snow" || window.NEST3D.hasDecor(k)));
+    const ids = Object.keys(ITEMS).filter((k) => prices[k] != null && (!JP_ONLY.has(k) || owned.has(k)) && (!window.NEST3D || !window.NEST3D.hasDecor || k === "snow" || window.NEST3D.hasDecor(k)));
     ids.sort((a, b) => prices[a] - prices[b]);
     // 扭蛋得到的装饰也在这里摆 / 收
     for (const k of Object.keys(GACHA_ITEMS)) if (owned.has(k)) ids.unshift(k);

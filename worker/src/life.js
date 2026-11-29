@@ -616,6 +616,7 @@ export async function lifePost(env, b, deps) {
       }
       case "debug_isles": {
         if (env.DEV !== "1") return { error: "nope", status: 403 };
+        if (b.reset) { s.omi = null; s.pic = null; s.emaDay = {}; s.natives = null; s.resHi = null; s.gather = null; s.duo = null; if (s.koiS) s.koiS.fed = {}; }
         for (const k of Object.keys(ISLES)) if (!s.islands.includes(k)) s.islands.push(k);
         if (b.gold) { s.koiS ||= { streak: 0, last: null, fed: {}, goldDay: null, goldGot: {} }; s.koiS.goldDay = today; }
         if (b.resident && VISITORS[b.resident] && !s.residents.includes(b.resident)) s.residents.push(b.resident);

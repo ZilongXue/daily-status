@@ -4,10 +4,13 @@
 //     { ready(), walkable(x, z), nearest(p), path(from, to) → [Vector3], groundY(x, z), setBlockers(list) }
 import * as THREE from "three";
 
-const CELL = 0.15, X0 = -6.2, Z0 = -7.0, NX = Math.ceil(12.4 / CELL), NZ = Math.ceil(13.8 / CELL);
+const CELL = 0.15;
 const STEP_MAX = 0.22; // 相邻两格的高度差超过这个就是崖，不能直接走
 
+// o.bounds：网格范围（默认主岛 x -6.2..6.2、z -7..6.8）；o.deckAt(x, z) → y | null：额外的可走平台（桥、栈桥），优先于地形
 export function buildNav(o) {
+  const B = o.bounds || { x0: -6.2, z0: -7.0, x1: 6.2, z1: 6.8 };
+  const X0 = B.x0, Z0 = B.z0, NX = Math.ceil((B.x1 - B.x0) / CELL), NZ = Math.ceil((B.z1 - B.z0) / CELL);
   const N = NX * NZ;
   const hy = new Float32Array(N), base = new Uint8Array(N), ok = new Uint8Array(N);
   let blockers = o.blockers || [], ready = false;
@@ -17,12 +20,14 @@ export function buildNav(o) {
   const inside = (i, j) => i >= 0 && j >= 0 && i < NX && j < NZ;
 
   // 特殊地面：码头、小桥、木梯（地形高度管不到它们）
-  const dDir = o.DOCK.dir, dLenSet = o.DOCK.len, dPerp = new THREE.Vector3(-dDir.z, 0, dDir.x), dLen = dLenSet || o.DOCK.tip.length() - o.DOCK.base.length() + 0.45;
+  const D0 = o.DOCK || { dir: new THREE.Vector3(0, 0, 1), base: new THREE.Vector3(0, 0, 999), len: 0 };
+  const dDir = D0.dir, dLenSet = D0.len, dPerp = new THREE.Vector3(-dDir.z, 0, dDir.x), dLen = dLenSet || (D0.tip ? D0.tip.length() - D0.base.length() + 0.45 : 0);
   const bc = Math.cos(o.bridgeRot || 0), bs = Math.sin(o.bridgeRot || 0);
   function special(x, z) {
-    const rx = x - o.DOCK.base.x, rz = z - o.DOCK.base.z;
+    if (o.deckAt) { const y = o.deckAt(x, z); if (y != null) return y; }
+    const rx = x - D0.base.x, rz = z - D0.base.z;
     const t = rx * dDir.x + rz * dDir.z, w = rx * dPerp.x + rz * dPerp.z;
-    if (t > -0.35 && t < dLen && Math.abs(w) < (o.DOCK.half || 0.27)) return t < 0.15 ? null : (o.DOCK.deckY ?? 0.015);
+    if (t > -0.35 && t < dLen && Math.abs(w) < (D0.half || 0.27)) return t < 0.15 ? null : (D0.deckY ?? 0.015);
     // 桥：局部坐标的 z 是桥长方向（±0.68），x 是宽（±0.26）
     if (!o.BRIDGE) return ladderY(x, z);
     const bx = x - o.BRIDGE.x, bz = z - o.BRIDGE.z;
