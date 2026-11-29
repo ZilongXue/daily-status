@@ -76,16 +76,30 @@
   const hud = document.createElement("div");
   hud.className = "game-hud";
   hud.innerHTML = `<div class="joy" aria-label="摇杆"><i></i></div>
-    <button type="button" class="act-btn" hidden></button>
+    <div class="act-col" hidden></div>
     <div class="hud-row"><button type="button" data-hud="bag" title="背包">🎒</button><button type="button" data-hud="book" title="图鉴">📖</button><button type="button" data-hud="menu" title="更多">☰</button></div>`;
   scene.appendChild(hud);
-  const actBtn = hud.querySelector(".act-btn");
-  addEventListener("nest:near", (e) => {
-    const d = e.detail;
-    actBtn.hidden = !d;
-    if (d) { actBtn.textContent = d.label; actBtn.classList.remove("pulse"); void actBtn.offsetWidth; actBtn.classList.add("pulse"); }
+  // 情境按钮：走近某处，右下角冒出 1–3 个能直接做的事（v21）；状态变了（浇完水、喂完蛋）会自己刷新
+  const actCol = hud.querySelector(".act-col");
+  let acts = [], actSig = "", nearId = null;
+  function renderActs(pulse) {
+    const R = window.NEST3D;
+    acts = nearId && R && R.nearActions ? R.nearActions() : [];
+    const sig = acts.map((a) => a.label).join("|");
+    actCol.hidden = !acts.length;
+    if (sig === actSig && !pulse) return;
+    actSig = sig;
+    actCol.innerHTML = acts.map((a, i) => `<button type="button" class="act-btn ${i ? "small" : ""} ${pulse ? "pulse" : ""}" data-i="${i}">${a.label}</button>`).join("");
+  }
+  addEventListener("nest:near", (e) => { nearId = e.detail ? e.detail.id : null; actSig = ""; renderActs(true); });
+  setInterval(() => { if (nearId && on()) renderActs(false); }, 1200);
+  actCol.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-i]"); if (!b) return;
+    const a = acts[+b.dataset.i]; if (!a) return;
+    b.disabled = true;
+    try { await a.use(); } finally { setTimeout(() => { actSig = ""; renderActs(false); }, 600); }
   });
-  actBtn.addEventListener("click", () => { const R = window.NEST3D; if (R && R.useNear) R.useNear(); });
+  const actBtn = { get hidden() { return actCol.hidden; }, click: () => { const b = actCol.querySelector("[data-i='0']"); if (b) b.click(); } };
   hud.querySelector(".hud-row").addEventListener("click", (e) => {
     const b = e.target.closest("[data-hud]"); if (!b) return;
     const S = window.NEST_SOCIAL, k = b.dataset.hud;

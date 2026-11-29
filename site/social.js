@@ -51,7 +51,7 @@
     carousel: ["小旋转木马", "🎠", "epic"], hot_air_heart: ["爱心热气球", "💗", "epic"],
     xmas_tree: ["圣诞树", "🎄", "rare"], reindeer: ["小驯鹿", "🦌", "epic"], gingerbread: ["姜饼屋", "🏠", "rare"], snow_family: ["雪人一家", "⛄", "rare"], candy_lane: ["拐杖糖小路", "🍭", "common"],
   };
-  const CROP_INFO = { tomato: ["小番茄", "🍅"], strawberry: ["草莓", "🍓"], carrot: ["胡萝卜", "🥕"], sunflower: ["向日葵", "🌻"], tulip: ["郁金香", "🌷"], pumpkin: ["南瓜", "🎃"], poinsettia: ["圣诞红", "🌺"] };
+  const CROP_INFO = { tomato: ["小番茄", "🍅"], strawberry: ["草莓", "🍓"], carrot: ["胡萝卜", "🥕"], sunflower: ["向日葵", "🌻"], tulip: ["郁金香", "🌷"], pumpkin: ["南瓜", "🎃"], corn: ["玉米", "🌽"], watermelon: ["西瓜", "🍉"], poinsettia: ["圣诞红", "🌺"] };
   const OUTFIT_INFO = {
     santa_hat: ["圣诞帽", "🎅"], beanie: ["毛线帽", "🧶"], flower_crown: ["花环", "🌼"], beret: ["贝雷帽", "🎨"], witch_hat: ["小巫师帽", "🧙"], crown: ["小王冠", "👑"], bunny_ears: ["兔耳发箍", "🐰"],
     round_glasses: ["圆眼镜", "👓"], heart_sunglasses: ["爱心墨镜", "😎"], red_scarf: ["红围巾", "🧣"], knit_scarf: ["条纹围巾", "🧣"], bow_tie: ["领结", "🎀"],
@@ -442,10 +442,23 @@
 
   /* ------------------------------------------------------------ actions */
   const PANELS = { earn: "#earn", shop: "#shop-wrap", book: "#book", gacha: "#gacha", farm: "#farm", wardrobe: "#wardrobe", qa: "#qa", games: "#games" };
-  function openPanel(k) {
-    panel = panel === k ? null : k;
-    for (const [id, sel] of Object.entries(PANELS)) $(sel).hidden = id !== panel;
-    document.querySelectorAll("[data-panel]").forEach((b) => b.classList.toggle("on", b.dataset.panel === panel));
+  // v21：6 个大标签，有的大标签里有两块（上面一排小切换）
+  const GROUPS = { home: [["home", "🏡 小屋"], ["wardrobe", "👗 衣柜"]], bag: [["bag", "🎒 背包"], ["book", "📖 图鉴"]], farm: [["farm", "🌱 菜地"]],
+    dock: [["visit", "🦊 岛民"], ["voyage", "⛵ 出海 · 登岛"]], games: [["games", "🎮 一起玩"]], shop: [["gacha", "🎰 扭蛋"], ["shop", "🛋 装饰"]], earn: [["earn", ""]] };
+  const groupOf = (k) => Object.keys(GROUPS).find((g) => GROUPS[g].some(([id]) => id === k)) || null;
+  function openPanel(k, fromTop) {
+    // 点大标签：同一组已经开着就收起；点小切换：切过去
+    panel = fromTop ? (groupOf(panel) === groupOf(k) && panel ? null : k) : panel === k ? null : k;
+    for (const [id, sel] of Object.entries(PANELS)) { const el = $(sel); if (el) el.hidden = id !== panel; }
+    const g = groupOf(panel);
+    document.querySelectorAll("[data-top]").forEach((b) => b.classList.toggle("on", !!g && b.dataset.top === g));
+    const sub = $("#subtabs");
+    if (sub) {
+      const list = g ? GROUPS[g] : [];
+      sub.hidden = list.length < 2;
+      sub.innerHTML = list.length < 2 ? "" : list.map(([id, t]) => `<button type="button" data-panel="${id}" data-sub="1" class="${id === panel ? "on" : ""}">${t}</button>`).join("");
+    }
+    dispatchEvent(new CustomEvent("nest:panel", { detail: { panel } }));
     if (panel === "qa") loadQA();
     if (panel === "games") { renderGames(); loadGames(); }
     renderPanels();
@@ -453,7 +466,8 @@
   root.addEventListener("click", async (ev) => {
     const b = ev.target.closest("button");
     if (!b) return;
-    if (b.dataset.panel) { openPanel(b.dataset.panel); return; }
+    if (b.dataset.sub) { if (b.dataset.panel !== panel) openPanel(b.dataset.panel); return; }
+    if (b.dataset.panel) { openPanel(b.dataset.panel, !!b.dataset.top); return; }
     if (b.dataset.who) { me = b.dataset.who; store.set(WHO_KEY, me); if (me === "me") await checkPush(); render(); renderTimeline(); startRealtime().catch(() => {}); loadGames(); return; }
     if (b.dataset.weapon) { weapon = b.dataset.weapon; render(); sfx("pop"); return; }
     if (b.dataset.doact) {
@@ -682,14 +696,14 @@
     }
     if (d.catch === "boot") extra = `<p class="muted">……是谁的靴子啊 😂</p>`;
     const card = document.createElement("div");
-    const lite = (d.rarity || c[2]) === "common" && !d.first && !d.record && !extra;
+    const lite = (d.rarity || c[2]) === "common" && !d.first && !d.record && !extra && !d.poolBonus;
     const atSpot = window.NEST3D && window.NEST3D.fishSpot && window.NEST3D.fishSpot();
     card.className = "catch-card r-" + (d.rarity || c[2]) + (lite ? " lite" : "");
     card.innerHTML = `<div class="cc-in"><small style="color:${rar[1]}">${"★".repeat({ common: 1, rare: 2, epic: 3, legend: 4 }[d.rarity] || 1)} ${rar[0]}</small>
       <div class="cc-emo">${c[1]}</div><b>${c[0]}</b>
       ${d.first ? `<p class="first">第一次钓到！收进图鉴 📖</p>` : ""}
       ${d.cm ? `<p class="muted">${d.cm} cm${d.record ? ` · <b style="color:#e0752d">新纪录！</b>` : ""}${d.bag ? " · 放进背包了 🎒" : ""}</p>` : ""}
-      ${d.stars ? `<p class="gain">+${d.stars} ⭐</p>` : ""}${d.pity ? `<p class="muted">（保底）</p>` : ""}${extra}
+      ${d.stars ? `<p class="gain">+${d.stars} ⭐</p>` : ""}${d.pity ? `<p class="muted">（保底）</p>` : ""}${d.poolBonus ? `<p class="first">🏞 水潭的每日惊喜</p>` : ""}${extra}
       <div class="cc-btns">${lite ? "" : `<button data-cc="ok">收下</button>`}${!lite && atSpot && castsLeft().used < castsLeft().R.max ? `<button data-cc="again">🎣 再来一竿</button>` : ""}</div></div>`;
     await new Promise((r) => setTimeout(r, d.rarity === "legend" ? 1800 : 1100)); // 先看 3D 里的鱼出水，再弹卡片
     document.body.appendChild(card);
@@ -721,8 +735,42 @@
   window.NEST_SOCIAL = {
     API, me: () => me, token: getToken, seal, open, say, sfx, buzz: (p) => buzz(p), hearts: (x, y, n) => hearts(x, y, n), burst,
     wallet: () => wallet, loadWallet, poll: () => poll(), HER, whoName: (w) => whoName(w), esc, openPanel: (k) => openPanel(k), panel: () => panel,
-    goFish: (spot) => goFish(spot), rtAct: (k, item) => { if (rtLive()) RT().sendAct(k, item); }, PANELS, RARITY, FOODS, GACHA_ITEMS, ITEMS, CROP_INFO,
+    goFish: (spot) => goFish(spot), openGroupPanel: (k) => openPanel(k, true), rtAct: (k, item) => { if (rtLive()) RT().sendAct(k, item); }, PANELS, RARITY, FOODS, GACHA_ITEMS, ITEMS, CROP_INFO,
   };
+  // v21 游戏模式：走近某处，右下角直接出现能做的事（不用打开菜单）。scene3d 按交互点 id 来问这里
+  window.NEST_ACTIONS = window.NEST_ACTIONS || {};
+  let farmPicking = false;
+  addEventListener("nest:near", () => { farmPicking = false; });
+  const actBtn = (sel) => document.querySelector(`#actions [data-act="${sel}"]:not([disabled])`);
+  const doAct = (k) => { window.NEST3D && window.NEST3D.play && window.NEST3D.play(k, me); sfx("pop"); post({ kind: "act", item: k }).catch(() => say("没发出去，网络好像不太好 😢")); };
+  Object.assign(window.NEST_ACTIONS, {
+    farm: () => {
+      const F = wallet && wallet.farm;
+      if (!F) return null;
+      const idx = (f) => F.plots.map((p, i) => (f(p) ? i : -1)).filter((i) => i >= 0);
+      const ready = idx((p) => p && p.ready), dry = idx((p) => p && !p.ready && !p.wateredToday), empty = idx((p) => !p);
+      const run = async (act, list, crop) => (act === "water" ? farmAct("waterall") : act === "harvest" ? farmAct("harvestall") : act === "plant" ? farmAct("plantall", undefined, crop) : null);
+      // 种菜：按钮直接换成"种什么"（有种子的排前面，其次便宜的），一次种满所有空地
+      if (farmPicking && empty.length) {
+        const crops = Object.entries(F.crops).filter(([, c]) => !c.season || F.xmas).sort((a, b) => ((F.seeds || {})[b[0]] || 0) - ((F.seeds || {})[a[0]] || 0) || a[1].seed - b[1].seed).slice(0, 2);
+        return [...crops.map(([k, c]) => { const [n, e] = CROP_INFO[k] || [k, "🌱"], have = (F.seeds || {})[k] || 0; return { label: `${e} 种${n} ×${empty.length}${have ? "" : ` ⭐${c.seed * empty.length}`}`, use: async () => { farmPicking = false; await run("plant", empty, k); } }; }),
+          { label: "更多 / 返回", use: () => { farmPicking = false; openPanel("farm", true); } }];
+      }
+      const A = [];
+      if (ready.length) A.push({ label: `🧺 收菜 ×${ready.length}`, use: () => run("harvest", ready) });
+      if (dry.length) A.push({ label: `💧 浇水 ×${dry.length}`, use: () => run("water", dry) });
+      if (empty.length) A.push({ label: `🌱 种菜（空地 ${empty.length}）`, use: () => { farmPicking = true; } });
+      if (!A.length) A.push({ label: "🌱 今天都照顾好啦", use: () => openPanel("farm", true) });
+      return A;
+    },
+    gacha: () => [{ label: "🎰 扭一次", use: () => spin() }],
+    other: () => [{ label: "🤗 抱抱", use: () => doAct("hug") }, { label: "😘 亲亲", use: () => doAct("kiss") }, { label: "✋ 摸摸头", use: () => doAct("pat") }],
+    bed: () => {
+      const A = [];
+      for (const [k, t] of [["tuck", "🛏 盖被子"], ["sleep", "🌙 我去睡啦"], ["night", "🌙 说晚安"], ["wake", "☀️ 我醒啦"], ["nudge", "🌙 催他睡觉"]]) if (actBtn(k)) A.push({ label: t, use: () => actBtn(k) && actBtn(k).click() });
+      return A.length ? A : null;
+    },
+  });
   dispatchEvent(new CustomEvent("nest:social"));
 
   /* ------------------------------------------------------------ 网页推送（Zilong 的安卓 Chrome） */
@@ -930,14 +978,25 @@
         return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}">${e}<small>${n}</small><small>${have ? `种子 ×${have}` : `⭐${c.seed}`} · ${c.days} 天</small></button>`;
       }).join("") + `</div>`;
     }
-    $("#farm").innerHTML = `<p class="sub">菜地在高台上（瀑布旁边）。每块地每天浇一次水，浇够天数就能收获，收获有星星。两天不浇会蔫，但不会死～</p><div class="farm-grid">${cells}</div>${pick}`;
+    const nReady = F.plots.filter((p) => p && p.ready).length, nDry = F.plots.filter((p) => p && !p.ready && !p.wateredToday).length;
+    const bulk = `<div class="row farm-bulk">${nReady ? `<button class="bigbtn" data-farm="harvestall">🧺 全部收获 ×${nReady}</button>` : ""}${nDry ? `<button class="bigbtn alt" data-farm="waterall">💧 全部浇水 ×${nDry}</button>` : ""}</div>`;
+    const U = F.ups || {}, P = F.upPrices || {};
+    const ups = `<h4>🛠 菜地升级</h4><div class="farm-ups">
+      ${U.plots ? `<span class="done">✅ 已经扩成 9 块地</span>` : `<button data-farm="upgrade" data-what="plots" class="${wallet.balance >= P.plots ? "" : "poor"}">🟫 扩地：再开 3 块<small>⭐ ${P.plots}</small></button>`}
+      ${U.sprinkler ? `<span class="done">✅ 洒水器在工作：每天自动浇水</span>` : `<button data-farm="upgrade" data-what="sprinkler" class="${wallet.balance >= P.sprinkler ? "" : "poor"}">💦 洒水器：每天自动浇水<small>⭐ ${P.sprinkler}</small></button>`}</div>`;
+    $("#farm").innerHTML = `<p class="sub">菜地在高台上（瀑布旁边）。每块地每天浇一次水，浇够天数就能收获，收获进背包、还有星星。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
   }
-  async function farmAct(act, plot, crop) {
+  async function farmAct(act, plot, crop, what) {
     try {
-      const r = await fetch(API + "/farm", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, act, plot, crop }) });
+      const r = await fetch(API + "/farm", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, act, plot, crop, what }) });
       const j = await r.json();
-      if (!r.ok) { say({ "not enough stars": "星星不够买种子哦", "already watered today": "今天已经浇过啦", "not ready": "还没长好呢" }[j.error] || "没成功：" + j.error); return; }
+      if (!r.ok) { say({ "not enough stars": "星星不够哦", "already watered today": "今天已经浇过啦", "not ready": "还没长好呢", "nothing to water": "今天都浇过啦", "already bought": "已经买过啦" }[j.error] || "没成功：" + j.error); return; }
       const R = window.NEST3D;
+      // v22：一次照顾所有地 / 升级
+      if (act === "waterall") { R && R.farmWater && R.farmWater(j.plots[0]); say(`给 ${j.plots.length} 块地浇好水啦 💧`); sfx("chime"); }
+      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}`).join(" ")} 放进背包 🎒 +${j.stars} ⭐`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      if (act === "plantall") { seedPickFor = null; say(`种下了 ${j.plots.length} 块${(CROP_INFO[crop] || ["种子"])[0]} 🌱${j.paid ? `（花了 ⭐${j.paid}）` : ""}`); sfx("pop"); }
+      if (act === "upgrade") { say(what === "plots" ? "菜地扩成 9 块啦 🟫" : "洒水器装好啦，以后每天自动浇水 💦"); sfx("chime"); burst(); }
       if (act === "plant") { seedPickFor = null; say(`种下了${(CROP_INFO[crop] || ["种子"])[0]} 🌱`); sfx("pop"); }
       if (act === "water") { R && R.farmWater && R.farmWater(plot); say(`浇好水啦 💧（${j.watered}/${j.need}）`); sfx("chime"); }
       if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got} 放进背包 🎒 ` : ""}+${j.stars} ⭐`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
@@ -1006,6 +1065,8 @@
     if (b.dataset.farm) {
       const plot = +b.dataset.plot;
       if (b.dataset.farm === "pick") { seedPickFor = seedPickFor === plot ? null : plot; renderFarm(); return; }
+      if (["waterall", "harvestall"].includes(b.dataset.farm)) { await farmAct(b.dataset.farm); return; }
+      if (b.dataset.farm === "upgrade") { const P = (wallet.farm && wallet.farm.upPrices) || {}; if (!confirm(`花 ${P[b.dataset.what]} 颗星星买${b.dataset.what === "plots" ? "扩地（再开 3 块）" : "洒水器（每天自动浇水）"}？`)) return; await farmAct("upgrade", undefined, undefined, b.dataset.what); return; }
       farmAct(b.dataset.farm, plot, b.dataset.crop);
       return;
     }
@@ -1065,7 +1126,7 @@
   });
 
   /* ------------------------------------------------------------ 小游戏：岛上藏宝 / 钓鱼大赛 / 默契大考验 / 愿望券 */
-  let games = null, gameTab = "rps", huntMode = null, huntPick = null, quizDraft = null, derbyBusy = false, gamesSeen = null;
+  let games = null, gameTab = "derby", huntMode = null, huntPick = null, quizDraft = null, derbyBusy = false, gamesSeen = null;
   const otherOf = (w) => (w === "me" ? "her" : "me");
   const otherName = () => (me === "her" ? "他" : HER());
   const BAND = { hot: ["🔥", "超烫"], warm: ["♨️", "有点暖"], cool: ["🌬", "有点凉"], cold: ["❄️", "好冷"], found: ["💰", "挖到了"] };
@@ -1133,10 +1194,13 @@
     const el = $("#games");
     if (!el) return;
     if (!games) { el.innerHTML = `<p class="sub">加载中…</p>`; loadGames(); return; }
-    const tabs = [["rps", "✊ 猜拳"], ["hunt", "🗺 岛上藏宝"], ["derby", "🎣 钓鱼大赛"], ["quiz", "💞 默契考验"], ["wish", "🎟 愿望券"]];
+    // v21：猜拳下线；藏宝和默契一题合成「小游戏」
+    const tabs = [["derby", "🎣 钓鱼大赛"], ["mini", "🎲 小游戏"], ["wish", "🎟 愿望券"]];
+    if (!tabs.some(([k]) => k === gameTab)) gameTab = gameTab === "hunt" || gameTab === "quiz" ? "mini" : "derby";
     const todo = (games.wishes || []).filter((w) => (w.who === me && !w.wish) || (w.wish && !w.done && w.who !== me)).length;
     el.innerHTML = `<div class="gtabs">${tabs.map(([k, t]) => `<button type="button" data-gtab="${k}" class="${gameTab === k ? "on" : ""}">${t}${k === "wish" && todo ? `<i class="dot">${todo}</i>` : ""}</button>`).join("")}</div><div id="gbody"></div>`;
-    ({ rps: renderRps, hunt: renderHunt, derby: renderDerby, quiz: renderQuiz, wish: renderWish })[gameTab]();
+    if (gameTab === "mini") { $("#gbody").innerHTML = `<div id="g-hunt"></div><h3 class="gsec">💞 默契一题</h3><div id="g-quiz"></div>`; renderHunt(); renderQuiz(); }
+    else ({ derby: renderDerby, wish: renderWish })[gameTab]();
   }
 
   // ---------------- 石头剪刀布（三局两胜）
@@ -1205,7 +1269,7 @@
 
   // ---------------- 岛上藏宝
   function renderHunt() {
-    const h = games.hunt, el = $("#gbody");
+    const h = games.hunt, el = $("#g-hunt") || $("#gbody");
     const live = h && h.status === "live";
     let s = "";
     if (!live) {
@@ -1217,7 +1281,7 @@
         s += huntMap(h);
         if (h.x != null && window.NEST3D && window.NEST3D.huntLook) s += `<div class="row"><button class="mini-btn" data-hunt="look">📍 在小岛上看看藏在哪</button></div>`;
       }
-      s += `<p class="sub">一个人把宝箱埋在小岛草地上，另一个人来挖：每一铲都会告诉你离宝藏有多近（🔥 超烫 / ♨️ 有点暖 / 🌬 有点凉 / ❄️ 好冷），挖到第 3、6 铲还有提示。一共 ${8} 铲。<br>挖到了：挖宝的人赢一张愿望券；8 铲都没挖到：藏宝的人赢。两种结果小岛都有星星。</p>
+      s += `<p class="sub">一个人把宝箱埋在小岛上（高台、沙滩、码头都行），另一个人来挖：每一铲都会告诉你离宝藏有多近（🔥 超烫 / ♨️ 有点暖 / 🌬 有点凉 / ❄️ 好冷），挖到第 3、6 铲还有提示。一共 10 铲。<br>挖到了：挖宝的人赢一张愿望券；10 铲都没挖到：藏宝的人赢。两种结果小岛都有星星。</p>
         <div class="row"><button class="bigbtn" data-hunt="hide">🗺 藏一个宝藏给${otherName()}</button></div>`;
     } else if (h.hider === me) {
       s += `<p class="gres">宝藏藏好啦，等${otherName()}来挖 👀（已经挖了 ${h.digs.length}/${h.max} 铲）</p>${digList(h)}${huntMap(h)}`;
@@ -1391,6 +1455,13 @@
   function renderDerby() {
     const d = games.derby, el = $("#gbody"), lucky = FISHN(games.lucky), D = DD();
     let s = `<p class="sub">今日幸运鱼：${lucky[1]} <b>${lucky[0]}</b>（比赛里分数 ×2，平时钓到也 +2 ⭐）</p>`;
+    // v22 每周赛季：按北京时间的周一到周日数胜场
+    const wk = (ts) => { const d0 = new Date(ts + 8 * 3600000); const dow = (d0.getUTCDay() + 6) % 7; return Math.floor((d0.getTime() - dow * 86400000) / (7 * 86400000)); };
+    const H = games.derbyHist || [], thisW = wk(Date.now());
+    const tally = (w) => H.filter((x) => wk(x.id) === w).reduce((a, x) => { if (x.winner) a[x.winner]++; return a; }, { me: 0, her: 0 });
+    const t0 = tally(thisW), t1 = tally(thisW - 1), lastChamp = t1.me === t1.her ? null : t1.me > t1.her ? "me" : "her";
+    const kings = H.filter((x) => x.king).reduce((a, x) => { a[x.king] = (a[x.king] || 0) + 1; return a; }, {});
+    s += `<div class="dseason">🏆 本周赛季 <b>Zilong ${t0.me} : ${t0.her} ${HER()}</b>${lastChamp ? ` · 上周冠军：${whoName(lastChamp)} 👑` : ""}${Object.keys(kings).length ? ` · 钓上鱼王：${Object.entries(kings).map(([w, n]) => `${whoName(w)} ×${n}`).join("、")}` : ""}</div>`;
     if (!d || d.status !== "live") {
       if (d && d.status === "done") s += `<p class="gres">上一场：Zilong ${d.p.me.total} : ${d.p.her.total} ${HER()} · ${d.winner ? `🏆 ${whoName(d.winner)}赢了` : "平局"}${d.king && d.king.landed ? ` · 👑 鱼王被${whoName(d.king.landed)}钓上来了` : d.king ? " · 鱼王跑掉了" : ""}</p>`;
       s += `<p class="sub">每人 5 竿，24 小时内打完。可以在码头或水潭钓，挂上背包里的菜当鱼饵；咬钩后按住收线，鱼一直在绿条里就能钓上更大的。
@@ -1503,11 +1574,12 @@
 
   // ---------------- 默契大考验
   function renderQuiz() {
-    const q = games.quiz, el = $("#gbody"), on = otherName();
-    let s = `<p class="sub">每天 5 道题：先选<b>你自己</b>的答案，再猜<b>${on}</b>会选什么。两个人都交卷才揭晓，猜中一题 +1 默契，满分 10。累计默契 <b>${q.total}</b>（${q.rounds} 天）</p>`;
+    const q = games.quiz, el = $("#g-quiz") || $("#gbody"), on = otherName();
+    const N = q.questions.length, FULL = N * 2, blank = () => Array.from({ length: N }, () => null);
+    let s = `<p class="sub">每天一道题：先选<b>你自己</b>的答案，再猜<b>${on}</b>会选什么。两个人都答了才揭晓，猜中 +1 默契。累计默契 <b>${q.total}</b>（${q.rounds} 天）</p>`;
     if (!q.mine) {
-      quizDraft ||= { self: [null, null, null, null, null], guess: [null, null, null, null, null], day: q.day };
-      if (quizDraft.day !== q.day) quizDraft = { self: [null, null, null, null, null], guess: [null, null, null, null, null], day: q.day };
+      quizDraft ||= { self: blank(), guess: blank(), day: q.day };
+      if (quizDraft.day !== q.day || quizDraft.self.length !== N) quizDraft = { self: blank(), guess: blank(), day: q.day };
       s += q.questions.map((it, i) => `<div class="qz"><p class="qa-q">${i + 1}. ${esc(it.q)}</p>
         <div class="qrow"><small>我选</small>${it.opts.map((o, j) => `<button type="button" data-qz="self" data-i="${i}" data-j="${j}" class="${quizDraft.self[i] === j ? "on" : ""}">${esc(o)}</button>`).join("")}</div>
         <div class="qrow"><small>猜${on}</small>${it.opts.map((o, j) => `<button type="button" data-qz="guess" data-i="${i}" data-j="${j}" class="${quizDraft.guess[i] === j ? "on g" : ""}">${esc(o)}</button>`).join("")}</div></div>`).join("");
@@ -1517,7 +1589,7 @@
       s += `<p class="gres">交卷啦！等${on}交卷就揭晓 ⏳</p>`;
     } else {
       const r = q.result, mine = q.mine, theirs = q.theirs;
-      s += `<div class="qscore"><b>${r.score}</b><span>/10 默契</span><small>${r.same} 题你们选的一模一样</small></div>`;
+      s += `<div class="qscore"><b>${r.score}</b><span>/${FULL} 默契</span><small>${r.same ? "你们选的一模一样 💞" : "你们选的不一样"}</small></div>`;
       s += q.questions.map((it, i) => {
         const a = mine.self[i], b = theirs.self[i], ga = mine.guess[i], gb = theirs.guess[i];
         return `<div class="qz done"><p class="qa-q">${i + 1}. ${esc(it.q)}</p>
@@ -1526,7 +1598,7 @@
       }).join("");
     }
     const hist = (q.hist || []).slice(-7).reverse().filter((x) => x.day !== q.day);
-    if (hist.length) s += `<div class="ghist"><p class="sub">最近几天</p>${hist.map((x) => `<div>${x.day.slice(5)} · 默契 ${x.score}/10 · 同款 ${x.same}</div>`).join("")}</div>`;
+    if (hist.length) s += `<div class="ghist"><p class="sub">最近几天</p>${hist.map((x) => `<div>${x.day.slice(5)} · 默契 ${x.score}${x.same ? " · 同款 💞" : ""}</div>`).join("")}</div>`;
     el.innerHTML = s;
   }
   async function quizSubmit() {
@@ -1534,13 +1606,15 @@
     try {
       const r = await gamesApi({ game: "quiz", op: "submit", self: quizDraft.self, guess: quizDraft.guess });
       games.quiz = r.quiz; quizDraft = null;
-      if (r.result) { say(`💞 默契 ${r.result.score}/10！小岛 +${r.result.stars} ⭐`); burst(); loadWallet(); }
+      if (r.result) { say(`💞 默契 ${r.result.score}！小岛 +${r.result.stars} ⭐`); burst(); loadWallet(); }
       else say(`交卷啦，等${otherName()}～`);
       sfx("chime"); renderGames(); syncGames3d();
     } catch (e) { say("没交上（" + e.message + "）"); }
   }
 
   // ---------------- 愿望券
+  // v21：愿望券点一下就能用（以前要自己想、自己写，18 张只用了 1 张）
+  const WISH_PRESETS = ["陪我视频打一局游戏 🎮", "请我吃一顿好吃的 🍜", "今晚早点睡 🌙", "给我写一封小信 💌", "下次见面先抱十秒 🤗", "陪我看一部电影 🎬"];
   async function renderWish() {
     const el = $("#gbody"), list = games.wishes || [];
     let s = `<p class="sub">小游戏的赢家拿到一张愿望券：写下一个愿望（比如「周末陪我看一部电影」），输的人兑现以后点「已兑现」。</p>`;
@@ -1548,7 +1622,8 @@
     const rows = await Promise.all(list.map(async (w) => {
       const src = SRC[(w.source || "").split(":")[0]] || "小游戏", mineW = w.who === me;
       const head = `<small>🎟 ${src} · ${new Date(w.ts).toLocaleDateString()} · ${mineW ? "我赢的" : whoName(w.who) + "赢的"}</small>`;
-      if (!w.wish) return `<div class="wish">${head}${mineW ? `<form class="wish-form" data-grant="${w.id}"><input maxlength="80" placeholder="写一个愿望给${otherName()}…" required><button type="submit">写好了</button></form>` : `<p class="sub">等${whoName(w.who)}写愿望…</p>`}</div>`;
+      if (!w.wish) return `<div class="wish">${head}${mineW ? `<div class="wish-presets">${WISH_PRESETS.map((t) => `<button type="button" data-wishpick="${esc(t)}" data-grant="${w.id}">${esc(t)}</button>`).join("")}</div>
+        <form class="wish-form" data-grant="${w.id}"><input maxlength="80" placeholder="或者自己写一个给${otherName()}…" required><button type="submit">写好了</button></form>` : `<p class="sub">等${whoName(w.who)}挑愿望…</p>`}</div>`;
       const text = await open(w.wish.box);
       return `<div class="wish ${w.done ? "done" : ""}">${head}<p class="wtext">「${esc(text)}」</p>${w.done ? `<p class="sub">✅ 已兑现</p>` : mineW ? `<p class="sub">等${otherName()}兑现 ⏳</p>` : `<button type="button" class="mini-btn" data-wishdone="${w.wish.id}">✓ 我兑现了</button>`}</div>`;
     }));
@@ -1596,6 +1671,11 @@
     }
     if (b.dataset.wishdone) {
       try { await post({ kind: "wishdone", item: b.dataset.wishdone }); say("兑现啦 ✅"); sfx("chime"); await loadGames(); } catch (e) { say("没提交上 😢"); }
+    }
+    if (b.dataset.wishpick) {
+      if (!confirm(`就许这个愿望：「${b.dataset.wishpick}」？`)) return;
+      try { await post({ kind: "wish", item: b.dataset.grant, box: await seal(b.dataset.wishpick) }); say("愿望许好啦 🎟"); sfx("chime"); await loadGames(); }
+      catch { say("没许上，网络好像不太好 😢"); }
     }
   });
   root.addEventListener("submit", async (ev) => {

@@ -19,6 +19,7 @@ import {
   GOODS, RECIPES, DARK_DISH, EGG_FEEDS, EGG_MIN_HOURS, INCUBATOR_SLOTS, HATCH, PETS, SHINY_P, EGG_PATTERNS,
   MOVE_IN, VISITORS, VISIT_REWARD, VOYAGE, VOYAGE_EGG_P, VOYAGE_FISH_P, EVENTS, EVENT_P, EVENT_HOURS, BOOK_MILESTONES, STARTER,
   itemTags as itemTagsFor, matchRecipe as matchRecipeFor, ISLES,
+  OMIKUJI, KOI_GOLD_DAYS, KOI, PICNIC, EMA_KEEP, TEA_CEREMONY, NATIVES, NATIVE_REWARD, RESIDENT_HI, feedTag, specialFor, SPECIAL_STARS, COOK_MAX_TIMES,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -179,6 +180,54 @@ async function bookCount(env) {
   const r = await env.DB.prepare("SELECT COUNT(DISTINCT fish) AS n FROM catches").first();
   return r ? r.n : 0;
 }
+// ---------------------------------------------------------------- 樱花岛 2.0（v21）
+const dayN = (day) => Math.floor(Date.parse(day + "T00:00:00Z") / 86400000);
+// 今天哪位（已经搬来的）岛民去哪座岛玩：每座岛最多一位，按日期固定
+function residentsAway(s, day) {
+  const out = {}, rs = s.residents || [];
+  if (!rs.length) return out;
+  const isles = Object.keys(ISLES);
+  isles.forEach((k, i) => {
+    const h = fnv(day + ":" + k);
+    if (h % 3 === 0) return; // 大约三分之一的日子这座岛没人去
+    const r = rs[(h >> 3) % rs.length];
+    if (!Object.values(out).includes(r)) out[k] = r;
+  });
+  return out;
+}
+// 樱花岛岛民今天的委托（按日期固定）
+function nativesToday(s, day) {
+  if (!s.natives || s.natives.day !== day) {
+    const list = {};
+    for (const [id, n] of Object.entries(NATIVES)) list[id] = { want: n.wants[fnv(day + id) % n.wants.length], done: null };
+    s.natives = { day, list };
+  }
+  return s.natives.list;
+}
+function wantOk(want, item) {
+  if (want.startsWith("d:")) return item === want || item.startsWith(want + ":");
+  if (want.includes("*")) return item === want.split("*")[0];
+  return item === want;
+}
+const wantN = (want) => (want.includes("*") ? Number(want.split("*")[1]) : 1);
+function sakuraView(s, who, today) {
+  const omi = s.omi && s.omi.day === today ? s.omi.by[who] || null : null;
+  const k = s.koiS || {};
+  return {
+    omikuji: omi, koi: { streak: k.streak || 0, fed: !!(k.fed && k.fed[who] === today), gold: k.goldDay === today && !(k.goldGot && k.goldGot[who] === today) },
+    picnic: s.pic && s.pic.day === today ? { me: !!s.pic.by.me, her: !!s.pic.by.her } : { me: false, her: false },
+    ema: (s.ema || []).map((e) => ({ id: e.id, who: e.who, box: e.box, ts: e.ts })), emaToday: !!(s.emaDay && s.emaDay[who] === today),
+    natives: Object.entries(nativesToday(s, today)).map(([id, x]) => ({ id, want: x.want, done: x.done })),
+    away: residentsAway(s, today), hi: s.resHi && s.resHi.day === today ? Object.keys(s.resHi.by).filter((x) => x.startsWith(who + ":")).map((x) => x.slice(who.length + 1)) : [],
+  };
+}
+// /fish 用：今天抽到大吉的人钓鱼更容易出稀有鱼
+export async function omikujiBuff(env, who, day) {
+  const { s } = await load(env);
+  const o = s.omi && s.omi.day === day && s.omi.by[who];
+  return !!(o && OMIKUJI.find((x) => x.id === o.rank && x.buff));
+}
+
 function view(s, who, extra) {
   const today = extra.today;
   return {
@@ -188,6 +237,8 @@ function view(s, who, extra) {
     voyage: s.voyage, miles: s.miles, islands: s.islands, event: eventView(s, who), knocked: s.knocked,
     claims: s.claims, aquarium: s.aquarium, bedpet: s.bedpet, book: extra.book, now: now(),
     where: s.where || { me: "home", her: "home" },
+    sakura: sakuraView(s, who, today),
+    special: { id: specialFor(today), done: !!(s.special && s.special.day === today && s.special.by[who]) },
     gathered: s.gather && s.gather.day === today ? Object.keys(s.gather.taken).filter((k) => k.startsWith(who + ":")).map((k) => k.slice(who.length + 1)) : [],
     duo: Object.fromEntries(Object.keys(ISLES).map((k) => { const d = s.duo && s.duo.day === today && s.duo.isles[k]; return [k, { me: !!(d && d.by.me), her: !!(d && d.by.her), done: !!(d && d.done) }]; })),
   };
@@ -234,26 +285,33 @@ export async function lifePost(env, b, deps) {
       case "cook": {
         const items = b.items;
         if (!Array.isArray(items) || items.length < 2 || items.length > 3 || items.some((k) => typeof k !== "string")) return { error: "bad items" };
+        const times = Number.isInteger(b.times) && b.times >= 1 && b.times <= COOK_MAX_TIMES ? b.times : 1; // v22：一次做好几份
         const need = {};
-        for (const k of items) need[k] = (need[k] || 0) + 1;
+        for (const k of items) need[k] = (need[k] || 0) + times;
         for (const [k, n] of Object.entries(need)) if ((s.bag[k] || 0) < n) return { error: "not in bag", status: 409, item: k };
         const rid = matchRecipe(items);
         for (const [k, n] of Object.entries(need)) take(s, k, n);
         const pond = rid !== "dark" && items.some((k) => k.startsWith("f:") && FISH[k.slice(2)] && FISH[k.slice(2)].spot === "pool");
         const key = "d:" + rid + (pond ? ":pond" : "");
-        addBag(s, key);
+        addBag(s, key, times);
         const first = rid !== "dark" && !s.recipes[rid];
-        if (rid !== "dark") s.recipes[rid] = { n: (s.recipes[rid] ? s.recipes[rid].n : 0) + 1, by: s.recipes[rid] ? s.recipes[rid].by : who, ts: s.recipes[rid] ? s.recipes[rid].ts : T };
-        log(fx, "cook", rid);
+        if (rid !== "dark") s.recipes[rid] = { n: (s.recipes[rid] ? s.recipes[rid].n : 0) + times, by: s.recipes[rid] ? s.recipes[rid].by : who, ts: s.recipes[rid] ? s.recipes[rid].ts : T };
+        log(fx, "cook", rid, times);
         if (first) fx.push(() => deps.mint(env, `recipe:${rid}`, 2));
-        return { dish: key, recipe: rid, first, stars: first ? 2 : 0 };
+        // 今日特餐：每人每天第一次做出来 +3 ⭐
+        let special = 0;
+        if (rid === specialFor(today)) {
+          if (!s.special || s.special.day !== today) s.special = { day: today, by: {} };
+          if (!s.special.by[who]) { s.special.by[who] = T; special = SPECIAL_STARS; fx.push(() => deps.mint(env, `special:${today}:${who}`, SPECIAL_STARS)); }
+        }
+        return { dish: key, recipe: rid, first, times, special, stars: (first ? 2 : 0) + special };
       }
       case "feed": {
         const egg = s.eggs.find((e) => e.id === b.egg && e.inc);
         if (!egg) return { error: "no such egg", status: 404 };
         if (egg.feeds.length >= EGG_FEEDS) return { error: "egg is full", status: 409 };
-        if (typeof b.dish !== "string" || !b.dish.startsWith("d:") || !take(s, b.dish)) return { error: "no such dish", status: 409 };
-        const d = dishInfo(b.dish);
+        const d = typeof b.dish === "string" ? feedTag(b.dish, FISH) : null; // v21：菜、作物、鱼都能喂
+        if (!d || !take(s, b.dish)) return { error: "no such dish", status: 409 };
         egg.feeds.push({ who, tag: d.tag, pond: d.pond, dish: d.id, ts: T });
         return { egg: egg.id, feeds: egg.feeds.length, ready: egg.feeds.length >= EGG_FEEDS && T - egg.at >= EGG_MIN_HOURS * H, readyAt: egg.at + EGG_MIN_HOURS * H };
       }
@@ -449,9 +507,118 @@ export async function lifePost(env, b, deps) {
         if (isle !== "home") log(fx, "life", "travel:" + isle);
         return { ok: true, where: s.where };
       }
+      case "omikuji": { // 求签（每人每天一次）
+        if (((s.where && s.where[who]) || "home") !== "sakura") return { error: "not here", status: 409 };
+        if (!s.omi || s.omi.day !== today) s.omi = { day: today, by: {} };
+        if (s.omi.by[who]) return { error: "already drawn", status: 409 };
+        let x = rand01() * OMIKUJI.reduce((a, o) => a + o.w, 0), r = OMIKUJI[0];
+        for (const o of OMIKUJI) if ((x -= o.w) < 0) { r = o; break; }
+        const line = r.lines[Math.floor(rand01() * r.lines.length)];
+        s.omi.by[who] = { rank: r.id, line, tied: false };
+        if (r.stars) fx.push(() => deps.mint(env, `omikuji:${who}:${today}`, r.stars));
+        log(fx, "life", "omikuji:" + r.id);
+        return { rank: r.id, name: r.name, line, stars: r.stars, buff: !!r.buff, tie: r.tie || 0 };
+      }
+      case "omikuji_tie": { // 末吉 / 凶：系在架子上化解
+        const o = s.omi && s.omi.day === today && s.omi.by[who], r = o && OMIKUJI.find((x) => x.id === o.rank);
+        if (!o || !r || !r.tie || o.tied) return { error: "nothing to tie", status: 409 };
+        o.tied = true;
+        fx.push(() => deps.mint(env, `omikuji_tie:${who}:${today}`, r.tie));
+        return { stars: r.tie };
+      }
+      case "koi": { // 喂锦鲤：每人每天一次；两人里有人喂就算今天喂过，连续 7 天金锦鲤出现
+        if (((s.where && s.where[who]) || "home") !== "sakura") return { error: "not here", status: 409 };
+        const k = (s.koiS ||= { streak: 0, last: null, fed: {}, goldDay: null, goldGot: {} });
+        if (k.goldDay === today && !(k.goldGot[who] === today)) { // 金锦鲤在：这次是去摸它
+          k.goldGot[who] = today;
+          fx.push(() => deps.mint(env, `koigold:${who}:${today}`, KOI.goldStars));
+          const egg = rand01() < KOI.goldEggP;
+          if (egg) addEgg(s, "sea");
+          log(fx, "life", "koi:gold");
+          return { gold: true, stars: KOI.goldStars, egg };
+        }
+        if (k.fed[who] === today) return { error: "already fed", status: 409 };
+        k.fed[who] = today;
+        if (k.last !== today) {
+          const yday = deps.bjDay(T - 86400000);
+          k.streak = k.last === yday ? k.streak + 1 : 1;
+          k.last = today;
+          if (k.streak > 0 && k.streak % KOI_GOLD_DAYS === 0) k.goldDay = deps.bjDay(T + 86400000); // 第二天金锦鲤来
+        }
+        fx.push(() => deps.mint(env, `koi:${who}:${today}`, KOI.stars));
+        return { streak: k.streak, stars: KOI.stars, goldTomorrow: k.goldDay > today };
+      }
+      case "picnic": { // 赏花野餐：带一道菜
+        if (((s.where && s.where[who]) || "home") !== "sakura") return { error: "not here", status: 409 };
+        if (typeof b.dish !== "string" || !b.dish.startsWith("d:")) return { error: "bad dish" };
+        if (!s.pic || s.pic.day !== today) s.pic = { day: today, by: {}, both: false };
+        if (s.pic.by[who]) return { error: "already picnicked", status: 409 };
+        if (!take(s, b.dish)) return { error: "not in bag", status: 409 };
+        const d = dishInfo(b.dish);
+        s.pic.by[who] = d.id;
+        let stars = PICNIC.stars + Math.max(0, (d.q || 0) - 1);
+        const both = !!(s.pic.by.me && s.pic.by.her) && !s.pic.both;
+        if (both) { s.pic.both = true; stars += PICNIC.both; }
+        fx.push(() => deps.mint(env, `picnic:${who}:${today}`, stars));
+        log(fx, "life", "picnic:" + d.id);
+        return { stars, both, dish: d.id };
+      }
+      case "ema": { // 绘马：写一句心愿（密文），每人每天一块
+        if (((s.where && s.where[who]) || "home") !== "sakura") return { error: "not here", status: 409 };
+        if (typeof b.box !== "string" || b.box.length > 900 || !/^[A-Za-z0-9_\-.]+$/.test(b.box)) return { error: "bad box" };
+        s.emaDay ||= {};
+        if (s.emaDay[who] === today) return { error: "already wrote", status: 409 };
+        s.emaDay[who] = today;
+        s.ema = [...(s.ema || []), { id: s.seq++, who, box: b.box, ts: T }].slice(-EMA_KEEP);
+        log(fx, "life", "ema");
+        return { ok: true };
+      }
+      case "teaceremony": { // 茶道小游戏：用一份抹茶 + 一份樱花瓣，做一碗樱花薄茶
+        if (((s.where && s.where[who]) || "home") !== "sakura") return { error: "not here", status: 409 };
+        const q = typeof b.q === "number" && b.q >= 0 && b.q <= 1 ? b.q : 0;
+        if ((s.bag.matcha || 0) < 1 || (s.bag.sakura || 0) < 1) return { error: "need matcha and sakura", status: 409 };
+        take(s, "matcha"); take(s, "sakura");
+        addBag(s, "d:usucha");
+        const first = !s.recipes.usucha;
+        s.recipes.usucha = { n: (s.recipes.usucha ? s.recipes.usucha.n : 0) + 1, by: s.recipes.usucha ? s.recipes.usucha.by : who, ts: s.recipes.usucha ? s.recipes.usucha.ts : T };
+        const stars = (q >= TEA_CEREMONY.good ? TEA_CEREMONY.star : 0) + (first ? 2 : 0);
+        if (stars) fx.push(() => deps.mint(env, `teac:${who}:${T}`, stars));
+        log(fx, "cook", "usucha");
+        return { dish: "d:usucha", q, stars, first };
+      }
+      case "native_give": { // 樱花岛岛民的委托
+        const N = NATIVES[b.native];
+        if (!N || ((s.where && s.where[who]) || "home") !== N.isle) return { error: "not here", status: 409 };
+        const x = nativesToday(s, today)[b.native];
+        if (x.done) return { error: "already done", status: 409 };
+        if (typeof b.item !== "string" || !wantOk(x.want, b.item)) return { error: "not what they want", status: 409 };
+        if (!take(s, b.item, wantN(x.want))) return { error: "not in bag", status: 409 };
+        x.done = who;
+        const g = pick(N.gift);
+        addBag(s, g, 2);
+        const egg = rand01() < NATIVE_REWARD.eggP;
+        if (egg) addEgg(s, "flower");
+        fx.push(() => deps.mint(env, `native:${b.native}:${today}`, NATIVE_REWARD.stars));
+        log(fx, "life", "native:" + b.native);
+        return { stars: NATIVE_REWARD.stars, gift: g, n: 2, egg };
+      }
+      case "resident_hi": { // 去别的岛玩的主岛岛民：打个招呼
+        const isle = (s.where && s.where[who]) || "home", away = residentsAway(s, today);
+        if (away[isle] !== b.resident) return { error: "not here", status: 409 };
+        if (!s.resHi || s.resHi.day !== today) s.resHi = { day: today, by: {} };
+        const key = who + ":" + b.resident;
+        if (s.resHi.by[key]) return { error: "already done", status: 409 };
+        s.resHi.by[key] = T;
+        const g = pick(VISITORS[b.resident].gift);
+        addBag(s, g, 1);
+        fx.push(() => deps.mint(env, `reshi:${key}:${today}`, RESIDENT_HI.stars));
+        return { stars: RESIDENT_HI.stars, gift: g };
+      }
       case "debug_isles": {
         if (env.DEV !== "1") return { error: "nope", status: 403 };
         for (const k of Object.keys(ISLES)) if (!s.islands.includes(k)) s.islands.push(k);
+        if (b.gold) { s.koiS ||= { streak: 0, last: null, fed: {}, goldDay: null, goldGot: {} }; s.koiS.goldDay = today; }
+        if (b.resident && VISITORS[b.resident] && !s.residents.includes(b.resident)) s.residents.push(b.resident);
         return { ok: true, islands: s.islands };
       }
       case "gather": {

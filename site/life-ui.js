@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=20";
-import * as L from "./lifedata.js?v=20";
-import * as DB from "./derbydata.js?v=20";
+import { FISH, FISH_IDS } from "./fishdata.js?v=22";
+import * as L from "./lifedata.js?v=22";
+import * as DB from "./derbydata.js?v=22";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -35,8 +35,7 @@ const thumbs = new Map(), sils = new Map();
 function boot() {
   // 面板：挂到钱包下面，和原来的面板一起由 social.openPanel 管开关
   const tabs = $("#tabs"), wal = $("#wallet");
-  tabs.insertAdjacentHTML("afterbegin", `<button type="button" data-lpanel="home">🏡 小屋</button><button type="button" data-lpanel="bag">🎒 背包</button>
-    <button type="button" data-lpanel="visit">🦊 岛民<i class="dot" id="l-vdot" hidden></i></button><button type="button" data-lpanel="voyage">⛵ 出海<i class="dot" id="l-sdot" hidden></i></button>`);
+  // v21：标签按钮写在 index.html 里（6 个大标签），这里只挂面板
   for (const id of ["home", "bag", "visit", "voyage"]) wal.insertAdjacentHTML("beforeend", `<div class="panel lpanel" id="l-${id}" hidden></div>`);
   Object.assign(S.PANELS, { home: "#l-home", bag: "#l-bag", visit: "#l-visit", voyage: "#l-voyage" });
   document.querySelectorAll("[data-lpanel]").forEach((b) => b.setAttribute("data-panel", b.dataset.lpanel));
@@ -52,6 +51,7 @@ function boot() {
   document.addEventListener("click", onClick, true);
   addEventListener("nest:tap", onTap);
   addEventListener("nest:isle", onIsle);
+  addEventListener("nest:panel", () => setTimeout(renderAll, 0)); // v21：小切换切到岛民 / 出海 / 背包时也要画
   addEventListener("nest:home", (ev) => { inside = !!ev.detail.inside; $("#l-door").hidden = !inside; $("#l-cam").hidden = inside; $("#scene").classList.toggle("inside", inside); });
   addEventListener("nest:lifeready", () => push3d());
   addEventListener("nest:update", () => refresh());
@@ -110,6 +110,28 @@ async function act(op, body, ok) {
   catch (e) { S.say("没成功：" + errText(e)); return null; }
   finally { busy = false; }
 }
+
+/* ------------------------------------------------------------ 游戏模式：走近岛民 / 小屋门口直接做事（v21） */
+window.NEST_ACTIONS = window.NEST_ACTIONS || {};
+Object.assign(window.NEST_ACTIONS, {
+  visitor: (spot) => {
+    const id = spot.split(":")[1], v = life && life.visitors.find((x) => x.id === id);
+    if (!v) return null;
+    const r = v.req, item = r.type === "dish" ? Object.keys(life.bag).find((x) => x.startsWith("d:" + r.recipe)) : r.type === "fish" ? "f:" + r.fish : r.good;
+    const have = item && (life.bag[item] || 0) >= (r.n || 1);
+    const want = r.type === "dish" ? (L.RECIPES[r.recipe] || {}).emoji : r.type === "fish" ? (FISH[r.fish] || {}).emoji : itemInfo(r.good).emoji;
+    return have ? [{ label: `🎁 给它 ${want}${r.n > 1 ? "×" + r.n : ""}`, use: () => handle("give", { v: id }) }]
+      : [{ label: `${want} 它想要这个（还没有）`, use: () => { visitFocus = id; S.openGroupPanel ? S.openGroupPanel("visit") : S.openPanel("visit"); renderVisit(); } }];
+  },
+  door: () => {
+    const A = [{ label: "🚪 进屋", use: () => enterHome() }];
+    if (life && life.mailReady) A.push({ label: "📮 收信", use: () => handle("mail", {}) });
+    const egg = life && life.eggs.find((e) => e.inc && e.feeds.length < L.EGG_FEEDS);
+    if (egg) A.push({ label: "🥚 喂蛋", use: () => handle("feed", { egg: egg.id }) });
+    return A;
+  },
+  boat: () => [{ label: "⛵ 出海 · 登岛", use: () => { S.openGroupPanel ? S.openGroupPanel("voyage") : S.openPanel("voyage"); renderVoyage(); } }],
+});
 
 /* ------------------------------------------------------------ 远方小岛（v20） */
 async function travel(isle) {
@@ -208,21 +230,22 @@ async function handle(k, d, el) {
       if (pot.length < 2) { S.say("至少放两样食材进锅里"); break; }
       if (L.matchRecipe(pot, FISH) === "dark" && !confirm("这几样凑不成菜，会做成一锅黑暗料理（食材会用掉）。还要开火吗？")) break;
       R().lifeFx && R().lifeFx("cook");
-      const items = pot.slice();
-      await act("cook", { items }, async (j) => {
+      const items = pot.slice(), times = Number(d.times) || 1;
+      await act("cook", { items, times }, async (j) => {
         pot = [];
         const i = itemInfo(j.dish);
         await new Promise((r) => setTimeout(r, 900));
         card(j.recipe === "dark" ? "🌑" : i.emoji, j.recipe === "dark" ? "黑暗料理……" : i.name,
-          j.recipe === "dark" ? `<p class="muted">好像哪里不对……但宠物蛋不挑食（可能会孵出小黄鸭）</p>` : `${j.first ? `<p class="first">新菜谱！收进菜谱本 📖</p>` : ""}${j.stars ? `<p class="gain">+${j.stars} ⭐</p>` : ""}<p class="muted">放进背包了，可以喂蛋、送岛民、当出海的补给</p>`);
+          j.recipe === "dark" ? `<p class="muted">好像哪里不对……但宠物蛋不挑食（可能会孵出小黄鸭）</p>` : `${j.times > 1 ? `<p><b>×${j.times} 份</b></p>` : ""}${j.first ? `<p class="first">新菜谱！收进菜谱本 📖</p>` : ""}${j.special ? `<p class="first">⭐ 今日特餐！</p>` : ""}${j.stars ? `<p class="gain">+${j.stars} ⭐</p>` : ""}<p class="muted">放进背包了，可以喂蛋、送岛民、当出海的补给</p>`);
       });
       break;
     }
     case "feed": {
-      const dishes = Object.keys(life.bag).filter((x) => x.startsWith("d:"));
-      if (!dishes.length) { S.say("背包里还没有菜，先去灶台做一道吧 🍳"); homeSub = "cook"; renderHome(); break; }
-      modal(`<h3>喂这颗蛋吃什么？</h3><p class="muted small">孵出什么宠物，看喂过的菜是什么口味（海鲜→小海豹、蔬菜→小兔、甜的→小刺猬、花→小鹿、冰的→北极狐、辣的→小火蜥、星星→星星团子、水潭的鱼→六角恐龙）</p>
-        <div class="shop">${dishes.map((x) => `<button class="item" data-l="feed2" data-egg="${d.egg}" data-v="${x}"><span class="emo">${itemInfo(x).emoji}</span><b>${esc(itemInfo(x).name)}</b><small>${tagName(itemInfo(x).tag)} ×${life.bag[x]}</small></button>`).join("")}</div>`);
+      // v21：菜、作物、鱼都能喂（菜放前面）
+      const foods = Object.keys(life.bag).filter((x) => life.bag[x] > 0 && L.feedTag(x, FISH)).sort((a, b) => (b.startsWith("d:") - a.startsWith("d:")) || life.bag[b] - life.bag[a]);
+      if (!foods.length) { S.say("背包里没有能喂的东西：去菜地收菜、钓鱼，或者做一道菜 🍳"); break; }
+      modal(`<h3>喂这颗蛋吃什么？</h3><p class="muted small">菜、作物、鱼都能喂。孵出什么宠物看喂的口味：海鲜→小海豹、蔬菜→小兔、甜的→小刺猬、花→小鹿、冰的→北极狐、辣的→小火蜥、星星→星星团子、水潭的鱼→六角恐龙</p>
+        <div class="shop">${foods.map((x) => `<button class="item" data-l="feed2" data-egg="${d.egg}" data-v="${x}"><span class="emo">${itemInfo(x).emoji}</span><b>${esc(itemInfo(x).name)}</b><small>${tagName(L.feedTag(x, FISH).tag)} ×${life.bag[x]}</small></button>`).join("")}</div>`);
       break;
     }
     case "feed2": closeModal(); await act("feed", { egg: Number(d.egg), dish: d.v }, (j) => { R().lifeFx && R().lifeFx("feed", { egg: Number(d.egg) }); S.say(j.ready ? "吃饱啦！可以孵化了 🐣" : `喂好了（${j.feeds}/${L.EGG_FEEDS}）${j.feeds >= L.EGG_FEEDS ? `，${hours(j.readyAt - Date.now())}后就能孵` : ""}`); }); break;
@@ -351,7 +374,9 @@ function renderAll() {
 function renderHome() {
   const el = $("#l-home");
   if (!el || !life) return;
-  const tabs = [["cook", "🍳 做饭"], ["eggs", "🥚 孵蛋"], ["pets", "🐾 宠物"], ["recipes", "📖 菜谱"], ["mail", `📮 信箱${life.mailReady ? " •" : ""}`], ["album", "📷 相册"]];
+  // v21：相册不再单独占一个标签（点照片墙还能看）；信箱只在有岛民住下以后出现
+  const tabs = [["cook", "🍳 做饭"], ["eggs", "🥚 孵蛋"], ["pets", "🐾 宠物"], ["recipes", "📖 菜谱"], ...(life.residents.length ? [["mail", `📮 信箱${life.mailReady ? " •" : ""}`]] : [])];
+  if (homeSub === "album") tabs.push(["album", "📷 相册"]);
   let body = "";
   if (homeSub === "cook") body = cookView();
   if (homeSub === "eggs") body = eggsView();
@@ -400,7 +425,15 @@ function cookView() {
   const bag = bagLeft();
   const can = Object.keys(R0).map((id) => ({ id, pick: L.fillRecipe(id, bag, FISH) })).filter((x) => x.pick).sort((a, b) => known(a.id) - known(b.id));
   const canRow = can.length ? `<h4>现在能做</h4><div class="cando">${can.map(({ id, pick }) => `<button data-l="fill" data-v="${id}">${known(id) ? `${R0[id].emoji} ${R0[id].name}` : `❔ <i>新菜</i>`}<small>${pick.map((k) => itemInfo(k).emoji).join("")}</small></button>`).join("")}</div>` : "";
-  return `<div class="potrow"><div class="pot">${slots}</div><button class="bigbtn ${cls}" data-l="cook" ${pot.length < 2 ? "disabled" : ""}>${btn}</button></div>
+  // v22：一次做多份（锅里的东西够做几份就给几份的按钮，最多 5）
+  let maxTimes = 0;
+  if (exact && exact !== "dark") { const need = {}; for (const k of pot) need[k] = (need[k] || 0) + 1; maxTimes = Math.min(L.COOK_MAX_TIMES, ...Object.entries(need).map(([k, n]) => Math.floor((life.bag[k] || 0) / n))); }
+  const multi = maxTimes >= 2 ? `<button class="bigbtn alt" data-l="cook" data-times="${maxTimes}">×${maxTimes} 份</button>` : "";
+  // v22：今日特餐（做出来那天每人 +3 ⭐）
+  const sp = life.special, SP = sp && L.RECIPES[sp.id];
+  const spRow = SP ? `<div class="special ${sp.done ? "done" : ""}"><b>⭐ 今日特餐：${SP.emoji} ${known(sp.id) ? SP.name : "神秘新菜"}</b><small>${SP.in.map((x) => `${slotEmoji(x)} ${esc(slotName(x))}`).join(" + ")}</small>
+    ${sp.done ? `<span>✅ 今天做过了</span>` : L.fillRecipe(sp.id, bagLeft(), FISH) ? `<button data-l="fill" data-v="${sp.id}">🍳 放进锅里</button>` : `<span class="muted">做出来 +${L.SPECIAL_STARS} ⭐</span>`}</div>` : "";
+  return `${spRow}<div class="potrow"><div class="pot">${slots}</div><button class="bigbtn ${cls}" data-l="cook" ${pot.length < 2 ? "disabled" : ""}>${btn}</button>${multi}</div>
     ${hint}${canRow}
     ${goods.length ? `<h4>食材</h4><div class="shop">${goods.map(cell).join("")}</div>` : ""}
     ${fish.length ? `<h4>鱼</h4><div class="shop">${fish.map(cell).join("")}</div>` : `<p class="muted small">钓到的鱼也能下锅（码头 / 水潭钓鱼）</p>`}
@@ -410,12 +443,12 @@ function eggsView() {
   const inc = life.eggs.filter((e) => e.inc), wait = life.eggs.filter((e) => !e.inc);
   const egg = (e) => {
     const readyAt = e.at + L.EGG_MIN_HOURS * 3600000, full = e.feeds.length >= L.EGG_FEEDS, ready = full && Date.now() >= readyAt;
-    const feeds = e.feeds.map((f) => `<span title="${S.whoName(f.who)}喂的">${(L.RECIPES[f.dish] || L.DARK_DISH).emoji}</span>`).join("") + "<span class=\"muted\">○</span>".repeat(L.EGG_FEEDS - e.feeds.length);
+    const feeds = e.feeds.map((f) => `<span title="${S.whoName(f.who)}喂的">${L.RECIPES[f.dish] ? L.RECIPES[f.dish].emoji : f.dish === "dark" ? L.DARK_DISH.emoji : itemInfo(f.dish || "").emoji}</span>`).join("") + "<span class=\"muted\">○</span>".repeat(L.EGG_FEEDS - e.feeds.length);
     return `<div class="egg"><span class="emo">🥚</span><div><b>${eggName(e.pattern)}</b><div class="feeds">${feeds}</div>
-      <small class="muted">${ready ? "可以孵化了！" : full ? `吃饱了，${hours(readyAt - Date.now())}后孵化` : `还要喂 ${L.EGG_FEEDS - e.feeds.length} 道菜${Date.now() < readyAt ? `，最早 ${hours(readyAt - Date.now())}后孵化` : ""}`}</small></div>
+      <small class="muted">${ready ? "可以孵化了！" : full ? `吃饱了，${hours(readyAt - Date.now())}后孵化` : `还要喂 ${L.EGG_FEEDS - e.feeds.length} 次${Date.now() < readyAt ? `，最早 ${hours(readyAt - Date.now())}后孵化` : ""}`}</small></div>
       ${ready ? `<button class="bigbtn" data-l="hatch" data-egg="${e.id}">🐣 孵化</button>` : full ? "" : `<button data-l="feed" data-egg="${e.id}">🍽 喂一道菜</button>`}</div>`;
   };
-  return `<p class="muted small">孵蛋器里能放 ${L.INCUBATOR_SLOTS} 颗蛋。每颗喂 ${L.EGG_FEEDS} 道菜（放进去至少 ${L.EGG_MIN_HOURS} 小时）就能孵化；你们俩都喂过，出闪光宠物的机会翻倍 ✨</p>
+  return `<p class="muted small">孵蛋器里能放 ${L.INCUBATOR_SLOTS} 颗蛋。每颗喂 ${L.EGG_FEEDS} 次（菜、作物、鱼都行），放进去 ${L.EGG_MIN_HOURS} 小时后就能孵化；你们俩都喂过，出闪光宠物的机会翻倍 ✨</p>
     ${inc.length ? inc.map(egg).join("") : `<p class="muted">孵蛋器空着。蛋可以从岛民的回礼、出海、鲸鱼、图鉴奖励里得到</p>`}
     ${wait.length ? `<h4>排队中的蛋（${wait.length}）</h4><p>${wait.map((e) => eggName(e.pattern)).join("、")}</p>` : ""}`;
 }

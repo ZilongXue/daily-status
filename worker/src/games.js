@@ -36,11 +36,12 @@ const r2 = (v) => Math.round(v * 100) / 100;
 
 // ---------------------------------------------------------------- 岛上藏宝
 // 坐标是小岛自己的坐标系（和 3D 场景 world 组一致）。v20 起整座岛能走的地方都能藏（网页按寻路网格挑点，这里只做范围检查）。
-const HUNT_MAX = 8, FOUND_R = 0.45;
-const BANDS = [[0.9, "hot"], [1.6, "warm"], [2.6, "cool"], [Infinity, "cold"]];
+const HUNT_MAX = 10, FOUND_R = 0.5; // v21：地图变大，铲子 8 → 10，冷热范围放大
+const BANDS = [[1.2, "hot"], [2.2, "warm"], [3.5, "cool"], [Infinity, "cold"]];
 const LANDMARKS = [
   ["大树", 1.95, -1.25], ["小床", -1.55, -0.85], ["路灯", -2.6, 0.1], ["码头", 0.59, 2.38],
   ["扭蛋机", 2.95, 1.75], ["花瓶", 1.35, 1.45], ["瀑布", -1.25, -2.95], ["岛中心", 0, 0],
+  ["小木屋", -0.7, -4.45], ["菜地", 0.95, -4.75], ["小桥", -3.1, -1.75], ["前面的沙滩", 0.2, 4.6],
 ];
 function huntHint(h) {
   const d = (l) => Math.hypot(l[1] - h.x, l[2] - h.z);
@@ -387,14 +388,15 @@ const QUIZ = [
 ];
 function quizFor(day) {
   const n = Math.floor(Date.parse(day + "T00:00:00Z") / 86400000);
-  // 按天轮换：每天取 5 道，大约 8 天一轮，起点错开避免总是同样的组合
-  const start = (((n * 5) % QUIZ.length) + QUIZ.length) % QUIZ.length;
-  return Array.from({ length: 5 }, (_, i) => (start + i * 3) % QUIZ.length);
+  // v21：每天 1 道（按天轮换）
+  const start = (((n * 7) % QUIZ.length) + QUIZ.length) % QUIZ.length;
+  return Array.from({ length: QUIZ_N }, (_, i) => (start + i * 3) % QUIZ.length);
 }
-const validPicks = (a) => Array.isArray(a) && a.length === 5 && a.every((x) => Number.isInteger(x) && x >= 0 && x <= 3);
+const QUIZ_N = 1;
+const validPicks = (a) => Array.isArray(a) && a.length === QUIZ_N && a.every((x) => Number.isInteger(x) && x >= 0 && x <= 3);
 function quizScore(a, b) {
   let s = 0, same = 0;
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < Math.min(a.self.length, b.self.length); i++) {
     if (a.guess[i] === b.self[i]) s++;
     if (b.guess[i] === a.self[i]) s++;
     if (a.self[i] === b.self[i]) same++;
@@ -427,7 +429,7 @@ async function quiz(env, b, deps) {
   if (theirs) {
     const mine = { self: b.self, guess: b.guess };
     const r = quizScore(b.who === "me" ? mine : theirs, b.who === "me" ? theirs : mine);
-    const stars = r.score === 10 ? 5 : 1 + Math.floor(r.score / 3);
+    const stars = 1 + r.score; // v21：一题，两个人都猜中 +3
     await deps.mint(env, `quiz:${day}`, stars);
     await pushHist(env, "quiz_hist", { day, score: r.score, same: r.same }, 400);
     result = { ...r, stars };

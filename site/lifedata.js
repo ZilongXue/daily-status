@@ -5,7 +5,7 @@
 // [名字, 图标, 分类]。分类用来配菜谱（菜谱里写 "#veg" 表示任意蔬菜）。
 export const GOODS = {
   // 菜地
-  tomato: ["小番茄", "🍅", "veg"], carrot: ["胡萝卜", "🥕", "veg"], pumpkin: ["南瓜", "🎃", "veg"],
+  tomato: ["小番茄", "🍅", "veg"], carrot: ["胡萝卜", "🥕", "veg"], pumpkin: ["南瓜", "🎃", "veg"], corn: ["玉米", "🌽", "veg"], watermelon: ["西瓜", "🍉", "fruit"],
   strawberry: ["草莓", "🍓", "fruit"], sunflower: ["葵花籽", "🌻", "grain"], tulip: ["郁金香", "🌷", "flower"], poinsettia: ["圣诞红", "🌺", "flower"],
   // 出海 / 岛民送的
   rice: ["大米", "🍚", "grain"], salt: ["海盐", "🧂", "spice"], kelp: ["海带", "🌿", "sea"], clam: ["花蛤", "🐚", "sea"],
@@ -48,6 +48,19 @@ export const RECIPES = {
   star_soup: { name: "星光汤", emoji: "💫", in: ["starbit", "#fish", "milk"], tag: "star", q: 3 },
   pearl_pudding: { name: "珍珠布丁", emoji: "🍮", in: ["pearl", "milk", "honey"], tag: "star", q: 3 },
   xmas_cookie: { name: "圣诞花饼干", emoji: "🎄", in: ["poinsettia", "sunflower"], tag: "flower", q: 2 },
+  usucha: { name: "樱花薄茶", emoji: "🍵", in: ["matcha", "sakura"], tag: "flower", q: 2 }, // 樱花岛茶屋的茶道也能做（v21）
+  // v22 新菜：把背包里囤着的作物、河豚、星星碎片用掉
+  pumpkin_pie: { name: "南瓜派", emoji: "🥧", in: ["pumpkin", "honey"], tag: "sweet", q: 2 },
+  veg_stew: { name: "蔬菜炖锅", emoji: "🍲", in: ["#veg", "#veg", "#veg"], tag: "land", q: 2 },
+  strawberry_cake: { name: "草莓蛋糕", emoji: "🎂", in: ["strawberry", "milk", "honey"], tag: "sweet", q: 3 },
+  corn_soup: { name: "玉米浓汤", emoji: "🌽", in: ["corn", "milk"], tag: "land", q: 2 },
+  grilled_corn: { name: "烤玉米", emoji: "🌽", in: ["corn", "salt"], tag: "land", q: 1 },
+  melon_juice: { name: "西瓜汁", emoji: "🍉", in: ["watermelon", "honey"], tag: "sweet", q: 1 },
+  melon_ice: { name: "西瓜冰", emoji: "🍧", in: ["watermelon", "snowberry"], tag: "cold", q: 2 },
+  puffer_pot: { name: "河豚番茄锅", emoji: "🥘", in: ["puffer", "tomato", "carrot"], tag: "sea", q: 3 },
+  star_berry: { name: "星星草莓", emoji: "🍓", in: ["starbit", "strawberry"], tag: "star", q: 2 },
+  xmas_star: { name: "圣诞星光糖", emoji: "🌟", in: ["poinsettia", "starbit"], tag: "star", q: 2 },
+  sunflower_bread: { name: "葵花籽面包", emoji: "🍞", in: ["sunflower", "rice", "honey"], tag: "land", q: 3 },
 };
 export const DARK_DISH = { id: "dark", name: "黑暗料理", emoji: "🌑", tag: "dark", q: 0 };
 
@@ -116,7 +129,7 @@ export function fillRecipe(id, bag, FISH) {
 // 用了水潭里的鱼做菜，额外带 "pond" 口味（孵六角恐龙）
 // ---------------------------------------------------------------- 宠物蛋
 // 喂 3 次菜就能孵；孵什么看喂过的口味里哪个最多（平手或没有 → 小黄鸭）。两个人都喂过，闪光概率翻倍。
-export const EGG_FEEDS = 3, EGG_MIN_HOURS = 12, INCUBATOR_SLOTS = 2;
+export const EGG_FEEDS = 2, EGG_MIN_HOURS = 4, INCUBATOR_SLOTS = 2; // v21：喂 2 次、4 小时（以前 3 次、12 小时，没人喂）
 export const HATCH = { sea: "seal", land: "bunny", sweet: "hedgehog", flower: "fawn", cold: "arcticfox", hot: "salamander", star: "starpuff", pond: "axolotl", dark: "duckling" };
 export const PETS = {
   seal: { name: "小海豹", emoji: "🦭" }, bunny: { name: "小兔", emoji: "🐰" }, hedgehog: { name: "小刺猬", emoji: "🦔" },
@@ -178,6 +191,18 @@ export const BOOK_MILESTONES = [
 export const STARTER = { bag: { rice: 3, salt: 3, milk: 2, honey: 2 }, eggs: ["speckle"] };
 export const PHOTO_LIMITS = { thumb: 60000, full: 700000, perDay: 30 };
 
+// ---------------------------------------------------------------- 喂蛋（v21：菜、作物、鱼都能喂）
+// 喂进去的东西是什么"口味"：菜按菜谱的口味；鱼是海鲜（水潭的鱼额外带 pond）；作物 / 食材按分类
+export function feedTag(key, FISH) {
+  if (key.startsWith("d:")) { const [, id, pond] = key.split(":"); const r = id === "dark" ? DARK_DISH : RECIPES[id]; return r ? { tag: r.tag, pond: pond === "pond", id } : null; }
+  if (key.startsWith("f:")) { const f = FISH[key.slice(2)]; return f && f.food ? { tag: "sea", pond: f.spot === "pool", id: key } : null; }
+  const g = GOODS[key];
+  if (!g) return null;
+  const SPECIAL = { snowberry: "cold", chili: "hot", matcha: "flower", salt: "sea" };
+  const BY_CAT = { veg: "land", grain: "land", fruit: "sweet", sweet: "sweet", dairy: "sweet", flower: "flower", sea: "sea", spice: "land", magic: "star" };
+  return { tag: SPECIAL[key] || BY_CAT[g[2]] || "land", pond: false, id: key };
+}
+
 // ---------------------------------------------------------------- 能登岛的远方小岛（v20）
 // 出海发现过的岛，在游戏模式里可以坐船过去。每个采集点每人每天采一次；
 // duo：每座岛一个两人一起做的事（泡茶 / 堆雪人 / 泡温泉），两个人各做一次（不用同时在线），都做过就有奖励。
@@ -197,4 +222,46 @@ export const ISLES = {
     nodes: { chili1: { item: "chili", n: 2, label: "🌶️ 摘辣椒" }, chili2: { item: "chili", n: 2, label: "🌶️ 摘辣椒" }, cocoa: { item: "cocoa", n: 1, label: "🫘 捡可可豆" } },
     duo: { label: "♨️ 泡温泉", emoji: "♨️", half: "泡了一会儿温泉", title: "一起泡过温泉啦", stars: 3, gift: { chili: 1, cocoa: 2 } },
   },
+};
+
+// ---------------------------------------------------------------- 做饭（v22）
+// 今日特餐：每天（北京时间）一道，做出来那天每人 +3 ⭐；一次最多做 5 份
+export const SPECIAL_STARS = 3, COOK_MAX_TIMES = 5;
+export function specialFor(day) {
+  let h = 2166136261; for (let i = 0; i < day.length; i++) { h ^= day.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const ids = Object.keys(RECIPES);
+  return ids[(h >>> 0) % ids.length];
+}
+
+// ---------------------------------------------------------------- 樱花岛 2.0（v21）
+// 求签：每人每天一次。大吉那天钓鱼更容易出稀有以上的鱼；末吉、凶可以把签系在架子上"化解"，再拿一点星星。
+export const OMIKUJI = [
+  { id: "daikichi", name: "大吉", w: 12, stars: 3, buff: true, lines: ["今天钓鱼会遇到好东西 🎣", "想见的人马上就会出现", "做什么菜都好吃"] },
+  { id: "chukichi", name: "中吉", w: 18, stars: 2, lines: ["慢慢来，好事在后头", "今天适合一起散步", "多喝水，早点睡"] },
+  { id: "shokichi", name: "小吉", w: 22, stars: 1, lines: ["小小的幸运藏在菜地里", "给对方发一句晚安吧", "今天的风很温柔"] },
+  { id: "kichi", name: "吉", w: 22, stars: 1, lines: ["平平稳稳就是福", "去喂喂锦鲤", "适合吃甜的"] },
+  { id: "suekichi", name: "末吉", w: 16, stars: 0, tie: 1, lines: ["好运还在路上，先系在架子上吧", "耐心一点会有回报"] },
+  { id: "kyo", name: "凶", w: 10, stars: 0, tie: 2, lines: ["别担心，系在架子上就化解了", "今天小心别摔跤（也别吵架）"] },
+];
+export const OMIKUJI_BUFF = 1.6;          // 大吉：稀有以上的鱼权重 ×1.6（当天、抽到的人）
+export const KOI_GOLD_DAYS = 7;           // 连续喂锦鲤 7 天，金锦鲤会出现一天
+export const KOI = { stars: 1, goldStars: 5, goldEggP: 0.5 };
+export const PICNIC = { stars: 2, both: 3 }; // 赏花野餐：带一道菜去，+2（菜越好吃越多），两个人同一天都野餐过再 +3
+export const EMA_KEEP = 12;
+export const TEA_CEREMONY = { good: 0.6, star: 1 }; // 茶道：打得好（≥0.6）多 +1 ⭐
+// 樱花岛自己的岛民：每天一个小委托
+export const NATIVES = {
+  kitsune: { name: "狐狸巫女", emoji: "🦊", isle: "sakura", hi: ["欢迎来参拜～", "今天也要好好许愿哦"], thanks: "谢谢！愿神明保佑你们", wants: ["d:sakura_mochi", "d:flower_tea", "d:usucha", "sakura*2"], gift: ["sakura", "matcha", "honey"] },
+  tanuki: { name: "狸猫茶师", emoji: "🦝", isle: "sakura", hi: ["来喝杯茶吗？", "茶要慢慢喝才香"], thanks: "好东西！下次请你喝茶", wants: ["matcha*1", "f:petal", "f:dango", "d:matcha_latte"], gift: ["matcha", "rice", "milk"] },
+  maneki: { name: "招财猫", emoji: "🐱", isle: "sakura", hi: ["欢迎光临～", "招财进宝！"], thanks: "生意兴隆！这个送你", wants: ["honey*2", "strawberry*2", "rice*2", "d:onigiri"], gift: ["strawberry", "honey", "sakura"] },
+};
+export const NATIVE_REWARD = { stars: 2, eggP: 0.12 };
+export const RESIDENT_HI = { stars: 1 }; // 主岛搬来的岛民去别的岛玩：每人每天打招呼一次
+// 樱花岛小卖部：日式装饰（买了摆在主岛上）
+export const JP_SHOP = {
+  stone_lantern: { name: "石灯笼", emoji: "🏮", price: 12 },
+  bamboo_fence: { name: "竹篱笆", emoji: "🎋", price: 10 },
+  chochin_string: { name: "灯笼串", emoji: "🏮", price: 15 },
+  mini_torii: { name: "小鸟居", emoji: "⛩️", price: 20 },
+  koi_pond: { name: "锦鲤小池", emoji: "🎏", price: 25 },
 };

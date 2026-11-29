@@ -3,9 +3,9 @@
 //   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=20";
-import { buildNav } from "./navgrid.js?v=20";
-import { ISLES } from "./lifedata.js?v=20";
+import { buildFarIsland } from "./events3d.js?v=22";
+import { buildNav } from "./navgrid.js?v=22";
+import { ISLES } from "./lifedata.js?v=22";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）

@@ -19,6 +19,8 @@ export const CROPS = {
   sunflower: { name: "向日葵", emoji: "🌻", color: 0xffd23f },
   tulip: { name: "郁金香", emoji: "🌷", color: 0xff8fb3 },
   pumpkin: { name: "南瓜", emoji: "🎃", color: 0xffa03a },
+  corn: { name: "玉米", emoji: "🌽", color: 0xffd84d },
+  watermelon: { name: "西瓜", emoji: "🍉", color: 0x3f8f3f },
   poinsettia: { name: "圣诞红", emoji: "🌺", color: 0xe8414f },
 };
 
@@ -319,6 +321,43 @@ const B = {
     },
   ],
 
+  // v22 新作物：玉米（高高的秆 + 长叶子，成熟时挂两根黄玉米、顶上抽穗）
+  corn: [
+    (k) => {
+      mound(k);
+      k.add(seg([0, 0, 0], [0.01, 0.34, 0], 0.016, 0.011), STEM, LN_S);
+      for (let i = 0; i < 4; i++) leaf(k, i % 2 ? LEAF_DK : LEAF, [0, 0.06 + i * 0.07, 0], i * 1.9, 0.5, 0.2 - i * 0.02, 0.045, { cup: 0.2, droop: 1.1 });
+    },
+    (k) => {
+      mound(k);
+      k.add(seg([0, 0, 0], [0.01, 0.56, 0], 0.02, 0.013), STEM, LN_S);
+      for (let i = 0; i < 5; i++) leaf(k, i % 2 ? LEAF_DK : LEAF, [0, 0.07 + i * 0.08, 0], i * 1.7 + 0.4, 0.5, 0.24 - i * 0.02, 0.05, { cup: 0.2, droop: 1.2 });
+      for (const [yaw, y] of [[0.6, 0.26], [3.6, 0.33]]) {
+        const dx = Math.cos(yaw) * 0.045, dz = Math.sin(yaw) * 0.045;
+        k.add(xf(new THREE.CapsuleGeometry(0.028, 0.08, 4, 10), [dx, y, dz], [0, -yaw, 0.35]), CROPS.corn.color, LN_S);
+        leaf(k, 0xa8d77a, [dx * 0.6, y - 0.05, dz * 0.6], yaw, 1.1, 0.11, 0.04, { cup: 0.5, droop: 0.2 });
+      }
+      for (let i = 0; i < 5; i++) k.add(xf(new THREE.ConeGeometry(0.008, 0.07, 4), [0.01 + Math.cos(i * 1.3) * 0.015, 0.6, Math.sin(i * 1.3) * 0.015], [0, 0, (i - 2) * 0.25]), 0xe8c86a, 0);
+    },
+  ],
+  // 西瓜：藤 + 大圆西瓜（深绿，带几道浅色条纹）
+  watermelon: [
+    (k) => {
+      k.add(ell(0.12, 0.03, 0.12, 12, 6), SOIL_LT, LN_S, "base");
+      leaf(k, LEAF, [-0.02, 0.03, -0.02], 2.1, 0.3, 0.12, 0.11, { cup: 0.4, tip: 0.05, droop: 0.5 });
+      leaf(k, LEAF_DK, [0.0, 0.03, -0.02], 0.8, 0.35, 0.11, 0.1, { cup: 0.4, tip: 0.05, droop: 0.5 });
+      k.add(xf(sph(12, 9), [0.05, 0.045, 0.06], [0, 0, 0], [0.06, 0.05, 0.055]), 0x6fb35a, LN_S);
+    },
+    (k) => {
+      k.add(ell(0.16, 0.03, 0.16, 14, 6), SOIL_LT, LN_S, "base");
+      leaf(k, LEAF, [-0.06, 0.03, -0.07], 2.4, 0.35, 0.14, 0.13, { cup: 0.4, tip: 0.05, droop: 0.6 });
+      leaf(k, LEAF_DK, [0.06, 0.03, -0.07], 0.8, 0.4, 0.13, 0.12, { cup: 0.4, tip: 0.05, droop: 0.6 });
+      k.add(xf(sph(16, 12), [0, 0.1, 0.01], [0, 0.4, 0], [0.19, 0.13, 0.15]), CROPS.watermelon.color, LN, "fixed");
+      for (let i = 0; i < 6; i++) k.add(xf(new THREE.TorusGeometry(0.15, 0.007, 4, 20, Math.PI * 0.9), [0, 0.1, 0.01], [Math.PI / 2 + 0.05, 0.4, -Math.PI * 0.45 + i * 0.52], [1.26, 1, 0.86]), 0x9fd37a, 0, "fixed");
+      shine(k, [-0.07, 0.17, 0.09], 0.024, "base");
+      k.add(seg([0.1, 0.2, 0.0], [0.13, 0.24, 0.0], 0.008, 0.006, 5), 0x7a9a4a, 0);
+    },
+  ],
   pumpkin: [
     (k) => { // 2：藤叶 + 小青南瓜 + 喇叭黄花
       k.add(ell(0.12, 0.03, 0.12, 12, 6), SOIL_LT, LN_S, "base");
@@ -432,7 +471,7 @@ function bend(geo, H, a) {
     p.setXYZ(i, p.getX(i) + a * H * u * u, y * 0.95 - a * 0.35 * H * u * u * u, p.getZ(i));
   }
 }
-const BEND = { tomato: 0.16, strawberry: 0.1, carrot: 0.1, sunflower: 0.12, tulip: 0.14, pumpkin: 0.05, poinsettia: 0.1 };
+const BEND = { tomato: 0.16, strawberry: 0.1, carrot: 0.1, sunflower: 0.12, tulip: 0.14, pumpkin: 0.05, corn: 0.14, watermelon: 0.05, poinsettia: 0.1 };
 const LEAFC = { tulip: 0x7ccf8f, carrot: LEAF, poinsettia: 0x3f9a5a };
 
 /* ---------------------------------------------------------------- public: crops */

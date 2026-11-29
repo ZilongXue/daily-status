@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <title>小窝</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦖</text></svg>">
-<link rel="stylesheet" href="style.css?v=20">
+<link rel="stylesheet" href="style.css?v=22">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three.module.min.js",
@@ -84,14 +84,14 @@
           <button type="button" data-panel="earn" class="mini">怎么赚星星</button>
         </div>
         <div class="tabs" id="tabs">
-          <button type="button" data-panel="games">🎮 一起玩</button>
-          <button type="button" data-panel="shop">🛍 商店</button>
-          <button type="button" data-panel="gacha">🎰 扭蛋</button>
-          <button type="button" data-panel="farm">🌱 菜地</button>
-          <button type="button" data-panel="wardrobe">👗 衣橱</button>
-          <button type="button" data-panel="qa">📝 每日一问</button>
-          <button type="button" data-panel="book">📖 图鉴</button>
+          <button type="button" data-lpanel="home" data-top="home">🏡 小屋</button>
+          <button type="button" data-lpanel="bag" data-top="bag">🎒 背包</button>
+          <button type="button" data-panel="farm" data-top="farm">🌱 菜地</button>
+          <button type="button" data-lpanel="visit" data-top="dock">⛵ 码头<i class="dot" id="l-vdot" hidden></i><i class="dot" id="l-sdot" hidden></i></button>
+          <button type="button" data-panel="games" data-top="games">🎮 一起玩</button>
+          <button type="button" data-panel="gacha" data-top="shop">🛍 商店</button>
         </div>
+        <div class="subtabs" id="subtabs" hidden></div>
         <div class="earn small panel" id="earn" hidden></div>
         <div class="panel" id="shop-wrap" hidden><div class="shop" id="shop"></div></div>
         <div class="book panel" id="book" hidden></div>
@@ -170,13 +170,13 @@
 
 <canvas id="fx" aria-hidden="true"></canvas>
 <script src="vendor/lottie_light.min.js"></script>
-<script src="config.js?v=20"></script>
-<script src="app.js?v=20"></script>
-<script src="realtime.js?v=20"></script>
-<script src="social.js?v=20"></script>
-<script src="view.js?v=20"></script>
-<script src="reel.js?v=20"></script>
-<script type="module" src="scene3d.js?v=20"></script>
-<script type="module" src="life-ui.js?v=20"></script>
+<script src="config.js?v=22"></script>
+<script src="app.js?v=22"></script>
+<script src="realtime.js?v=22"></script>
+<script src="social.js?v=22"></script>
+<script src="view.js?v=22"></script>
+<script src="reel.js?v=22"></script>
+<script type="module" src="scene3d.js?v=22"></script>
+<script type="module" src="life-ui.js?v=22"></script>
 </body>
 </html>

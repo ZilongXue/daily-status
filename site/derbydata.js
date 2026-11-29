@@ -21,7 +21,7 @@ export const TAG_BAIT = { sea: "sea", pond: "sea", star: "star", sweet: "sweet",
 export const FREE_BAITS = [["sea", 4], ["sweet", 4], ["double", 3], ["star", 1.5], ["dark", 1.5]];
 
 // 鱼王：比赛开始时定一条，体力两个人共享
-export const KINGS = ["goldkoi", "rainbow", "moonfish", "phoenix"];
+export const KINGS = ["goldkoi", "rainbow", "moonfish", "phoenix", "whale", "unicorn", "taiyaki"]; // v22：鱼王多了 3 种
 
 // 收线小游戏的手感参数在 reel.js 里（只有网页用）
 
