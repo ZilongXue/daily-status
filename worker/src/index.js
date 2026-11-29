@@ -31,7 +31,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
-import { lifeGet, lifePost, bagAdd, bagTake, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf } from "./life.js";
+import { lifeGet, lifePost, bagAdd, bagTake, whereOf, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf } from "./life.js";
 import { FISH } from "../../site/fishdata.js";
 import { PHOTO_LIMITS } from "../../site/lifedata.js";
 
@@ -140,7 +140,7 @@ export default {
       if (!b || (b.who !== "me" && b.who !== "her") || typeof b.op !== "string") return json({ error: "bad body" }, 400, cors);
       const r = await lifePost(env, b, deps);
       if (r.error) return json(r, r.status || 400, cors);
-      if (["hatch", "give", "unload", "sail", "brace", "shoo", "whale", "claim", "cook"].includes(b.op)) ctx.waitUntil(push(env, { who: b.who, kind: "life", item: b.op }).catch(() => {}));
+      if (["hatch", "give", "unload", "sail", "brace", "shoo", "whale", "claim", "cook", "duo", "travel"].includes(b.op) && !(b.op === "travel" && b.isle === "home")) ctx.waitUntil(push(env, { who: b.who, kind: "life", item: b.op }).catch(() => {}));
       ctx.waitUntil(notifyRoom(env, { who: b.who, kind: "life", id: null }));
       return json(r, 201, cors);
     }
@@ -183,7 +183,12 @@ export default {
       let b;
       try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, cors); }
       if (!b || (b.who !== "me" && b.who !== "her")) return json({ error: "bad who" }, 400, cors);
-      const r = await fish(env, b.who, b.pay === true, b.spot === "pool" ? "pool" : "sea", ctx);
+      let spot = b.spot === "pool" ? "pool" : "sea";
+      if (typeof b.spot === "string" && /^far:[a-z]+$/.test(b.spot)) { // 远方小岛上钓（v20）：人得在那座岛上
+        if ((await whereOf(env, b.who)) !== b.spot.slice(4)) return json({ error: "not on that island" }, 409, cors);
+        spot = b.spot;
+      }
+      const r = await fish(env, b.who, b.pay === true, spot, ctx);
       if (r.error) return json(r, r.status, cors);
       ctx.waitUntil(push(env, { who: b.who, kind: "fish", item: r.catch }).catch(() => {}));
       ctx.waitUntil(notifyRoom(env, { who: b.who, kind: "fish", id: r.id }));

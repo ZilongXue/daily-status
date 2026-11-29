@@ -1,0 +1,284 @@
+// 能登岛的远方小岛（v20）：游戏模式里坐船过去，换一个场景，只画这座岛。
+//   地形和樱花树直接用天边那座小岛的模型（events3d.js 的 buildFarIsland）放大 3 倍，再加上码头、茶屋、采集点、钓点。
+//   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
+//   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, fish, pull, syncLights }
+import * as THREE from "three";
+import { buildFarIsland } from "./events3d.js?v=20";
+import { buildNav } from "./navgrid.js?v=20";
+import { ISLES } from "./lifedata.js?v=20";
+
+const S = 3, FAR_SEA = -0.85;
+// 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
+const CONF = {
+  sakura: {
+    nodes: { petal1: [0.4, -0.7], petal2: [0.75, 2.0], matcha: [2.35, -1.1] }, duo: { at: [-1.8, -1.3], rot: 0.35, build: "teahouse" },
+    canopy: [[-0.35, -0.25, 1.0], [0.45, 0.05, 0.85], [-0.05, 0.5, 0.72]].map(([x, z, s]) => [x * S, z * S, 1.25 * s]),
+    blockers: [[1.65, 1.65, 0.32], [-1.05, -0.75, 0.28], [1.35, 0.15, 0.25], [-0.15, 1.5, 0.22]],
+  },
+  snow: {
+    nodes: { berry1: [-1.3, 2.5], berry2: [3.3, -1.1], milk: [1.3, 3.4] }, duo: { at: [-0.6, 3.3], rot: 0, build: "snowman" }, canopy: [],
+    blockers: [[-0.6, -0.6, 2.6], [1.5, -0.15, 1.7], [1.65, 1.65, 0.42], [-1.8, 1.35, 0.38], [0.3, 2.25, 0.34], [-2.55, -0.45, 0.32], [2.55, 0.45, 0.36]],
+  },
+  volcano: {
+    nodes: { chili1: [-3.6, -1.2], chili2: [1.3, 3.6], cocoa: [-1.6, 3.4] }, duo: { at: [3.6, 0.5], rot: -0.6, build: "spring" }, canopy: [],
+    blockers: [[0, -0.3, 3.25], [2.55, 1.5, 0.55], [-2.4, 1.65, 0.5], [0.45, 2.85, 0.42], [-2.85, -0.3, 0.42]],
+  },
+};
+const lerpAngle = (a, b, k) => { let d = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI; if (d < -Math.PI) d += Math.PI * 2; return a + d * k; };
+
+export function createIsle(kind, ctx) {
+  const { toon, outlined, SEA_Y, glowSprite, textSprite, screenOf } = ctx;
+  const def = ISLES[kind];
+  const scene = new THREE.Scene();
+  const root = new THREE.Group();
+  scene.add(root);
+  const mk = (geo, color, line = 0.025) => outlined(new THREE.Mesh(geo, toon(color)), line);
+
+  /* ---------------- 地形：天边的小岛放大 */
+  const far = buildFarIsland(kind, { toon, outlined });
+  far.root.scale.setScalar(S);
+  far.root.position.y = SEA_Y - FAR_SEA * S;
+  far.root.traverse((o) => { o.userData.what = "isleground"; });
+  root.add(far.root);
+  const heightAt = (x, z) => far.heightAt(x / S, z / S) * S + far.root.position.y;
+  // 树（和石灯笼合成了一个网格）：角色走到树冠底下时整片变半透明，不然从上往下看会被树冠挡住
+  const terrainMesh = far.root.children[0];
+  const treeMesh = far.root.children.find((c) => c.isMesh && c !== terrainMesh && !c.isInstancedMesh && c.geometry.type !== "RingGeometry");
+  const fadeMats = [];
+  if (treeMesh) {
+    treeMesh.material = treeMesh.material.clone(); fadeMats.push(treeMesh.material);
+    for (const c of treeMesh.children) if (c.isMesh) { c.material = c.material.clone(); fadeMats.push(c.material); }
+    for (const m of fadeMats) { m.transparent = true; m.opacity = 1; }
+  }
+  const C = CONF[kind], CANOPY = C.canopy;
+  let fadeK = 1;
+  const TOP = heightAt(0, 0);
+
+  // 海：一大片平的（颜色跟着天色走），雾和主岛共用
+  const seaMat = new THREE.MeshToonMaterial({ color: 0x5fb3d9 });
+  const sea = new THREE.Mesh(new THREE.CircleGeometry(80, 48), seaMat);
+  sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
+  sea.userData.what = "islesea";
+  root.add(sea);
+
+  /* ---------------- 码头（正前方 +z，从沙滩伸进海里） */
+  let shoreR = 7;
+  for (let r = 2; r < 9; r += 0.05) if (heightAt(0, r) < SEA_Y + 0.25) { shoreR = r; break; }
+  const pierBase = shoreR - 0.9, pierLen = 3.0, deckY = Math.max(heightAt(0, pierBase) + 0.02, SEA_Y + 0.3);
+  const pier = new THREE.Group();
+  for (let i = 0; i < Math.round(pierLen / 0.26); i++) {
+    const p = mk(new THREE.BoxGeometry(0.72, 0.07, 0.22), i % 2 ? 0xb88a5c : 0xc99a6b, 0.015);
+    p.position.set(0, deckY - 0.035, pierBase + 0.13 + i * 0.26);
+    pier.add(p);
+  }
+  for (const sx of [-0.34, 0.34]) for (const z of [0.6, 1.6, pierLen - 0.1]) {
+    const post = mk(new THREE.CylinderGeometry(0.05, 0.06, 1.4, 7), 0x9a6f4a, 0.015);
+    post.position.set(sx, deckY - 0.7, pierBase + z);
+    pier.add(post);
+  }
+  pier.traverse((o) => { o.userData.what = "isleground"; });
+  root.add(pier);
+  const PIER_TIP = new THREE.Vector3(0, deckY, pierBase + pierLen - 0.35);
+  const PIER_MID = new THREE.Vector3(0, deckY, pierBase + 0.9);
+  // 小船停在码头边
+  const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
+  if (boat) { boat.root.scale.setScalar(2); boat.root.position.set(0.95, SEA_Y, pierBase + 1.2); boat.root.rotation.y = Math.PI; root.add(boat.root); }
+
+  /* ---------------- 两个人一起做的地方：茶屋 / 雪人 / 温泉 */
+  const DUO = new THREE.Vector3(C.duo.at[0], 0, C.duo.at[1]); DUO.y = heightAt(DUO.x, DUO.z);
+  const duo = new THREE.Group(), duoParts = {};
+  if (C.duo.build === "teahouse") {
+    const floor = mk(new THREE.BoxGeometry(1.5, 0.14, 1.2), 0xb88a5c); floor.position.y = 0.07;
+    const walls = mk(new THREE.BoxGeometry(1.3, 0.7, 1.0), 0xfff4e2); walls.position.y = 0.49;
+    const roof = mk(new THREE.ConeGeometry(1.15, 0.6, 4), 0xc94f5a, 0.03); roof.position.y = 1.12; roof.rotation.y = Math.PI / 4; roof.scale.set(1, 1, 0.82);
+    const curtain = mk(new THREE.PlaneGeometry(0.5, 0.36), 0x3a5a8c, 0.01); curtain.position.set(0, 0.62, 0.505); curtain.material.side = THREE.DoubleSide;
+    const sign = mk(new THREE.BoxGeometry(0.4, 0.16, 0.03), 0x8a5a3c, 0.01); sign.position.set(0, 1.0, 0.52);
+    duo.add(floor, walls, roof, curtain, sign);
+    if (glowSprite) { duoParts.glow = glowSprite(0xffd27a, 0.9); duoParts.glow.position.set(0, 0.62, 0.6); duo.add(duoParts.glow); }
+  } else if (C.duo.build === "snowman") {
+    const base = mk(new THREE.SphereGeometry(0.42, 16, 12), 0xffffff); base.position.y = 0.36;
+    const head = mk(new THREE.SphereGeometry(0.28, 14, 10), 0xffffff); head.position.y = 0.92;
+    const nose = mk(new THREE.ConeGeometry(0.05, 0.2, 8), 0xff9a3c, 0.01); nose.rotation.x = Math.PI / 2; nose.position.set(0, 0.94, 0.3);
+    const hat = mk(new THREE.CylinderGeometry(0.17, 0.2, 0.22, 12), 0xff6b8b, 0.015); hat.position.y = 1.25;
+    const scarf = mk(new THREE.TorusGeometry(0.24, 0.06, 6, 16), 0x6fb3ff, 0.012); scarf.rotation.x = Math.PI / 2; scarf.position.y = 0.7;
+    const pile = mk(new THREE.SphereGeometry(0.5, 12, 8), 0xeef4ff); pile.scale.set(1, 0.25, 1); pile.position.y = 0.02;
+    duo.add(pile, base, head, nose, hat, scarf);
+    Object.assign(duoParts, { base, head, nose, hat, scarf });
+  } else if (C.duo.build === "spring") {
+    const water = new THREE.Mesh(new THREE.CircleGeometry(0.62, 24), new THREE.MeshToonMaterial({ color: 0x9fe3f0, emissive: 0x5ccbe0, emissiveIntensity: 0.4 }));
+    water.rotation.x = -Math.PI / 2; water.position.y = 0.06;
+    duo.add(water);
+    for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2, r = mk(new THREE.SphereGeometry(0.15 + (i % 3) * 0.03, 8, 6), [0x8a7468, 0x7a675d, 0x6e5c57][i % 3], 0.012); r.position.set(Math.cos(a) * 0.7, 0.06, Math.sin(a) * 0.7); r.scale.y = 0.7; duo.add(r); }
+    duoParts.steam = [0, 1, 2].map((i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false })); m.userData.ph = i / 3; duo.add(m); return m; });
+  }
+  duo.position.copy(DUO); duo.rotation.y = C.duo.rot;
+  duo.traverse((o) => { o.userData.what = "isleduo"; });
+  root.add(duo);
+  const DUO_AT = DUO.clone().add(new THREE.Vector3(Math.sin(C.duo.rot), 0, Math.cos(C.duo.rot)).multiplyScalar(C.duo.build === "teahouse" ? 0.95 : 0.85));
+  DUO_AT.y = heightAt(DUO_AT.x, DUO_AT.z);
+  let duoState = {};
+  function setDuo(st) {
+    duoState = st || {};
+    const n = (duoState.me ? 1 : 0) + (duoState.her ? 1 : 0), done = !!duoState.done;
+    if (duoParts.base) { duoParts.base.visible = n >= 1 || done; duoParts.head.visible = duoParts.nose.visible = n >= 2 || done; duoParts.hat.visible = duoParts.scarf.visible = done; }
+    if (duoParts.glow) duoParts.glow.visible = n >= 1 || done;
+  }
+  setDuo({});
+
+  /* ---------------- 采集点：花瓣堆、抹茶丛 */
+  const nodes = {};
+  const bush = (g, col, dots, dotCol, dotGeo) => {
+    for (const [dx, dz, r] of [[0, 0, 0.32], [0.25, 0.1, 0.24], [-0.22, 0.08, 0.22]]) { const b = mk(new THREE.SphereGeometry(r, 10, 8), col, 0.02); b.position.set(dx, r * 0.7, dz); b.scale.y = 0.8; g.add(b); }
+    for (let i = 0; i < dots; i++) { const l = mk(dotGeo || new THREE.SphereGeometry(0.06, 6, 4), dotCol, 0.008); l.position.set(Math.cos(i * 1.3) * 0.25, 0.4 + (i % 2) * 0.05, Math.sin(i * 1.3) * 0.2); if (dotGeo) l.rotation.x = Math.PI; g.add(l); }
+  };
+  for (const [id, [x, z]] of Object.entries(C.nodes)) {
+    if (!def.nodes[id]) continue;
+    const g = new THREE.Group();
+    const y = heightAt(x, z), item = def.nodes[id].item;
+    if (item === "matcha") bush(g, 0x5f9e4c, 5, 0x8fd16e);
+    else if (item === "snowberry") bush(g, 0xe8f0ff, 7, 0x5b6fd6);
+    else if (item === "chili") bush(g, 0x4f8f3f, 6, 0xe8392f, new THREE.ConeGeometry(0.045, 0.16, 6));
+    else if (item === "cocoa") { bush(g, 0x6c9a4a, 0, 0); for (let i = 0; i < 4; i++) { const pod = mk(new THREE.SphereGeometry(0.08, 8, 6), 0x9a5a2c, 0.008); pod.scale.set(0.8, 1.3, 0.8); pod.position.set(Math.cos(i * 1.6) * 0.22, 0.32, Math.sin(i * 1.6) * 0.2); g.add(pod); } }
+    else if (item === "milk") { const can = mk(new THREE.CylinderGeometry(0.16, 0.19, 0.42, 12), 0xf4f7fb); can.position.y = 0.21; const band = mk(new THREE.CylinderGeometry(0.165, 0.165, 0.08, 12), 0x6fa8e8, 0.008); band.position.y = 0.28; const lid = mk(new THREE.CylinderGeometry(0.1, 0.12, 0.08, 12), 0xc9d3e0, 0.008); lid.position.y = 0.46; g.add(can, band, lid); }
+    else {
+      const pile = mk(new THREE.SphereGeometry(0.34, 12, 8), 0xffc4d8, 0.02); pile.scale.set(1, 0.32, 1); pile.position.y = 0.05; g.add(pile);
+      for (let i = 0; i < 6; i++) { const p = mk(new THREE.SphereGeometry(0.07, 6, 4), [0xffb7d0, 0xf7a1c0, 0xffd6e4][i % 3], 0.006); p.scale.set(1, 0.3, 0.7); p.position.set(Math.cos(i) * 0.25, 0.14, Math.sin(i * 1.7) * 0.22); g.add(p); }
+    }
+    g.position.set(x, y, z);
+    g.traverse((o) => { o.userData.what = "islenode"; o.userData.id = id; });
+    const spark = textSprite ? textSprite("✦", "#ffc93c", 48) : null;
+    if (spark) { spark.scale.setScalar(0.32); spark.position.y = 0.75; g.add(spark); }
+    root.add(g);
+    nodes[id] = { g, spark, at: new THREE.Vector3(x, y, z), taken: false };
+  }
+  function setGathered(list) {
+    for (const [id, n] of Object.entries(nodes)) { n.taken = list.includes(id); if (n.spark) n.spark.visible = !n.taken; n.g.scale.setScalar(n.taken ? 0.7 : 1); }
+  }
+
+  /* ---------------- 光（跟着主岛的天色） */
+  const hemi = new THREE.HemisphereLight(0xdff3ff, 0x6f8f5a, 1.6);
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(5, 8, 6);
+  const fill = new THREE.DirectionalLight(0xffffff, 0.4); fill.position.set(0, 3, 10);
+  scene.add(hemi, sun, fill);
+  function syncLights(m) {
+    hemi.color.copy(m.hemi.color); hemi.groundColor.copy(m.hemi.groundColor); hemi.intensity = m.hemi.intensity;
+    sun.color.copy(m.sun.color); sun.intensity = m.sun.intensity;
+    fill.intensity = m.fill.intensity;
+    scene.fog = m.fog;
+    const night = m.night || 0;
+    seaMat.color.setHex(0x5fb3d9).lerp(new THREE.Color(0x1d2c5c), night);
+  }
+
+  /* ---------------- 寻路 */
+  const blockers = [{ x: DUO.x, z: DUO.z, r: C.duo.build === "teahouse" ? 0.85 : 0.6 }, ...C.blockers.map(([x, z, r]) => ({ x, z, r })),
+    ...Object.values(nodes).map((n) => ({ x: n.at.x, z: n.at.z, r: 0.36 }))];
+  const nav = buildNav({ heightAt, waterAt: () => false, SEA_Y, DOCK: { dir: new THREE.Vector3(0, 0, 1), base: new THREE.Vector3(0, 0, pierBase), len: pierLen, deckY, half: 0.34 }, blockers });
+
+  /* ---------------- 小人（岛上的角色） */
+  function puppet(model, scale) {
+    model.root.scale.setScalar(scale);
+    model.root.traverse((o) => { o.userData.what = "islepuppet"; });
+    root.add(model.root);
+    return { m: model, root: model.root, target: null, path: null, walking: false, speed: 1.6, onArrive: null };
+  }
+  const me = puppet(ctx.makeMe(), ctx.meScale);
+  me.root.position.copy(PIER_TIP).setY(deckY);
+  let other = null;
+  function setOther(model, scale) {
+    if (other) { root.remove(other.root); other = null; }
+    if (model) { other = puppet(model, scale); other.root.position.copy(PIER_MID); }
+  }
+  function aim(p, to, fast) {
+    const path = nav.ready() ? nav.path(p.root.position, to) : null;
+    p.path = path && path.length ? path : [to.clone()];
+    p.target = p.path[0]; p.speed = fast ? 1.9 : 1.6;
+  }
+  const walkMe = (to) => aim(me, to);
+  function walkOther(x, z) { if (other) aim(other, new THREE.Vector3(x, 0, z)); }
+  function steer(to, fast) { me.path = null; me.target = to.clone(); me.speed = fast ? 1.9 : 1.6; }
+  const tmp = new THREE.Vector3();
+  function stepPuppet(p, t, dt, cam) {
+    const r = p.root;
+    let walking = false;
+    if (p.target) {
+      tmp.subVectors(p.target, r.position); tmp.y = 0;
+      let d = tmp.length();
+      while (d < 0.08 && p.path && p.path.length > 1) { p.path.shift(); p.target = p.path[0]; tmp.subVectors(p.target, r.position); tmp.y = 0; d = tmp.length(); }
+      if (d < 0.05) { p.target = null; p.path = null; if (p.onArrive) { const f = p.onArrive; p.onArrive = null; f(); } }
+      else { walking = true; r.position.addScaledVector(tmp.normalize(), Math.min(d, dt * p.speed)); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.2); }
+    }
+    if (!walking && cam) { tmp.subVectors(cam, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.04); }
+    if (nav.ready()) r.position.y += (nav.groundY(r.position.x, r.position.z) - r.position.y) * Math.min(1, dt * 14);
+    const b = p.m.body;
+    if (b) { b.position.y = walking ? Math.abs(Math.sin(t * 11)) * 0.12 : 0; b.rotation.z = walking ? Math.sin(t * 11) * 0.08 : Math.sin(t * 1.8) * 0.04; }
+    p.walking = walking;
+  }
+  const headOf = (p) => { const h = p.m.head ? p.m.head.getWorldPosition(new THREE.Vector3()) : p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.9, 0)); return h.add(new THREE.Vector3(0, 0.25, 0)); };
+
+  /* ---------------- 钓鱼：码头尽头，浮漂落在前面的海里 */
+  const bob = mk(new THREE.SphereGeometry(0.09, 10, 8), 0xff6b6b, 0.012);
+  bob.visible = false; root.add(bob);
+  const BOB_AT = PIER_TIP.clone().add(new THREE.Vector3(0, 0, 1.5)).setY(SEA_Y + 0.03);
+  let pullFn = null, T = 0;
+  const waitS = (s) => new Promise((r) => setTimeout(r, s * 1000));
+  async function fish(request) {
+    const res = request();
+    me.root.rotation.y = 0;
+    bob.visible = true; bob.position.copy(BOB_AT);
+    await waitS(1.2 + Math.random() * 1.8);
+    bob.position.y = SEA_Y - 0.06;
+    const at = screenOf(BOB_AT.clone());
+    dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who: "me", ...at } }));
+    await Promise.race([new Promise((r) => { pullFn = r; }), waitS(2.2)]);
+    pullFn = null;
+    let result;
+    try { result = await res; } catch (e) { result = { error: e.message || "失败" }; }
+    bob.visible = false;
+    if (result.error || !result.catch) { dispatchEvent(new CustomEvent("nest:fish-miss", { detail: { ...result, local: true, ...at } })); return result; }
+    dispatchEvent(new CustomEvent("nest:fish-reveal", { detail: { ...result, local: true, ...at } }));
+    return result;
+  }
+  const pull = () => { if (pullFn) { pullFn(); return true; } return false; };
+
+  /* ---------------- 交互点 */
+  const ev = (detail) => dispatchEvent(new CustomEvent("nest:isle", { detail: { isle: kind, ...detail } }));
+  function hotspots() {
+    const L = [
+      { id: "isle:fish", at: PIER_TIP, r: 0.9, label: "🎣 钓鱼", use: () => ev({ act: "fish" }) },
+      { id: "isle:home", at: PIER_MID, r: 0.7, label: "⛵ 回主岛", use: () => ev({ act: "home" }) },
+      { id: "isle:duo", at: DUO_AT, r: 0.95, label: def.duo.label, use: () => ev({ act: "duo" }) },
+    ];
+    for (const [id, n] of Object.entries(nodes)) if (!n.taken) L.push({ id: "isle:node:" + id, at: n.at, r: 0.85, label: def.nodes[id].label, use: () => ev({ act: "gather", node: id }) });
+    return L;
+  }
+  // 点击：返回 { ground: 点 } / { spot: 交互点 id } / null
+  const ray = new THREE.Raycaster();
+  const terrain = far.root.children[0]; // 地形网格（树冠不算地面：从上往下点时会先点到树冠）
+  function tap(ndc, camera) {
+    ray.setFromCamera(ndc, camera);
+    const hits = ray.intersectObjects(root.children, true).filter((h) => h.object.visible && !h.object.userData.xray && h.object.material && h.object.material.side !== THREE.BackSide);
+    for (const h of hits.slice(0, 3)) {
+      const w = h.object.userData.what;
+      if (w === "isleduo") return { spot: "isle:duo" };
+      if (w === "islenode") return { spot: "isle:node:" + h.object.userData.id };
+    }
+    const g = ray.intersectObjects([terrain, pier], true)[0];
+    if (g) return { ground: g.point.clone() };
+    const sh = ray.intersectObject(sea, false)[0];
+    return sh ? { sea: sh.point.clone() } : null;
+  }
+
+  function update(t, dt, cam) {
+    T = t;
+    far.update(t);
+    const p = me.root.position, under = CANOPY.some(([x, z, r]) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
+    fadeK += ((under ? 0.28 : 1) - fadeK) * Math.min(1, dt * 6);
+    for (const m of fadeMats) { m.opacity = fadeK; m.depthWrite = fadeK > 0.95; }
+    stepPuppet(me, t, dt, cam);
+    if (other) stepPuppet(other, t, dt, cam);
+    if (bob.visible) bob.position.y = BOB_AT.y + Math.sin(t * 3) * 0.02;
+    for (const n of Object.values(nodes)) if (n.spark && n.spark.visible) n.spark.position.y = 0.75 + Math.sin(t * 2.4) * 0.06;
+    if (duoParts.steam) { const k = duoState.done ? 1 : duoState.me || duoState.her ? 0.7 : 0.4; duoParts.steam.forEach((m) => { const q = (t * 0.35 + m.userData.ph) % 1; m.position.set(Math.sin(q * 6 + m.userData.ph * 9) * 0.2, 0.15 + q * 1.1, Math.cos(q * 5) * 0.15); m.scale.setScalar(0.6 + q * 1.2); m.material.opacity = (1 - q) * 0.55 * k; }); }
+  }
+  return { kind, scene, root, nav, me, get other() { return other; }, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, fish, pull, syncLights, PIER_TIP, TOP };
+}

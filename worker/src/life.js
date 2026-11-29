@@ -18,7 +18,7 @@ import { FISH } from "../../site/fishdata.js";
 import {
   GOODS, RECIPES, DARK_DISH, EGG_FEEDS, EGG_MIN_HOURS, INCUBATOR_SLOTS, HATCH, PETS, SHINY_P, EGG_PATTERNS,
   MOVE_IN, VISITORS, VISIT_REWARD, VOYAGE, VOYAGE_EGG_P, VOYAGE_FISH_P, EVENTS, EVENT_P, EVENT_HOURS, BOOK_MILESTONES, STARTER,
-  itemTags as itemTagsFor, matchRecipe as matchRecipeFor,
+  itemTags as itemTagsFor, matchRecipe as matchRecipeFor, ISLES,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -187,7 +187,15 @@ function view(s, who, extra) {
     mailReady: s.residents.length > 0 && s.mailDay !== today,
     voyage: s.voyage, miles: s.miles, islands: s.islands, event: eventView(s, who), knocked: s.knocked,
     claims: s.claims, aquarium: s.aquarium, bedpet: s.bedpet, book: extra.book, now: now(),
+    where: s.where || { me: "home", her: "home" },
+    gathered: s.gather && s.gather.day === today ? Object.keys(s.gather.taken).filter((k) => k.startsWith(who + ":")).map((k) => k.slice(who.length + 1)) : [],
+    duo: Object.fromEntries(Object.keys(ISLES).map((k) => { const d = s.duo && s.duo.day === today && s.duo.isles[k]; return [k, { me: !!(d && d.by.me), her: !!(d && d.by.her), done: !!(d && d.done) }]; })),
   };
+}
+// 某人现在在哪座岛（/fish 判断能不能钓远方的鱼）
+export async function whereOf(env, who) {
+  const { s } = await load(env);
+  return (s.where && s.where[who]) || "home";
 }
 async function knockDecor(s, deps, env) {
   if (!s.damage) return;
@@ -431,6 +439,46 @@ export async function lifePost(env, b, deps) {
         if (r.pet) s.pets.push({ id: s.seq++, species: r.pet, variant: 3, born: T, by: ["me", "her"], egg: "star" });
         log(fx, "claim", String(m.n));
         return { claimed: m.n, reward: r };
+      }
+      case "travel": { // 坐船去远方小岛 / 回家（v20）
+        const isle = b.isle;
+        if (isle !== "home" && !(ISLES[isle] && s.islands.includes(isle))) return { error: "bad isle", status: 400 };
+        s.where = { me: "home", her: "home", ...(s.where || {}) };
+        if (s.where[who] === isle) return { ok: true, where: s.where };
+        s.where[who] = isle;
+        if (isle !== "home") log(fx, "life", "travel:" + isle);
+        return { ok: true, where: s.where };
+      }
+      case "debug_isles": {
+        if (env.DEV !== "1") return { error: "nope", status: 403 };
+        for (const k of Object.keys(ISLES)) if (!s.islands.includes(k)) s.islands.push(k);
+        return { ok: true, islands: s.islands };
+      }
+      case "gather": {
+        const isle = (s.where && s.where[who]) || "home", I = ISLES[isle], node = I && I.nodes[b.node];
+        if (!node) return { error: "not here", status: 409 };
+        if (!s.gather || s.gather.day !== today) s.gather = { day: today, taken: {} };
+        const key = who + ":" + b.node;
+        if (s.gather.taken[key]) return { error: "already gathered", status: 409 };
+        s.gather.taken[key] = T;
+        addBag(s, node.item, node.n);
+        return { item: node.item, n: node.n };
+      }
+      case "duo": { // 两个人一起做的事：泡茶 / 堆雪人 / 泡温泉（各做一次，都做过就有奖励）
+        const isle = (s.where && s.where[who]) || "home", I = ISLES[isle];
+        if (!I || !I.duo) return { error: "not here", status: 409 };
+        if (!s.duo || s.duo.day !== today) s.duo = { day: today, isles: {} };
+        const d = (s.duo.isles[isle] ||= { by: {}, done: false });
+        if (d.by[who]) return { error: "already brewed", status: 409 };
+        d.by[who] = T;
+        const both = !!(d.by.me && d.by.her);
+        if (both && !d.done) {
+          d.done = true;
+          for (const [k, n] of Object.entries(I.duo.gift)) addBag(s, k, n);
+          fx.push(() => deps.mint(env, `duo:${isle}:${today}`, I.duo.stars));
+          log(fx, "life", "duo:" + isle + ":done");
+        } else log(fx, "life", "duo:" + isle);
+        return { isle, both, stars: both ? I.duo.stars : 0, gift: both ? I.duo.gift : null };
       }
       case "bedpet": {
         if (typeof b.kind !== "string" || !/^[a-z]{2,12}$/.test(b.kind)) return { error: "bad kind" };

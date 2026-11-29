@@ -17,16 +17,20 @@ export function buildNav(o) {
   const inside = (i, j) => i >= 0 && j >= 0 && i < NX && j < NZ;
 
   // 特殊地面：码头、小桥、木梯（地形高度管不到它们）
-  const dDir = o.DOCK.dir, dPerp = new THREE.Vector3(-dDir.z, 0, dDir.x), dLen = o.DOCK.tip.length() - o.DOCK.base.length() + 0.45;
-  const bc = Math.cos(o.bridgeRot), bs = Math.sin(o.bridgeRot);
+  const dDir = o.DOCK.dir, dLenSet = o.DOCK.len, dPerp = new THREE.Vector3(-dDir.z, 0, dDir.x), dLen = dLenSet || o.DOCK.tip.length() - o.DOCK.base.length() + 0.45;
+  const bc = Math.cos(o.bridgeRot || 0), bs = Math.sin(o.bridgeRot || 0);
   function special(x, z) {
     const rx = x - o.DOCK.base.x, rz = z - o.DOCK.base.z;
     const t = rx * dDir.x + rz * dDir.z, w = rx * dPerp.x + rz * dPerp.z;
-    if (t > -0.35 && t < dLen && Math.abs(w) < 0.27) return t < 0.15 ? null : 0.015;
+    if (t > -0.35 && t < dLen && Math.abs(w) < (o.DOCK.half || 0.27)) return t < 0.15 ? null : (o.DOCK.deckY ?? 0.015);
     // 桥：局部坐标的 z 是桥长方向（±0.68），x 是宽（±0.26）
+    if (!o.BRIDGE) return ladderY(x, z);
     const bx = x - o.BRIDGE.x, bz = z - o.BRIDGE.z;
     const lx = bx * bc - bz * bs, lz = bx * bs + bz * bc;
     if (Math.abs(lx) < 0.24 && Math.abs(lz) < 0.78) return 0.02 + 0.1 * (1 - (lz / 0.78) ** 2);
+    return ladderY(x, z);
+  }
+  function ladderY(x, z) {
     const L = o.ladder;
     if (L && Math.abs(x - L.x) < 0.2 && z < L.zBot + 0.25 && z > L.zTop - 0.1) {
       const k = Math.max(0, Math.min(1, (L.zBot + 0.25 - z) / (L.zBot + 0.25 - (L.zTop - 0.1))));

@@ -662,3 +662,12 @@ body.immersive .fish-bar, body.immersive .derby-bar { bottom: calc(150px + env(s
 .scene:has(.fish-bar:not([hidden])) .act-btn, .scene:has(.derby-bar:not([hidden])) .act-btn { display: none !important; }
 body.immersive .l-cam { bottom: auto; top: calc(222px + env(safe-area-inset-top)); width: 34px; height: 34px; font-size: 16px; }
 body.immersive .px-toggle { display: none; }
+
+/* ================= v20 远方小岛 ================= */
+.isle-fade { position: absolute; inset: 0; z-index: 20; display: grid; place-items: center; background: #bfe6ff; color: #2c5a7a; font: 800 18px ui-rounded, system-ui, "PingFang SC", sans-serif;
+  opacity: 0; pointer-events: none; transition: opacity .45s; }
+.isle-fade.on { opacity: 1; pointer-events: auto; }
+.who-tag.away { width: auto; height: auto; padding: 5px 10px; border-radius: 99px; background: #fff; box-shadow: 0 0 0 2px #8fc8f5, 0 3px 10px rgba(0,0,0,.18); }
+.who-tag.away b { font-size: 13px; }
+.who-tag.away i { display: none !important; }
+.dests .dest.go { background: linear-gradient(135deg, #ffe3ee, #fff6d6); }

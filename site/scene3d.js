@@ -4,14 +4,14 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildPet, SPECIES } from "./pet3d.js?v=19";
-import { buildDino } from "./dino3d.js?v=19";
-import { createDecor, encodePos } from "./decor3d.js?v=19";
-import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=19";
-import { MAP, POOL, BRIDGE, waterAt, bridgeRot } from "./island3d.js?v=19";
-import { buildNav } from "./navgrid.js?v=19";
-import { createBatcher } from "./batch3d.js?v=19";
-import { glowSprite, season, HOME } from "./home3d.js?v=19";
+import { buildPet, SPECIES } from "./pet3d.js?v=20";
+import { buildDino } from "./dino3d.js?v=20";
+import { createDecor, encodePos } from "./decor3d.js?v=20";
+import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=20";
+import { MAP, POOL, BRIDGE, waterAt, bridgeRot } from "./island3d.js?v=20";
+import { buildNav } from "./navgrid.js?v=20";
+import { createBatcher } from "./batch3d.js?v=20";
+import { glowSprite, season, HOME } from "./home3d.js?v=20";
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -486,7 +486,7 @@ const GACHA_IDS = new Set(["paper_lantern", "pinwheel", "mushroom_lamp", "bird_h
   "xmas_tree", "reindeer", "gingerbread", "snow_family", "candy_lane"]);
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id),
-  build: async (id) => (await import("./gacha3d.js?v=19")).buildGachaDecor(id, { toon, outlined }),
+  build: async (id) => (await import("./gacha3d.js?v=20")).buildGachaDecor(id, { toon, outlined }),
 } });
 
 /* ---------------------------------------------------------------- state from data */
@@ -713,6 +713,20 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   downAt = null;
   if (life3d && life3d.inside()) { if (!moved) life3d.tapInside(e); return; }
   if (moved) return;
+  if (isleNow) { // 岛上：拉竿 / 点交互物体走过去 / 点地面走过去
+    if (isleNow.pull()) return;
+    const r = renderer.domElement.getBoundingClientRect();
+    const h = isleNow.tap(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    if (!h) return;
+    if (h.spot) { goToSpot(h.spot); return; }
+    if (h.ground) {
+      if (mapMode) { mapMode = false; syncViewBtns(null); }
+      const q = isleNow.nav.nearest(h.ground) || h.ground;
+      isleNow.walkMe(q);
+      dispatchEvent(new CustomEvent("nest:walk", { detail: { x: q.x, z: q.z } }));
+    }
+    return;
+  }
   if (cast && cast.pull()) return;
   // 双击：镜头飞过去（拉近看那一块）
   const nowT = performance.now();
@@ -723,9 +737,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
     return;
   }
   lastTap = { t: nowT, x: e.clientX, y: e.clientY };
-  if (tapMode) { // 小游戏（藏宝）：点到哪就是草地上的哪一点，不管点中的是树还是装饰（范围还是中间那块平地，后端按半径 3.3 校验）
+  if (tapMode) { // 小游戏（藏宝）：点到哪就是岛上能走的哪一点（v20 起高台、沙滩也能藏），不管点中的是树还是装饰
     const p = groundPoint(e);
-    if (p) tapMode(flatSpot(p), { x: e.clientX, y: e.clientY });
+    if (p) tapMode(walkable(p), { x: e.clientX, y: e.clientY });
     return;
   }
   const hit = pick(e);
@@ -1064,7 +1078,12 @@ function loop(now) {
   controls.update();
   const c1 = performance.now();
   balanceLights();
-  renderer.render(scene, camera);
+  if (isleNow) { // 在远方小岛上：只画那座岛（v20）
+    isleNow.update(t, dt, camera.getWorldPosition(new THREE.Vector3()));
+    isleNow.syncLights({ hemi, sun, fill, fog: scene.fog, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
+    camera.updateMatrixWorld();
+    renderer.render(isleNow.scene, camera);
+  } else renderer.render(scene, camera);
   syncTags();
   syncNear();
   if (PERF) perfTick(gap, c1 - c0, performance.now() - c1);
@@ -1146,6 +1165,7 @@ const gameOn = () => document.body.classList.contains("immersive");
 const GAME_DIST = 31, GAME_PH = 0.86; // 默认距离 = 31 × 0.55 ≈ 17：角色大约占屏幕高度的 1/8
 let gameYaw = 0, mapMode = false, lastPanAt = 0;
 function myActor() {
+  if (isleNow) return isleNow.me.root;
   if (window.NEST_WHO === "her") return cast ? cast.kitten.root : null;
   return pet ? pet.root : null;
 }
@@ -1179,9 +1199,9 @@ function enterGame(on) {
   sceneEl.classList.toggle("game", on);
   if (on) camera.layers.disable(2); else camera.layers.enable(2);
 }
-addEventListener("nest:view", (e) => enterGame(!!(e.detail && e.detail.immersive)));
+addEventListener("nest:view", (e) => { const on = !!(e.detail && e.detail.immersive); enterGame(on); if (!on && isleNow) dispatchEvent(new CustomEvent("nest:isle", { detail: { act: "home", isle: isleNow.kind } })); });
 function focusCamera() {
-  const ff = cast ? cast.fishFocus() : null, fishing = !!ff;
+  const ff = cast && !isleNow ? cast.fishFocus() : null, fishing = !!ff;
   if (focusReq && performance.now() > focusReq.until) focusReq = null;
   if (edit) { wasActive = true; return; }
   if (gameOn() && !topDown) { gameCamera(ff); return; }
@@ -1257,7 +1277,7 @@ const dinoApi = {
     dinoGoal(p); arriveCb = res;
   }),
 };
-const castReady = import("./cast3d.js?v=19").then(({ createCast }) => {
+const castReady = import("./cast3d.js?v=20").then(({ createCast }) => {
   cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav });
   castActors.push(cast.kitten.root, cast.pony.root);
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__cast = cast; // 本地测试用
@@ -1305,6 +1325,11 @@ for (const w of ["me", "her"]) {
 let presence = { me: true, her: false }, tagW = 0, tagH = 0;
 const herName = () => (window.NEST && window.NEST.data && window.NEST.data.names && window.NEST.data.names.her) || "她";
 function actorHead(w) {
+  if (isleNow) {
+    if (w === viewerWho()) return isleNow.headOf(isleNow.me);
+    return isleNow.other ? isleNow.headOf(isleNow.other) : null;
+  }
+  if (whereOf(w) !== "home") return null;
   if (w === "her") return cast ? cast.kittenHead() : null;
   return pet ? headWorld() : null;
 }
@@ -1330,6 +1355,15 @@ function syncTags() {
   tagW = host.clientWidth; tagH = host.clientHeight;
   for (const w of ["me", "her"]) {
     const el = tagEls[w], h = actorHead(w);
+    const away = w !== viewer && whereOf(w) !== (isleNow ? isleNow.kind : "home");
+    if (away) { // 对方在别的岛上：左上角挂一个"在樱花岛"的小牌子，点了可以坐船去找
+      el.hidden = false; el.classList.add("edge", "away"); el.classList.remove("self");
+      el.querySelector("b").textContent = (w === "her" ? "🐱 " : "🦖 ") + ({ sakura: "樱花岛", snow: "雪岛", volcano: "火山岛", home: "主岛" }[whereOf(w)] || "");
+      el.querySelector("small").textContent = "";
+      el.style.transform = `translate(14px, ${Math.round(tagH * 0.16)}px)`;
+      continue;
+    }
+    el.classList.remove("away");
     if (!h) { el.hidden = true; continue; }
     el.hidden = false;
     const self = w === viewer;
@@ -1354,11 +1388,98 @@ function syncTags() {
 }
 // 「找她 / 找他」：镜头飞过去并跟着那个角色
 function findWho(w) {
+  const mine = isleNow ? isleNow.kind : "home";
+  if (w !== viewerWho() && whereOf(w) !== mine) {
+    const name = { sakura: "樱花岛", snow: "雪岛", volcano: "火山岛", home: "主岛" }[whereOf(w)];
+    if (confirm(`${w === "her" ? herName() : "他"}在${name}，坐船过去找${w === "her" ? "她" : "他"}？`)) {
+      if (!gameOn() && window.NEST_VIEW) window.NEST_VIEW.set(true);
+      dispatchEvent(new CustomEvent("nest:isle", { detail: { act: whereOf(w) === "home" ? "home" : "go", isle: whereOf(w) } }));
+    }
+    return;
+  }
   followWho = w;
   viewTarget = null; followMe = true;
   setZoom(0.55);
   controls.autoRotate = false; clearTimeout(resumeTimer);
   syncViewBtns(w === (window.NEST_WHO === "her" ? "her" : "me") ? "me" : "find");
+}
+
+/* ---------------------------------------------------------------- v20 远方小岛：坐船过去换场景 */
+let isleNow = null;
+const isleCache = {}, where = { me: "home", her: "home" };
+const viewerWho = () => (window.NEST_WHO === "her" ? "her" : "me");
+const otherWho = () => (viewerWho() === "her" ? "me" : "her");
+async function makeModel(who) {
+  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=20"); return { model: buildKitten({ toon, outlined }), scale: 0.68 }; }
+  return { model: kind === "dino" ? buildDino({ toon, outlined }) : buildPet(kind, { toon, outlined }), scale: PET_SCALE };
+}
+function fadeIsle(text) {
+  let el = document.getElementById("isle-fade");
+  if (!el) { el = document.createElement("div"); el.id = "isle-fade"; el.className = "isle-fade"; sceneEl.appendChild(el); }
+  el.textContent = text; el.classList.add("on");
+  return { done: () => setTimeout(() => el.classList.remove("on"), 250) };
+}
+async function goIsle(k) {
+  if (isleNow && isleNow.kind === k) return true;
+  const f = fadeIsle(`⛵ 正在开往${k === "sakura" ? "樱花岛" : k === "snow" ? "雪岛" : "火山岛"}…`);
+  try {
+    if (!isleCache[k]) {
+      const [{ createIsle }, crit] = await Promise.all([import("./isles.js?v=20"), import("./critters3d.js?v=20")]);
+      const mine = await makeModel(viewerWho());
+      isleCache[k] = createIsle(k, { toon, outlined, SEA_Y, glowSprite, textSprite, screenOf, buildBoat: crit.buildBoat, makeMe: () => mine.model, meScale: mine.scale });
+    }
+    await new Promise((r) => setTimeout(r, 900));
+    isleNow = isleCache[k];
+    isleNow.me.root.position.copy(isleNow.PIER_TIP);
+    xray(isleNow.me.root, viewerWho() === "her" ? 0xffb3cf : 0xffe08a);
+    await syncIsleOther();
+    where[viewerWho()] = k;
+    mapMode = false; viewTarget = null; followWho = null;
+    camera.position.copy(isleNow.PIER_TIP).add(new THREE.Vector3(0, 9, 14)); controls.target.copy(isleNow.PIER_TIP);
+    nearSpot = null; dispatchEvent(new CustomEvent("nest:near", { detail: null }));
+    dispatchEvent(new CustomEvent("nest:islechange", { detail: { isle: k } }));
+  } catch (e) { console.warn("isle", e); f.done(); return false; }
+  f.done();
+  return true;
+}
+async function goHome() {
+  if (!isleNow) return;
+  const f = fadeIsle("⛵ 回主岛啦…");
+  await new Promise((r) => setTimeout(r, 700));
+  isleNow = null;
+  where[viewerWho()] = "home";
+  // 回到主岛：从码头走上岸
+  const land = DOCK.base.clone().addScaledVector(DOCK.dir, 1.2);
+  if (viewerWho() === "her") { if (cast) { cast.kitten.root.position.copy(land); cast.walkHer(walkable(DOCK.base.clone().addScaledVector(DOCK.dir, -0.6))); } }
+  else if (pet) { pet.root.position.copy(land); dinoGoal(walkable(home.clone())); }
+  camera.position.copy(land).add(new THREE.Vector3(0, 9, 14)); controls.target.copy(land);
+  nearSpot = null; dispatchEvent(new CustomEvent("nest:near", { detail: null }));
+  syncAway();
+  dispatchEvent(new CustomEvent("nest:islechange", { detail: { isle: null } }));
+  f.done();
+}
+// 对方在不在我这座岛：在的话岛上放一个它的小人；主岛上，对方出门了就把它的角色藏起来
+async function syncIsleOther() {
+  if (!isleNow) return;
+  const o = otherWho(), here = whereOf(o) === isleNow.kind;
+  if (here && !isleNow.other) { const m = await makeModel(o); if (isleNow && where[o] === isleNow.kind && !isleNow.other) { isleNow.setOther(m.model, m.scale); xray(m.model.root, o === "her" ? 0xffb3cf : 0xffe08a); } }
+  if (!here && isleNow.other) isleNow.setOther(null);
+}
+// 对方不在线就当它在主岛睡觉（关掉页面时没来得及说"回家"）
+const whereOf = (w) => (w === viewerWho() ? where[w] : presence[w] ? where[w] : "home");
+function syncAway() {
+  const herAway = whereOf("her") !== "home", meAway = whereOf("me") !== "home";
+  if (cast) { cast.kitten.root.visible = !herAway; }
+  if (pet) pet.root.visible = !meAway || viewerWho() === "me";
+}
+function setWhere(who, k) {
+  if (who !== "me" && who !== "her") return;
+  const v = k && k !== "home" ? k : "home";
+  if (who === viewerWho()) return; // 自己在哪以本机为准
+  if (where[who] === v) return;
+  where[who] = v;
+  syncAway();
+  syncIsleOther();
 }
 
 /* ---------------------------------------------------------------- v19 游戏模式：交互点、情境按钮、摇杆 */
@@ -1367,6 +1488,7 @@ const tapEvt = (detail) => dispatchEvent(new CustomEvent("nest:tap", { detail: {
 const FARM_AT = new THREE.Vector3(0.95, 0, -4.75);
 FARM_AT.y = W.heightAt(FARM_AT.x, FARM_AT.z);
 function hotspots() {
+  if (isleNow) return isleNow.hotspots();
   const L = [
     { id: "dock", at: DOCK.tip.clone().addScaledVector(DOCK.dir, -0.8), r: 1.1, label: "🎣 钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("sea") },
     { id: "boat", at: DOCK.base.clone().setLength(4.2), r: 0.55, label: "⛵ 出海", use: () => tapEvt({ what: "boat" }) },
@@ -1381,11 +1503,11 @@ function hotspots() {
   // 对方的角色：互动
   const otherHer = window.NEST_WHO !== "her";
   const o = otherHer ? cast && cast.kitten.root.getWorldPosition(new THREE.Vector3()) : pet && pet.root.getWorldPosition(new THREE.Vector3());
-  if (o) L.push({ id: "other", at: world.worldToLocal(o), r: 1.0, label: "💞 互动", use: () => { const b = document.querySelector('[data-act="acts"]'); if (b) b.click(); } });
+  if (o && whereOf(otherWho()) === "home") L.push({ id: "other", at: world.worldToLocal(o), r: 1.0, label: "💞 互动", use: () => { const b = document.querySelector('[data-act="acts"]'); if (b) b.click(); } });
   return L;
 }
 let nearSpot = null, wantSpot = null;
-const myLocal = () => { const m = myActor(); return m ? world.worldToLocal(m.getWorldPosition(new THREE.Vector3())) : null; };
+const myLocal = () => { const m = myActor(); if (!m) return null; return isleNow ? m.position.clone() : world.worldToLocal(m.getWorldPosition(new THREE.Vector3())); };
 function nearestSpot() {
   const p = myLocal();
   if (!p || (life3d && life3d.inside())) return null;
@@ -1402,6 +1524,16 @@ const SPOT_OF = { gacha: "gacha", farm: "farm", house: "door", boat: "boat", bed
 function goToSpot(id) {
   const h = hotspots().find((x) => x.id === id);
   if (!h) return false;
+  if (isleNow) { // 岛上：走到交互点旁边能走的地方
+    const N = isleNow.nav, at = h.at;
+    let p = N.ready() && N.walkable(at.x, at.z) ? at.clone() : null;
+    for (let rr = 0.45; !p && rr <= 1.2; rr += 0.25) for (let i = 0; i < 12 && !p; i++) { const a = (i / 12) * Math.PI * 2, q = new THREE.Vector3(at.x + Math.cos(a) * rr, 0, at.z + Math.sin(a) * rr); if (N.walkable(q.x, q.z)) p = q; }
+    p = p || (N.nearest(at) || at.clone());
+    isleNow.walkMe(p);
+    dispatchEvent(new CustomEvent("nest:walk", { detail: { x: p.x, z: p.z } }));
+    wantSpot = id; mapMode = false; viewTarget = null; syncViewBtns(null);
+    return true;
+  }
   // 站的位置：交互点本身能走就站上去；不能（树、扭蛋机这种实心的）就在它周围找一圈和它同一层、离自己近的能走的点
   const mp = myLocal() || h.at;
   let p = null;
@@ -1459,11 +1591,13 @@ function steer(vx, vy) {
   if (len < 0.15) return;
   dir.normalize();
   let to = null;
+  const N = isleNow ? isleNow.nav : nav;
   for (const a of [0, 0.5, -0.5, 1.0, -1.0]) { // 正前方走不了就稍微偏一点（贴着墙滑过去）
     const d = dir.clone().applyAxisAngle(UP, a), q = p.clone().addScaledVector(d, 0.45);
-    if (!nav.ready() || nav.walkable(q.x, q.z)) { to = q; break; }
+    if (!N.ready() || N.walkable(q.x, q.z)) { to = q; break; }
   }
   if (!to) return;
+  if (isleNow) { isleNow.steer(to, len > 0.7); viewTarget = null; mapMode = false; const now = performance.now(); if (now - joySent > 350) { joySent = now; dispatchEvent(new CustomEvent("nest:walk", { detail: { x: to.x, z: to.z } })); } return; }
   if (window.NEST_WHO === "her") { if (cast) cast.steerHer(to, len > 0.7); }
   else { dinoPath = null; walkTo.copy(to).setY(0); }
   viewTarget = null; mapMode = false;
@@ -1531,9 +1665,14 @@ window.NEST3D = {
   setHer: (st) => cast && cast.setState(st),
   fish: (who, request, opts) => (cast ? cast.fish(who, request, opts) : opts && opts.derby ? Promise.resolve(null) : request()),
   leaveDock: (who) => cast && cast.leaveDock(who),
-  pullFish: () => cast && cast.pull(),
+  pullFish: () => (isleNow ? isleNow.pull() : cast && cast.pull()),
   setKing: (k) => cast && cast.setKing(k),
-  setPresence: (p) => { presence = { ...presence, ...p }; },
+  setPresence: (p) => { const was = JSON.stringify(presence); presence = { ...presence, ...p }; if (JSON.stringify(presence) !== was) { syncAway(); syncIsleOther(); } },
+  spots: () => hotspots().map((h) => ({ id: h.id, x: h.at.x, y: h.at.y || 0, z: h.at.z })), // 测试用
+  // 远方小岛（v20）
+  goIsle, goHome, isle: () => (isleNow ? isleNow.kind : null), setWhere, where: () => ({ ...where }),
+  setGathered: (k, list, duo) => { if (isleCache[k]) { isleCache[k].setGathered(list || []); isleCache[k].setDuo(duo || {}); } },
+  isleFish: (request) => (isleNow ? isleNow.fish(request) : request()),
   // 游戏模式（v19）
   steer, useNear: () => { if (nearSpot) nearSpot.use(); return !!nearSpot; }, near: () => nearSpot && { id: nearSpot.id, label: nearSpot.label },
   rotateView: (dir) => { gameYaw += dir * Math.PI / 4; },
@@ -1548,7 +1687,7 @@ window.NEST3D = {
   // v15 小岛生活：宠物 / 岛民 / 小船 / 突发事件 / 远方小岛 / 小木屋室内 / 拍照
   lifeReady: castReady.then(() => warmUp()).then(idle).then(async () => {
     try {
-      const { createLife3D } = await import("./life3d.js?v=19");
+      const { createLife3D } = await import("./life3d.js?v=20");
       life3d = createLife3D({ scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       castShadows();
@@ -1574,7 +1713,7 @@ window.NEST3D = {
   extrasReady: castReady.then(async (c) => {
     await window.NEST3D.lifeReady; await idle(); // 一个一个来，别挤在同一帧里初始化
     try {
-      const { createExtras } = await import("./extras3d.js?v=19");
+      const { createExtras } = await import("./extras3d.js?v=20");
       extras = await createExtras({ world, toon, outlined, tag, W, cast: c, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
       await warmUp();
     } catch (e) { console.warn("extras", e); }
@@ -1593,7 +1732,7 @@ window.NEST3D = {
     if (!c) return null;
     await window.NEST3D.extrasReady; await idle();
     try {
-      const { createPlay } = await import("./play3d.js?v=19");
+      const { createPlay } = await import("./play3d.js?v=20");
       play = createPlay({ world, toon, outlined, W, cast: c, dino: dinoApi, setFocus, clearFocus, DOCK });
       castShadows();
       await warmUp();
@@ -1636,6 +1775,8 @@ window.NEST3D = {
   editing: () => !!edit,
   // 对方的角色走到某处（实时同步来的）
   remoteWalk(who, x, z) {
+    if (where[who] !== "home") { if (isleNow && where[who] === isleNow.kind) isleNow.walkOther(x, z); return; }
+    if (isleNow) return;
     const p = walkable(new THREE.Vector3(x, 0, z));
     if (who === "her") { if (cast) cast.walkHer(p); }
     else if (mood !== "sleep") dinoGoal(p);

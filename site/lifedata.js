@@ -177,3 +177,24 @@ export const BOOK_MILESTONES = [
 // ---------------------------------------------------------------- 开局
 export const STARTER = { bag: { rice: 3, salt: 3, milk: 2, honey: 2 }, eggs: ["speckle"] };
 export const PHOTO_LIMITS = { thumb: 60000, full: 700000, perDay: 30 };
+
+// ---------------------------------------------------------------- 能登岛的远方小岛（v20）
+// 出海发现过的岛，在游戏模式里可以坐船过去。每个采集点每人每天采一次；
+// duo：每座岛一个两人一起做的事（泡茶 / 堆雪人 / 泡温泉），两个人各做一次（不用同时在线），都做过就有奖励。
+export const ISLES = {
+  sakura: {
+    name: "樱花岛", emoji: "🌸", fish: "far:sakura",
+    nodes: { petal1: { item: "sakura", n: 2, label: "🌸 捡花瓣" }, petal2: { item: "sakura", n: 2, label: "🌸 捡花瓣" }, matcha: { item: "matcha", n: 1, label: "🍵 采抹茶" } },
+    duo: { label: "🍵 泡茶", emoji: "🍵", half: "泡好了一杯", title: "两个人的花草茶泡好啦", stars: 3, gift: { sakura: 2, matcha: 1 } },
+  },
+  snow: {
+    name: "雪岛", emoji: "❄️", fish: "far:snow",
+    nodes: { berry1: { item: "snowberry", n: 2, label: "🫐 摘雪莓" }, berry2: { item: "snowberry", n: 2, label: "🫐 摘雪莓" }, milk: { item: "milk", n: 1, label: "🥛 拿牛奶" } },
+    duo: { label: "⛄ 滚雪球", emoji: "⛄", half: "滚好了一个雪球", title: "雪人堆好啦", stars: 3, gift: { snowberry: 2, milk: 1 } },
+  },
+  volcano: {
+    name: "火山岛", emoji: "🌋", fish: "far:volcano",
+    nodes: { chili1: { item: "chili", n: 2, label: "🌶️ 摘辣椒" }, chili2: { item: "chili", n: 2, label: "🌶️ 摘辣椒" }, cocoa: { item: "cocoa", n: 1, label: "🫘 捡可可豆" } },
+    duo: { label: "♨️ 泡温泉", emoji: "♨️", half: "泡了一会儿温泉", title: "一起泡过温泉啦", stars: 3, gift: { chili: 1, cocoa: 2 } },
+  },
+};

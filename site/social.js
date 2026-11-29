@@ -625,7 +625,7 @@
     // 从下面的按钮点进来时页面是往下滚的：先把小岛滚回来，才看得到浮漂、点得到水面
     const sc = $("#scene").getBoundingClientRect();
     if (sc.top < -40 || sc.bottom > innerHeight + 40) $("#scene").scrollIntoView({ behavior: "smooth", block: "start" });
-    say(at === spot ? "再甩一竿～ 🎣" : spot === "pool" ? "去水潭边钓鱼啦 🎣" : "走去码头钓鱼啦 🎣");
+    say(spot.startsWith("far:") ? "在小岛的码头甩一竿 🎣" : at === spot ? "再甩一竿～ 🎣" : spot === "pool" ? "去水潭边钓鱼啦 🎣" : "走去码头钓鱼啦 🎣");
     syncFishBar();
     const request = async () => {
       const r = await fetch(API + "/fish", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, pay, spot }) });
@@ -634,7 +634,8 @@
       return { ...j, who: me };
     };
     try {
-      const res = R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true }) : await request();
+      const far = spot.startsWith("far:");
+      const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
     } catch (e) { say("鱼跑了…网络好像不太好 😢"); }
@@ -720,7 +721,7 @@
   window.NEST_SOCIAL = {
     API, me: () => me, token: getToken, seal, open, say, sfx, buzz: (p) => buzz(p), hearts: (x, y, n) => hearts(x, y, n), burst,
     wallet: () => wallet, loadWallet, poll: () => poll(), HER, whoName: (w) => whoName(w), esc, openPanel: (k) => openPanel(k), panel: () => panel,
-    goFish: (spot) => goFish(spot), PANELS, RARITY, FOODS, GACHA_ITEMS, ITEMS, CROP_INFO,
+    goFish: (spot) => goFish(spot), rtAct: (k, item) => { if (rtLive()) RT().sendAct(k, item); }, PANELS, RARITY, FOODS, GACHA_ITEMS, ITEMS, CROP_INFO,
   };
   dispatchEvent(new CustomEvent("nest:social"));
 
@@ -1632,6 +1633,11 @@
     rt.on("act", (m) => {
       if (m.who === me || !window.NEST3D) return;
       if (m.kind === "hit") { window.NEST3D.react("hit"); const p = headPos(); pow(p.x, p.y, (WEAPONS[m.item] || WEAPONS.fist).emoji); }
+      if (m.kind === "isle" && window.NEST3D.setWhere) { // 对方坐船去了别的岛 / 回来了（v20）
+        window.NEST3D.setWhere(m.who, m.item || "home");
+        const nm = { sakura: "樱花岛", snow: "雪岛", volcano: "火山岛" }[m.item];
+        say(nm ? `⛵ ${whoName(m.who)}坐船去${nm}了` : `⛵ ${whoName(m.who)}回主岛了`);
+      }
     });
     const onPresence = (m) => {
       const other = me === "her" ? "me" : "her";

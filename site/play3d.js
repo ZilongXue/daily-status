@@ -1,7 +1,7 @@
 // 小游戏在 3D 场景里的部分：藏宝（挖坑、小旗、宝箱）、钓鱼大赛的计分牌、奖杯、默契罐。
 // 模型在 games3d.js；这里负责摆放、走过去挖、和服务器状态同步。
 import * as THREE from "three";
-import { buildChest, buildDigMound, buildShovel, buildTrophy, buildScoreboard, buildHeartJar, buildHideMarker } from "./games3d.js?v=19";
+import { buildChest, buildDigMound, buildShovel, buildTrophy, buildScoreboard, buildHeartJar, buildHideMarker } from "./games3d.js?v=20";
 
 const FISH_NAME = { crucian: ["鲫鱼", "🐟"], clown: ["小丑鱼", "🐠"], puffer: ["河豚", "🐡"], shrimp: ["小虾", "🦐"], koi: ["锦鲤", "🎏"], jelly: ["水母", "🪼"], octopus: ["章鱼", "🐙"], turtle: ["海龟", "🐢"] };
 const BAND_TEXT = { hot: "🔥 超烫！", warm: "♨️ 有点暖", cool: "🌬 有点凉", cold: "❄️ 好冷…", found: "💰 挖到啦！" };
@@ -12,7 +12,7 @@ export function createPlay(ctx) {
   let names = { me: "他", her: "她" };
   const M = { toon, outlined };
   const UP = new THREE.Vector3(0, 1, 0);
-  const groundY = (x, z) => Math.max(0, W.heightAt(x, z));
+  const groundY = (x, z) => Math.max((W.SEA_Y ?? -0.85) + 0.05, W.heightAt(x, z)); // v20：高台、沙滩上也能藏宝
   let T = 0;
   const waits = [];
   const wait = (s) => new Promise((res) => waits.push({ at: T + s, res }));

@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=19";
-import * as L from "./lifedata.js?v=19";
-import * as DB from "./derbydata.js?v=19";
+import { FISH, FISH_IDS } from "./fishdata.js?v=20";
+import * as L from "./lifedata.js?v=20";
+import * as DB from "./derbydata.js?v=20";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -51,6 +51,7 @@ function boot() {
   $("#l-door").addEventListener("click", () => leaveHome());
   document.addEventListener("click", onClick, true);
   addEventListener("nest:tap", onTap);
+  addEventListener("nest:isle", onIsle);
   addEventListener("nest:home", (ev) => { inside = !!ev.detail.inside; $("#l-door").hidden = !inside; $("#l-cam").hidden = inside; $("#scene").classList.toggle("inside", inside); });
   addEventListener("nest:lifeready", () => push3d());
   addEventListener("nest:update", () => refresh());
@@ -91,8 +92,16 @@ function syncBed() {
   lastBed = life.bedpet;
   if (R().species && R().species() !== life.bedpet && R().setSpecies) R().setSpecies(life.bedpet);
 }
-function push3d() { if (life && R().setLife) R().setLife(life, S.me()); }
-const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次" };
+let whereReset = false;
+function push3d() {
+  if (life && R().setLife) R().setLife(life, S.me());
+  // 上次在岛上直接关了页面：后端还记着"在樱花岛"，打开时人其实在主岛 → 说一声回家了
+  if (life && life.where && S.me() && !whereReset && R().isle && !R().isle() && life.where[S.me()] && life.where[S.me()] !== "home") { whereReset = true; api("travel", { isle: "home" }).catch(() => {}); S.rtAct && S.rtAct("isle", "home"); }
+  // v20：对方在哪座岛、今天采过哪些点
+  if (life && life.where && R().setWhere) { const o = S.me() === "her" ? "me" : "her"; R().setWhere(o, life.where[o] || "home"); }
+  if (life && R().setGathered) for (const k of Object.keys(L.ISLES)) R().setGathered(k, life.gathered || [], life.duo && life.duo[k]);
+}
+const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次", "already gathered": "今天已经捡过这里了", "already brewed": "今天你已经做过了，等对方也来一次", "not here": "不在这座岛上", "bad isle": "还没发现这座岛" };
 const errText = (e) => ERR[e.message] || e.message;
 async function act(op, body, ok) {
   if (busy) return null;
@@ -100,6 +109,31 @@ async function act(op, body, ok) {
   try { const j = await api(op, body); if (ok) await ok(j); await refresh(); S.loadWallet(); return j; }
   catch (e) { S.say("没成功：" + errText(e)); return null; }
   finally { busy = false; }
+}
+
+/* ------------------------------------------------------------ 远方小岛（v20） */
+async function travel(isle) {
+  if (isle !== "home") {
+    if (window.NEST_VIEW && !window.NEST_VIEW.immersive()) window.NEST_VIEW.set(true); // 登岛只在游戏模式里
+    if (S.panel()) S.openPanel(S.panel());
+    if (!(await R().goIsle(isle))) { S.say("船没开出去…再试一次"); return; }
+    push3d();
+  } else await R().goHome();
+  S.rtAct && S.rtAct("isle", isle);
+  api("travel", { isle }).then(() => refresh()).catch((e) => S.say("没成功：" + errText(e)));
+  if (isle !== "home") S.say(`到${L.ISLES[isle].name}啦 ${L.ISLES[isle].emoji} 走走看：钓鱼、捡东西、${L.ISLES[isle].duo.label.slice(2)}`);
+}
+async function onIsle(ev) {
+  const d = ev.detail || {};
+  if (d.act === "go") return travel(d.isle);
+  if (d.act === "home") return travel("home");
+  if (d.act === "fish") return S.goFish(L.ISLES[d.isle].fish);
+  if (d.act === "gather") return act("gather", { node: d.node }, (j) => { S.sfx("pop"); S.say(`捡到 ${chip(j.item, j.n)} 放进背包了 🎒`); });
+  if (d.act === "duo") { const D = L.ISLES[d.isle].duo; return act("duo", {}, (j) => {
+    S.sfx("chime");
+    if (j.both) { card(D.emoji, D.title, `<p>你们俩今天都来过了</p><p class="gain">+${j.stars} ⭐</p><p>还送了：${Object.entries(j.gift).map(([k, n]) => chip(k, n)).join(" · ")}</p>`); S.burst && S.burst(); }
+    else S.say(`${D.emoji} ${D.half}，等${S.me() === "her" ? "他" : S.HER()}也来一次，就有奖励`);
+  }); }
 }
 
 /* ------------------------------------------------------------ 名字 / 图标 */
@@ -225,6 +259,7 @@ async function handle(k, d, el) {
       break;
     }
     case "dest": voyDest = d.v; renderVoyage(); break;
+    case "travel": await travel(d.v); break;
     case "vdish": { const i = voyPick.indexOf(d.v); if (i >= 0) voyPick.splice(i, 1); else if (voyPick.length < 3 && countFree(d.v) > 0) voyPick.push(d.v); renderVoyage(); break; }
     case "sail": if (!voyPick.length) { S.say("至少带一道菜当补给"); break; } await act("sail", { dest: voyDest, dishes: voyPick }, () => { voyPick = []; R().lifeFx && R().lifeFx("sail"); S.say("小船出发啦 ⛵ 一路顺风"); }); break;
     case "unload": await act("unload", {}, (j) => {
@@ -472,7 +507,12 @@ function renderVoyage() {
   }
   const dishes = Object.keys(life.bag).filter((x) => x.startsWith("d:") && life.bag[x] > 0);
   const nextIsland = Object.entries(L.VOYAGE).find(([k, d]) => d.unlock && !life.islands.includes(k));
-  el.innerHTML = `<p class="small">已航行 ${life.miles} 海里${nextIsland ? ` · 再走 ${nextIsland[1].unlock - life.miles} 海里会发现${nextIsland[1].name}` : ""}</p>
+  const isleNow = R().isle ? R().isle() : null;
+  const go = Object.entries(L.ISLES).filter(([k]) => life.islands.includes(k));
+  const goRow = `<h4>🏝 坐船登岛（游戏模式）</h4><div class="dests">${Object.entries(L.ISLES).map(([k, I]) => life.islands.includes(k)
+    ? `<button class="dest go" data-l="travel" data-v="${isleNow === k ? "home" : k}">${I.emoji} ${isleNow === k ? "回主岛" : "去" + I.name}<small>钓那里的鱼 · 捡${Object.values(I.nodes).map((n) => itemInfo(n.item).emoji).join("")} · ${I.duo.label.slice(2)}</small></button>`
+    : `<span class="dest locked">🔒 ${I.name}<small>出海航行 ${L.VOYAGE[k].unlock} 海里后发现</small></span>`).join("")}</div>`;
+  el.innerHTML = `${goRow}<h4>⛵ 派小船出海（不用自己去，几个小时后带东西回来）</h4><p class="small">已航行 ${life.miles} 海里${nextIsland ? ` · 再走 ${nextIsland[1].unlock - life.miles} 海里会发现${nextIsland[1].name}` : ""}</p>
     <div class="dests">${Object.entries(L.VOYAGE).map(([k, d]) => life.islands.includes(k)
       ? `<button class="dest ${voyDest === k ? "on" : ""}" data-l="dest" data-v="${k}">${d.emoji} ${d.name}<small>${d.hours} 小时 · ${d.loot.slice(0, 3).map((g) => itemInfo(g).emoji).join("")}${d.fish ? " · 远洋鱼" : ""}</small></button>`
       : `<span class="dest locked">🔒 ？？？<small>航行 ${d.unlock} 海里后发现</small></span>`).join("")}</div>

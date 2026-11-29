@@ -35,7 +35,7 @@ const num = (v, lo, hi) => typeof v === "number" && Number.isFinite(v) && v >= l
 const r2 = (v) => Math.round(v * 100) / 100;
 
 // ---------------------------------------------------------------- 岛上藏宝
-// 坐标是小岛自己的坐标系（和 3D 场景 world 组一致），只允许藏在中间那片平草地上（半径 3.3 以内）。
+// 坐标是小岛自己的坐标系（和 3D 场景 world 组一致）。v20 起整座岛能走的地方都能藏（网页按寻路网格挑点，这里只做范围检查）。
 const HUNT_MAX = 8, FOUND_R = 0.45;
 const BANDS = [[0.9, "hot"], [1.6, "warm"], [2.6, "cool"], [Infinity, "cold"]];
 const LANDMARKS = [
@@ -60,7 +60,7 @@ async function hunt(env, b, deps) {
   const live = h && h.status === "live";
   if (b.op === "hide") {
     if (live) return { error: "a hunt is already live", status: 409 };
-    if (!num(b.x, -4, 4) || !num(b.z, -4, 4) || Math.hypot(b.x, b.z) > 3.4) return { error: "bad spot", status: 400 };
+    if (!num(b.x, -7, 7) || !num(b.z, -7.5, 7) || Math.hypot(b.x, b.z) > 7.4) return { error: "bad spot", status: 400 };
     if (b.box != null && (typeof b.box !== "string" || b.box.length > 2048 || !/^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(b.box))) return { error: "bad box", status: 400 };
     const id = now();
     const nh = { id, hider: b.who, x: r2(b.x), z: r2(b.z), ts: id, max: HUNT_MAX, digs: [], hints: [], status: "live", box: b.box || null };
@@ -78,7 +78,7 @@ async function hunt(env, b, deps) {
   }
   if (b.op === "dig") {
     if (b.who === h.hider) return { error: "hider cannot dig", status: 409 };
-    if (!num(b.x, -4, 4) || !num(b.z, -4, 4)) return { error: "bad spot", status: 400 };
+    if (!num(b.x, -7, 7) || !num(b.z, -7.5, 7)) return { error: "bad spot", status: 400 };
     const dist = Math.hypot(b.x - h.x, b.z - h.z);
     const found = dist <= FOUND_R;
     const band = found ? "found" : BANDS.find(([r]) => dist < r)[1];

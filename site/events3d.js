@@ -7,8 +7,8 @@
 //   没有事件时：所有东西都从场景里摘掉（0 次绘制），update() 直接返回。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { POOL } from "./island3d.js?v=19";
-import { HOME, glowSprite } from "./home3d.js?v=19";
+import { POOL } from "./island3d.js?v=20";
+import { HOME, glowSprite } from "./home3d.js?v=20";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ISLE_SEA_Y = -0.85;
@@ -1405,7 +1405,9 @@ function farTerrain(toon, { R0, H, seed, top, top2, slope, sand, wob = 0.18 }) {
   // 海岸线（白浪圈用）
   let sr = R0;
   for (let r = R0 * 0.5; r < R0 + 3; r += 0.02) if (height(r, 0.3) <= SY) { sr = r; break; }
-  return { mesh, shore: sr, H };
+  // 地形高度（v20：登岛时寻路网格用）
+  const heightAt = (x, z) => height(Math.hypot(x, z), Math.atan2(z, x));
+  return { mesh, shore: sr, H, heightAt };
 }
 
 export function buildFarIsland(kind, { toon, outlined }) {
@@ -1423,9 +1425,10 @@ export function buildFarIsland(kind, { toon, outlined }) {
     updaters.push((t) => { foamMat.opacity = 0.45 + Math.sin(t * 1.3) * 0.18; f.scale.setScalar(1 + Math.sin(t * 1.3) * 0.03); });
   };
   const rnd = mulberry(kind.length * 17 + 3);
+  let terRef = null;
 
   if (kind === "sakura") {
-    const ter = farTerrain(toon, { R0: 1.15, H: SY + 0.5, seed: 2, top: 0x9ad978, top2: 0xf7c6d8, slope: [0x86c464, 0x7cbc5e], sand: 0xf7e2ae });
+    const ter = terRef = farTerrain(toon, { R0: 1.15, H: SY + 0.5, seed: 2, top: 0x9ad978, top2: 0xf7c6d8, slope: [0x86c464, 0x7cbc5e], sand: 0xf7e2ae });
     root.add(ter.mesh); addFoam(ter.shore);
     const Y = ter.H;
     const PINK = [0xffb7d0, 0xffc9dc, 0xf7a1c0, 0xffd6e4];
@@ -1471,7 +1474,7 @@ export function buildFarIsland(kind, { toon, outlined }) {
       petals.instanceMatrix.needsUpdate = true;
     });
   } else if (kind === "snow") {
-    const ter = farTerrain(toon, { R0: 1.1, H: SY + 0.35, seed: 5, top: 0xf3f7ff, top2: 0xe4ecf8, slope: [0xc9d6e6, 0xb8c6d8], sand: 0xd8e0ea });
+    const ter = terRef = farTerrain(toon, { R0: 1.1, H: SY + 0.35, seed: 5, top: 0xf3f7ff, top2: 0xe4ecf8, slope: [0xc9d6e6, 0xb8c6d8], sand: 0xd8e0ea });
     root.add(ter.mesh); addFoam(ter.shore);
     const Y = ter.H;
     // 雪山：车削出来的山体，雪线以上是白的（雪线有一点起伏）
@@ -1523,7 +1526,7 @@ export function buildFarIsland(kind, { toon, outlined }) {
       snow.end();
     });
   } else if (kind === "volcano") {
-    const ter = farTerrain(toon, { R0: 1.15, H: SY + 0.28, seed: 9, top: 0x7cb66a, top2: 0x6aa565, slope: [0x8d7a6e, 0x7d6c62], sand: 0xb3a191 });
+    const ter = terRef = farTerrain(toon, { R0: 1.15, H: SY + 0.28, seed: 9, top: 0x7cb66a, top2: 0x6aa565, slope: [0x8d7a6e, 0x7d6c62], sand: 0xb3a191 });
     root.add(ter.mesh); addFoam(ter.shore);
     const Y = ter.H;
     // 火山锥：车削，顶上一个凹下去的火山口，口沿偏红
@@ -1582,5 +1585,5 @@ export function buildFarIsland(kind, { toon, outlined }) {
   root.userData.what = "farisland";
   root.userData.id = kind;
   root.traverse((o) => { o.userData.what = "farisland"; o.userData.id = kind; });
-  return { root, update(t) { for (const u of updaters) u(t || 0); } };
+  return { root, update(t) { for (const u of updaters) u(t || 0); }, heightAt: terRef ? terRef.heightAt : () => ISLE_SEA_Y, top: terRef ? terRef.H : 0 };
 }
