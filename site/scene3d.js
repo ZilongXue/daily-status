@@ -451,7 +451,7 @@ let kind = KINDS[store.get("nest.species")] ? store.get("nest.species") : "dino"
 const PET_SCALE = 0.88; // 和岛上的东西比例协调（大约齐到小木屋的门）；互动时镜头会拉近
 const home = new THREE.Vector3(0.35, 0, 0.75);
 const walkTo = home.clone();
-let arriveCb = null, faceFn = null, dinoPath = null;
+let arriveCb = null, faceFn = null, dinoPath = null, dinoSpd = 0.3;
 // 小恐龙去某处：有网格就寻路（能上高台、过桥），没有就直线
 function dinoGoal(p) {
   const path = pet && nav.ready() ? nav.path(pet.root.position, p) : null;
@@ -883,11 +883,14 @@ function animate(t, dt) {
     if (nav.ready() && P.root.parent === world) P.root.position.y += (nav.groundY(P.root.position.x, P.root.position.z) - P.root.position.y) * Math.min(1, dt * 14);
     if (dist > 0.05) {
       walking = true;
-      const step = Math.min(dist, dt * (mood === "tired" ? 0.8 : joyActive ? 1.9 : 1.55));
+      // v23：起步慢慢加速、转身按时间平滑（以前一下子满速、按帧转身）
+      dinoSpd += ((mood === "tired" ? 0.8 : joyActive ? 1.9 : 1.55) - dinoSpd) * Math.min(1, dt * 7);
+      const step = Math.min(dist, dt * dinoSpd);
       P.root.position.addScaledVector(tmp.normalize(), step);
       const yaw = Math.atan2(tmp.x, tmp.z);
-      P.root.rotation.y = lerpAngle(P.root.rotation.y, yaw, 0.2);
+      P.root.rotation.y = lerpAngle(P.root.rotation.y, yaw, 1 - Math.exp(-dt * 12));
     } else {
+      dinoSpd = 0.3;
       if (arriveCb) { const cb = arriveCb; arriveCb = null; cb(); }
       // 停下来以后慢慢转向镜头（演互动时转向对方）
       const f = faceFn && faceFn();
@@ -1170,23 +1173,45 @@ function myActor() {
   return pet ? pet.root : null;
 }
 function myPos() { const a = myActor(); return a ? a.getWorldPosition(new THREE.Vector3()) : null; }
+// v23 镜头手感（往《动森》靠）：
+//   - 所有过渡按时间做阻尼（以前按帧，手机掉帧时又慢又顿）；
+//   - 互动 / 事件 / 钓鱼不再大幅推近：最多近 18%，中心挪过去就好；
+//   - 镜头往角色前方多看一点（角色在画面偏下），走起来再往前带一点；
+//   - 拉近时视角放低（像站在旁边看），拉远时更俯视；
+//   - 单指拖动看别处：一走路马上回来，不走 2.5 秒后回来。
+let camLast = 0;
+const camVel = new THREE.Vector3(), camPrevMe = new THREE.Vector3();
+const damp = (rate, dt) => 1 - Math.exp(-rate * dt);
 function gameCamera(ff) {
-  const now = performance.now();
-  let wantT, wantD = GAME_DIST * userZoom, wantPh = GAME_PH;
-  if (mapMode) { wantT = baseTarget; wantD = baseDist * 0.82; wantPh = 0.5; }
-  else if (ff === "pool") { wantT = poolTarget; wantD = GAME_DIST * 0.42; }
-  else if (ff) { wantT = dockTarget; wantD = GAME_DIST * 0.55; }
-  else if (focusReq && focusReq.get()) { const p = focusReq.get(); wantT = new THREE.Vector3(p.x, Math.max(0.35, p.y), p.z); wantD = Math.min(wantD, focusReq.dist * 1.1); }
-  else if (viewTarget && now - lastPanAt < 3500) wantT = viewTarget;
+  const now = performance.now(), dt = Math.min(0.1, camLast ? (now - camLast) / 1000 : 1 / 45);
+  camLast = now;
+  const base = GAME_DIST * userZoom, zk = Math.max(0, Math.min(1, (userZoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)));
+  let wantT, wantD = base, wantPh = 0.98 - 0.26 * zk, rate = 4.5;
+  const m = myPos();
+  if (m) { if (camPrevMe.lengthSq()) camVel.lerp(m.clone().sub(camPrevMe).divideScalar(Math.max(dt, 1e-3)).setY(0), damp(3, dt)); camPrevMe.copy(m); }
+  if (camVel.length() > 4) camVel.setLength(4); // 传送（坐船、进出屋）别把镜头甩飞
+  const fwd = new THREE.Vector3(-Math.sin(gameYaw), 0, -Math.cos(gameYaw)); // 屏幕"往上"在地面上的方向
+  const moving = camVel.length() > 0.25;
+  if (mapMode) { wantT = baseTarget; wantD = baseDist * 0.82; wantPh = 0.5; rate = 3; }
+  else if (ff) { // 钓鱼：镜头只往水面那边偏一点，不推近
+    const spot = ff === "pool" ? poolTarget : dockTarget;
+    wantT = m ? m.clone().lerp(spot, 0.45).setY(Math.max(0.4, m.y + 0.35)) : spot;
+    wantD = Math.max(base * 0.92, GAME_DIST * 0.45); rate = 3.5;
+  } else if (focusReq && focusReq.get()) { // 互动 / 事件：中心挪到那里，最多近 18%
+    const p = focusReq.get(); wantT = new THREE.Vector3(p.x, Math.max(0.4, p.y), p.z); wantD = base * 0.82; rate = 3.5;
+  } else if (viewTarget && !moving && now - lastPanAt < 2500) wantT = viewTarget;
   else if (followWho && followWho !== (window.NEST_WHO === "her" ? "her" : "me")) { const k = followWho === "her" ? cast && cast.kittenHead() : pet && headWorld(); wantT = k ? new THREE.Vector3(k.x, Math.max(0.4, k.y - 0.4), k.z) : baseTarget; }
-  else { viewTarget = null; const m = myPos(); wantT = m ? m.add(new THREE.Vector3(0, 0.45, 0)) : baseTarget; }
+  else {
+    viewTarget = null;
+    wantT = m ? m.clone().add(new THREE.Vector3(0, 0.3, 0)).addScaledVector(fwd, 1.4 * (0.6 + 0.4 * zk)).addScaledVector(camVel, 0.3) : baseTarget;
+  }
   controls.autoRotate = false;
   const off = camera.position.clone().sub(controls.target);
   let r = off.length(), ph = Math.acos(Math.max(-1, Math.min(1, off.y / r))), th = Math.atan2(off.x, off.z);
-  th = lerpAngle(th, gameYaw, 0.08);
-  ph += (wantPh - ph) * 0.08;
-  controls.target.lerp(wantT, 0.1);
-  r += (wantD - r) * 0.08;
+  th = lerpAngle(th, gameYaw, damp(6, dt));
+  ph += (wantPh - ph) * damp(4, dt);
+  controls.target.lerp(wantT, damp(rate, dt));
+  r += (wantD - r) * damp(3.5, dt);
   camera.position.copy(controls.target).add(new THREE.Vector3(Math.sin(ph) * Math.sin(th), Math.cos(ph), Math.sin(ph) * Math.cos(th)).multiplyScalar(r));
 }
 function enterGame(on) {
@@ -1210,7 +1235,7 @@ function focusCamera() {
   else if (fishing) { wantT = dockTarget; wantD = baseDist * 0.8; wantTh = DOCK_VIEW; }
   else if (focusReq) {
     const p = focusReq.get();
-    if (p) { wantT = new THREE.Vector3(p.x, Math.max(0.35, p.y), p.z); wantD = focusReq.dist * (narrow ? 1.3 : 1); }
+    if (p) { wantT = new THREE.Vector3(p.x, Math.max(0.35, p.y), p.z); wantD = Math.max(focusReq.dist * (narrow ? 1.3 : 1) * 1.6, baseDist * 0.45); } // v23：互动特写别推得太近
   }
   let follow = false;
   if (!fishing && !focusReq) {
@@ -1578,9 +1603,19 @@ function gameTap(hit) {
 }
 // 摇杆：屏幕方向 → 地面方向（按当前镜头朝向换算）
 let joySent = 0;
+// 松开摇杆：就地停下（以前会再往前滑半步）
+function stopMe() {
+  const p = myLocal();
+  if (!p) return;
+  if (isleNow) isleNow.steer(p, false);
+  else if (window.NEST_WHO === "her") { if (cast) cast.steerHer(p, false); }
+  else { dinoPath = null; walkTo.copy(p).setY(0); }
+  dispatchEvent(new CustomEvent("nest:walk", { detail: { x: p.x, z: p.z } }));
+}
 function steer(vx, vy) {
+  const was = joyActive;
   joyActive = !!(vx || vy);
-  if (!joyActive) return;
+  if (!joyActive) { if (was) stopMe(); return; }
   const p = myLocal();
   if (!p) return;
   if (window.NEST_WHO !== "her" && mood === "sleep") return;

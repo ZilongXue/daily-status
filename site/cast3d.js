@@ -635,9 +635,11 @@ export function createCast(ctx) {
     if (nav && nav.ready() && root.parent === world) root.position.y += (nav.groundY(root.position.x, root.position.z) - root.position.y) * Math.min(1, dt * 14);
     a.walking = d > 0.04;
     if (a.walking) {
-      root.position.addScaledVector(tmp.normalize(), Math.min(d, dt * (a.speedNow || a.speed)));
-      root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(tmp.x, tmp.z), 0.2);
+      a.cur = (a.cur || 0.3) + ((a.speedNow || a.speed) - (a.cur || 0.3)) * Math.min(1, dt * 7); // v23：起步慢慢加速
+      root.position.addScaledVector(tmp.normalize(), Math.min(d, dt * a.cur));
+      root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(tmp.x, tmp.z), 1 - Math.exp(-dt * 12));
     } else {
+      a.cur = 0.3;
       if (a.arrive) { const r = a.arrive; a.arrive = null; r(); }
       const f = a.face && a.face();
       if (f) { tmp.subVectors(f, root.position); root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(tmp.x, tmp.z), 0.12); }
