@@ -77,7 +77,39 @@ async function onPush() {
 }
 
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith("nest-") && k !== CACHE) await caches.delete(k);
+  await self.clients.claim();
+})()));
+
+// ---------------------------------------------------------------- 离线缓存（v24）
+// 第二次打开不再重新下载 4–5MB 的代码和模型：
+//   - 页面本身、数据（data.enc.json）、config.js：网络优先，断网时用缓存；
+//   - 其他同源静态文件（代码、vendor/、图标…）：先给缓存、后台再去更新（走浏览器的 HTTP 缓存，没变就是 304，很省流量），
+//     这样就算哪次发布忘了改 ?v= 版本号，下一次打开也会是新的；
+//   - 别的域名（后端 API 等）一律不碰。
+const CACHE = "nest-v1";
+const FRESH = /(\/|index\.html|data\.enc\.json|config\.js|manifest\.webmanifest)$/;
+async function networkFirst(req) {
+  const c = await caches.open(CACHE);
+  try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }
+  catch (e) { const hit = await c.match(req, { ignoreSearch: req.mode === "navigate" }); if (hit) return hit; throw e; }
+}
+async function staleWhileRevalidate(req, ev) {
+  const c = await caches.open(CACHE), hit = await c.match(req);
+  const net = fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }).catch(() => null);
+  if (hit) { ev.waitUntil(net); return hit; }
+  return (await net) || fetch(req);
+}
+self.addEventListener("fetch", (ev) => {
+  const req = ev.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.endsWith("/sw.js")) return;
+  if (req.mode === "navigate" || FRESH.test(url.pathname)) { ev.respondWith(networkFirst(req)); return; }
+  ev.respondWith(staleWhileRevalidate(req, ev));
+});
 self.addEventListener("push", (e) => e.waitUntil(onPush()));
 self.addEventListener("notificationclick", (e) => {
   e.notification.close();

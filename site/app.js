@@ -491,3 +491,6 @@ function demoData(kind) {
 setTimeout(() => $("#scene").classList.remove("loading3d"), new URLSearchParams(location.search).has("flat") ? 0 : 6000);
 
 boot();
+
+// v24：注册 service worker（以前只有开推送时才注册）。它负责离线缓存，第二次打开快很多；推送也是它
+if ("serviceWorker" in navigator && (location.protocol === "https:" || /[?&]sw=1/.test(location.search))) addEventListener("load", () => { navigator.serviceWorker.register("sw.js").catch(() => {}); });
