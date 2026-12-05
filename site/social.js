@@ -1313,14 +1313,15 @@
   }
   // 俯视小地图：岛的轮廓 + 地标 + 挖过的坑（按冷热上色、标序号）+ 宝藏位置（藏的人一直看得到；结束后大家都看得到）
   // 下面 = 小岛正面（码头那边），和默认镜头一致
-  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🏡", -0.7, -4.45], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]];
+  const MAP_K = 1.25; // v26 扩岛（和 island3d.js 的 ISLE_K 一致）
+  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🏡", -0.7, -4.45], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]].map(([e, x, z]) => [e, x * MAP_K, z * MAP_K]);
   const BAND_COL = { hot: "#ef5a3c", warm: "#f2a531", cool: "#5aa0e6", cold: "#5468c4", found: "#e0b000" };
   function huntMap(h) {
     const M = window.NEST3D && window.NEST3D.mapInfo;
     if (!M || !h) return "";
     const pts = (a) => a.map(([x, z]) => `${x.toFixed(2)},${z.toFixed(2)}`).join(" ");
     const showX = h.x != null;
-    let s = `<svg class="hmap" viewBox="-6 -7.1 12 13" role="img" aria-label="小岛地图">`;
+    let s = `<svg class="hmap" viewBox="${-6 * MAP_K} ${-7.1 * MAP_K} ${12 * MAP_K} ${13 * MAP_K}" role="img" aria-label="小岛地图">`;
     s += `<polygon points="${pts(M.COAST)}" fill="#f6e0ab" stroke="#e4c88a" stroke-width=".08"/>`;
     s += `<polygon points="${pts(M.MEADOW)}" fill="#a6dc84"/><polygon points="${pts(M.UPPER)}" fill="#7fc46a" stroke="#b08a6e" stroke-width=".12"/>`;
     s += `<polyline points="${pts(M.RIVER)}" fill="none" stroke="#7cc8f0" stroke-width=".32" stroke-linecap="round"/>`;
@@ -1333,7 +1334,7 @@
       s += `<circle cx="${h.x}" cy="${h.z}" r=".55" fill="none" stroke="#ff4f8b" stroke-width=".1" stroke-dasharray=".18 .12"><animate attributeName="r" values=".45;.7;.45" dur="1.6s" repeatCount="indefinite"/></circle>`;
       s += `<path d="M${h.x - 0.28} ${h.z - 0.28}L${h.x + 0.28} ${h.z + 0.28}M${h.x + 0.28} ${h.z - 0.28}L${h.x - 0.28} ${h.z + 0.28}" stroke="#ff2f6d" stroke-width=".16" stroke-linecap="round"/>`;
     }
-    s += `<text x="0" y="5.75" font-size=".46" fill="#8a7a6a" text-anchor="middle">⬇ 正面（码头这边）</text></svg>`;
+    s += `<text x="0" y="${5.75 * MAP_K}" font-size=".5" fill="#8a7a6a" text-anchor="middle">⬇ 正面（码头这边）</text></svg>`;
     let legend = `<div class="hmap-legend"><span style="--c:${BAND_COL.hot}">超烫</span><span style="--c:${BAND_COL.warm}">有点暖</span><span style="--c:${BAND_COL.cool}">有点凉</span><span style="--c:${BAND_COL.cold}">好冷</span>${showX ? `<span class="x">✕ 宝藏</span>` : ""}</div>`;
     return `<div class="hmap-wrap">${s}${legend}</div>`;
   }

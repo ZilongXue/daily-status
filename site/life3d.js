@@ -1,12 +1,13 @@
 // 小岛生活（v15）的 3D 一侧：孵出来的宠物在岛上溜达、来访的岛民站在码头边、出海的小船、突发事件、远方的小岛、小木屋室内。
 // 状态全部来自 life-ui.js 拉到的 /life（setState），这里只负责摆出来、动起来、被点到时派发 "nest:tap"。
 import * as THREE from "three";
-import { buildPet, buildVisitor, buildEgg, buildBoat, PET_LOOKS } from "./critters3d.js?v=25";
-import { createEvents, buildFarIsland, FAR_SPOTS } from "./events3d.js?v=25";
-import { buildFish, fishThumbs as renderThumbs } from "./fishgen3d.js?v=25";
-import { animateCatch } from "./fish3d.js?v=25";
-import { FISH } from "./fishdata.js?v=25";
-import { PETS_ON_ISLAND, GOODS } from "./lifedata.js?v=25";
+import { buildPet, buildVisitor, buildEgg, buildBoat, PET_LOOKS } from "./critters3d.js?v=26";
+import { createEvents, buildFarIsland, FAR_SPOTS } from "./events3d.js?v=26";
+import { buildFish, fishThumbs as renderThumbs } from "./fishgen3d.js?v=26";
+import { animateCatch } from "./fish3d.js?v=26";
+import { FISH } from "./fishdata.js?v=26";
+import { ISLE_K as K } from "./island3d.js?v=26";
+import { PETS_ON_ISLAND, GOODS } from "./lifedata.js?v=26";
 
 const V3 = () => new THREE.Vector3();
 const PET_S = 2.2, VIS_S = 1.7, BOAT_S = 2; // 模型是按 1 倍做的；角色实际约 1.0 高（小猫），宠物到它一半、岛民和它差不多
@@ -22,7 +23,7 @@ export function createLife3D(ctx) {
   // ---------------------------------------------------------------- 码头边的位置
   const dir = DOCK.dir.clone().setY(0).normalize();
   const perp = new THREE.Vector3(-dir.z, 0, dir.x);
-  const boatHome = DOCK.base.clone().setLength(4.5).addScaledVector(perp, 0.95).setY(SEA_Y); // 停在码头中段旁边（镜头里看得到）
+  const boatHome = DOCK.base.clone().setLength(4.5 * K).addScaledVector(perp, 0.95).setY(SEA_Y); // 停在码头中段旁边（镜头里看得到）
   const boatAway = DOCK.tip.clone().addScaledVector(dir, 9).addScaledVector(perp, 2).setY(SEA_Y);
   const visitorSpots = [-1, 0, 1].map((i) => walkable(DOCK.base.clone().multiplyScalar(0.72).addScaledVector(perp, i * 0.8)));
 
@@ -44,7 +45,7 @@ export function createLife3D(ctx) {
 
   function turn(a, b, k) { let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI; return a + d * k; }
   function tagAll(obj, what, id) { obj.traverse((o) => { o.userData.what = what; o.userData.item = id; }); }
-  function randomSpot(r = 2.6) {
+  function randomSpot(r = 2.6 * K) {
     for (let i = 0; i < 20; i++) {
       const a = Math.random() * Math.PI * 2, d = 0.6 + Math.random() * r;
       const p = walkable(new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d));
@@ -81,7 +82,7 @@ export function createLife3D(ctx) {
         const mark = textSprite ? textSprite("❗", "#fff", 48) : null;
         if (mark) { mark.scale.setScalar(0.3 / VIS_S); mark.position.y = (o.root.userData.headY || 0.5) + 0.18; o.root.add(mark); tagAll(mark, "visitor", id); }
         x = { o, mark, state: "idle", target: null, wait: 0, happyT: -9 };
-        o.root.position.copy(w.resident ? randomSpot(2.2) : boatHome.clone().addScaledVector(dir, -0.6).setY(0));
+        o.root.position.copy(w.resident ? randomSpot(2.2 * K) : boatHome.clone().addScaledVector(dir, -0.6).setY(0));
         if (!w.resident) x.target = w.spot.clone(); // 从码头走过来
         visitors.set(id, x);
       }
@@ -191,7 +192,7 @@ export function createLife3D(ctx) {
         if (d > 0.04) { pos.addScaledVector(tmp.normalize(), Math.min(d, dt * 0.45)); o.root.rotation.y = Math.atan2(tmp.x, tmp.z); o.update(t, dt, "walk"); pos.y = Math.max(0, W.heightAt(pos.x, pos.z)); continue; }
         x.target = null; x.wait = 3 + Math.random() * 6;
       }
-      if (x.resident) { x.wait -= dt; if (x.wait <= 0) x.target = randomSpot(2.4); }
+      if (x.resident) { x.wait -= dt; if (x.wait <= 0) x.target = randomSpot(2.4 * K); }
       else { camera.getWorldPosition(tmp); world.worldToLocal(tmp); o.root.rotation.y = turn(o.root.rotation.y, Math.atan2(tmp.x - pos.x, tmp.z - pos.z), 0.08); }
       o.update(t, dt, x.done ? "idle" : Math.sin(t * 0.7 + pos.x * 3) > 0.92 ? "wave" : "idle");
       if (x.mark) x.mark.position.y = (o.root.userData.headY || 0.5) + 0.2 + Math.sin(t * 2.5) * 0.03;
@@ -272,7 +273,7 @@ export function createLife3D(ctx) {
   }
   async function ensureInterior() {
     if (interior) return interior;
-    interiorP ||= import("./interior3d.js?v=25").then(({ buildInterior, INTERIOR_LABELS }) => {
+    interiorP ||= import("./interior3d.js?v=26").then(({ buildInterior, INTERIOR_LABELS }) => {
       interior = buildInterior(deps);
       labelText = INTERIOR_LABELS || {};
       syncInterior();

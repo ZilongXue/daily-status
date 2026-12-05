@@ -7,8 +7,8 @@
 //   没有事件时：所有东西都从场景里摘掉（0 次绘制），update() 直接返回。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { POOL } from "./island3d.js?v=25";
-import { HOME, glowSprite } from "./home3d.js?v=25";
+import { POOL, ISLE_K as K } from "./island3d.js?v=26";
+import { HOME, glowSprite } from "./home3d.js?v=26";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ISLE_SEA_Y = -0.85;
@@ -200,7 +200,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     shore = new Float32Array(SHORE_N);
     for (let i = 0; i < SHORE_N; i++) {
       const a = (i / SHORE_N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
-      let r = 8;
+      let r = 8 * K;
       while (r > 1 && heightAt(ca * r, sa * r) <= SEA_Y) r -= 0.12;
       let lo = r, hi = r + 0.12;
       for (let k = 0; k < 8; k++) { const m = (lo + hi) / 2; if (heightAt(ca * m, sa * m) > SEA_Y) lo = m; else hi = m; }
@@ -213,15 +213,15 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     return t[i % SHORE_N] * (1 - k) + t[(i + 1) % SHORE_N] * k;
   }
   // 草地上一块空地（避开水潭、树、床、小伙伴的家）
-  const AVOID = [[POOL.x, POOL.z, 1.0], [1.95, -1.25, 0.8], [-1.55, -0.85, 1.4], [0.35, 0.75, 0.6]];
+  const AVOID = [[POOL.x, POOL.z, 1.0], [1.95 * K, -1.25 * K, 0.8], [-1.55 * K, -0.85 * K, 1.4], [0.35 * K, 0.75 * K, 0.6]];
   function meadowSpot(rng) {
     for (let k = 0; k < 80; k++) {
-      const x = -3.6 + rng() * 7.4, z = -3.2 + rng() * 6.6;
-      if (Math.hypot(x, z) > 3.7 || Math.abs(heightAt(x, z)) > 0.004) continue;
+      const x = (-3.6 + rng() * 7.4) * K, z = (-3.2 + rng() * 6.6) * K;
+      if (Math.hypot(x, z) > 3.7 * K || Math.abs(heightAt(x, z)) > 0.004) continue;
       if (AVOID.some(([ax, az, r]) => Math.hypot(x - ax, z - az) < r)) continue;
       return new THREE.Vector3(x, 0, z);
     }
-    return new THREE.Vector3(0.9 * rng(), 0, 1.6);
+    return new THREE.Vector3(0.9 * rng(), 0, 1.6 * K);
   }
   // 沙滩上一块平的沙子（避开码头）
   function beachSpot(rng) {
@@ -268,7 +268,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
         void main(){
           float H = 8.2, B = ${SEA_Y.toFixed(2)};
           float k = fract(seed.z - uT * 10.5 / H);
-          vec3 c = vec3(seed.x * 8.5 + uWind.x * H * (k - 0.5), B + k * H, seed.y * 8.5 + uWind.z * H * (k - 0.5));
+          vec3 c = vec3(seed.x * ${(8.5 * K).toFixed(2)} + uWind.x * H * (k - 0.5), B + k * H, seed.y * ${(8.5 * K).toFixed(2)} + uWind.z * H * (k - 0.5));
           vec3 dir = normalize(vec3(-uWind.x, -1.0, -uWind.z));
           vec4 wc = modelMatrix * vec4(c, 1.0);
           vec3 side = normalize(cross(dir, normalize(cameraPosition - wc.xyz)));
@@ -288,10 +288,10 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     ripGeo.index = ripQuad.index; ripGeo.setAttribute("position", ripQuad.attributes.position); ripGeo.setAttribute("uv", ripQuad.attributes.uv);
     const rp = new Float32Array(NRIP * 4);
     for (let i = 0, k = 0; i < NRIP && k < 4000; k++) {
-      const a = rr() * Math.PI * 2, r = Math.sqrt(rr()) * 8.5, x = Math.cos(a) * r, z = Math.sin(a) * r, h = heightAt(x, z);
+      const a = rr() * Math.PI * 2, r = Math.sqrt(rr()) * 8.5 * K, x = Math.cos(a) * r, z = Math.sin(a) * r, h = heightAt(x, z);
       let y;
       if (h < SEA_Y - 0.03) y = SEA_Y + 0.02;
-      else if (Math.abs(h) < 0.003 && r < 3.6) y = 0.015;
+      else if (Math.abs(h) < 0.003 && r < 3.6 * K) y = 0.015;
       else continue;
       rp.set([x, y, z, rr()], i * 4); i++;
     }
@@ -387,7 +387,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     const homeY = heightAt(HOME.x, HOME.z) - 0.02;
     const cottageP = new THREE.Vector3(0.22 * HOME.s, 0, 0.62 * HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, homeY, HOME.z));
     const dockP = DOCK.base.clone().addScaledVector(DIR, 1.45).addScaledVector(PERP, -0.08); dockP.y = 0.02;
-    const treeP = new THREE.Vector3(2.62, 0, -0.42);
+    const treeP = new THREE.Vector3(2.62 * K, 0, -0.42 * K);
     const SPOTS = [
       { name: "cottage", p: cottageP, ry: HOME.rotY, type: "plank", s: 1, tap: [0, 0.38, -0.12] },
       { name: "dock", p: dockP, ry: DOCK_RY + 0.3, type: "tarp", tarp: 0x6aa9e9, s: 1.3, tap: [0, 0.2, 0] },
@@ -612,14 +612,14 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     const lanternLocal = new THREE.Vector3(0.3, 0, DOCK.tip.length() - DOCK.base.length() + 0.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), DOCK_RY).add(DOCK.base);
     const ridge = new THREE.Vector3(-0.22 * HOME.s, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, 0, HOME.z));
     const PERCH = [
-      new THREE.Vector3(1.97, 2.42, -1.25),
+      new THREE.Vector3(1.97 * K, 2.42, -1.25 * K),
       new THREE.Vector3(ridge.x, heightAt(HOME.x, HOME.z) - 0.02 + 1.31 * HOME.s + 0.2, ridge.z),
       new THREE.Vector3(lanternLocal.x, 0.78, lanternLocal.z),
     ];
     const st = { mode: "fly", t0: 0, until: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), ctrl: new THREE.Vector3(), perch: 0, hitT: -9, carry: null,
       drop: null, leaveRes: null, leaveDir: new THREE.Vector3(), a0: 0, heading: 0 };
     const loopPos = (t, out) => {
-      const a = st.a0 + t * 0.42, R = 4.4 + 0.55 * Math.sin(t * 0.5);
+      const a = st.a0 + t * 0.42, R = (4.4 + 0.55 * Math.sin(t * 0.5)) * K;
       return out.set(Math.cos(a) * R, 2.35 + 0.35 * Math.sin(t * 0.9), -0.6 + Math.sin(a) * R);
     };
     const bez = (a, c, b, k, out) => out.copy(a).multiplyScalar((1 - k) * (1 - k)).addScaledVector(c, 2 * k * (1 - k)).addScaledVector(b, k * k);
@@ -792,7 +792,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     const GC = [0xffd76a, 0xff9fca, 0x8fd8ff, 0xb9a0ff];
     let list = [];
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), ps = new THREE.Vector3(), sc = new THREE.Vector3(), from = new THREE.Vector3();
-    const FALL = new THREE.Vector3(2.2, 6.5, -1.6);
+    const FALL = new THREE.Vector3(2.2 * K, 6.5, -1.6 * K);
 
     function spawnFragments(n, seed) {
       const rng = mulberry(seed == null ? (Math.random() * 1e9) | 0 : seed);
@@ -1356,9 +1356,9 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
 // rotY 让小岛的"正面"（树、雪人、灌木那一侧）朝着主岛
 const farSpot = (x, z) => ({ x, z, rotY: Math.atan2(-x, -z) });
 export const FAR_SPOTS = {
-  sakura: farSpot(-3.6, 13.4),
-  snow: farSpot(-13.8, 3.6),
-  volcano: farSpot(-8.6, -13.4),
+  sakura: farSpot(-3.6 * K, 13.4 * K), // v26：主岛变大，远岛也往外挪一点
+  snow: farSpot(-13.8 * K, 3.6 * K),
+  volcano: farSpot(-8.6 * K, -13.4 * K),
 };
 
 // 小岛地形：中间平顶，往外坡下去是沙滩，再没入浅水；顶点色按高度 / 种类

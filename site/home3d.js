@@ -1,11 +1,12 @@
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
+import { ISLE_K as K } from "./island3d.js?v=26";
 
-export const HOME = { x: -0.7, z: -4.45, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
-export const LADDER = { x: -0.3 }; // 木梯所在的 x（z 运行时沿着崖壁找）
+export const HOME = { x: -0.7 * K, z: -4.45 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
+export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
 // 踏脚石：家（小伙伴站的地方）→ 木梯脚
-export const STONE_PATH = [[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45], [-0.3, -3.05]];
+export const STONE_PATH = [[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45], [-0.3, -3.05]].map(([x, z]) => [x * K, z * K]);
 
 // 季节（按看的人本地月份；?season=spring|summer|autumn|winter 可以强制，调试用）
 export function season(d = new Date()) {
@@ -161,9 +162,9 @@ export function buildHome({ toon, outlined, heightAt, tag }) {
 
   /* ---------------- 木梯：沿崖壁从草地爬上高台 */
   // 沿着 x = LADDER.x 从前往后找：最后一个"还在草地上"的点 和 第一个"到了高台上"的点
-  let zBot = -3.0, zTop = -3.9;
-  for (let z = -2.8; z > -4.4; z -= 0.02) { if (heightAt(LADDER.x, z) < 0.05) zBot = z; }
-  for (let z = -4.4; z < -2.8; z += 0.02) { if (heightAt(LADDER.x, z) > 1.42) zTop = z; }
+  let zBot = -3.0 * K, zTop = -3.9 * K;
+  for (let z = -2.8 * K; z > -4.4 * K; z -= 0.02) { if (heightAt(LADDER.x, z) < 0.05) zBot = z; }
+  for (let z = -4.4 * K; z < -2.8 * K; z += 0.02) { if (heightAt(LADDER.x, z) > 1.42) zTop = z; }
   const topY = heightAt(LADDER.x, zTop);
   const ladder = new THREE.Group();
   const lean = Math.atan2(zBot + 0.18 - zTop, topY + 0.25); // 顶端靠在崖边，底脚离开崖根一点

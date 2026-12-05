@@ -304,7 +304,13 @@ addEventListener("nest:tap", (ev) => {
       text = `今天的活动开了 ${n} 朵花 🌸（负荷 ${t.strain ?? "—"}/21${t.steps ? `，${t.steps.toLocaleString()} 步` : ""}）`;
     }
   } else if (what === "bed") {
-    text = s.hours != null ? `小床：昨晚 ${clockOf(s.start)} 睡、${clockOf(s.end)} 醒，睡了 ${s.hours} 小时，睡眠表现 ${s.performance ?? "—"}%` : "小床：还没有睡眠记录";
+    text = s.hours != null ? `双人床：昨晚 ${clockOf(s.start)} 睡、${clockOf(s.end)} 醒，睡了 ${s.hours} 小时，睡眠表现 ${s.performance ?? "—"}%` : "双人床：还没有睡眠记录";
+  } else if (what === "field") { // v26 花田
+    const L = ["花田 🌷：郁金香开得正好，摘一朵放进花瓶？", "花田 🌷：粉的、黄的、白的、紫的，每排一个颜色", "花田 🌷：蜜蜂说今天的花蜜是甜的 🐝"];
+    text = L[Math.floor(Math.random() * L.length)];
+  } else if (what === "grove") { // v26 小树林
+    const L = ["小树林 🌲：林子里很安静，适合两个人慢慢走", "小树林 🌲：树桩上可以坐一会儿，蘑菇别摘", "小树林 🌲：风吹过来，叶子沙沙响"];
+    text = L[Math.floor(Math.random() * L.length)];
   } else if (what === "house") {
     text = "我们的小木屋 🏡 晚上窗户会亮灯，烟囱一直冒着烟～";
   } else if (what === "tree") {

@@ -37,12 +37,14 @@ const r2 = (v) => Math.round(v * 100) / 100;
 // ---------------------------------------------------------------- 岛上藏宝
 // 坐标是小岛自己的坐标系（和 3D 场景 world 组一致）。v20 起整座岛能走的地方都能藏（网页按寻路网格挑点，这里只做范围检查）。
 const HUNT_MAX = 10, FOUND_R = 0.5; // v21：地图变大，铲子 8 → 10，冷热范围放大
-const BANDS = [[1.2, "hot"], [2.2, "warm"], [3.5, "cool"], [Infinity, "cold"]];
+// v26：主岛整体放大 1.25 倍（和 site/island3d.js 的 ISLE_K 一致），地标坐标跟着乘，冷热范围也放大一点
+const ISLE_K = 1.25;
+const BANDS = [[1.35, "hot"], [2.5, "warm"], [4.0, "cool"], [Infinity, "cold"]];
 const LANDMARKS = [
-  ["大树", 1.95, -1.25], ["小床", -1.55, -0.85], ["路灯", -2.6, 0.1], ["码头", 0.59, 2.38],
+  ["大树", 1.95, -1.25], ["双人床", -1.55, -0.85], ["路灯", -2.6, 0.1], ["码头", 0.59, 2.38],
   ["扭蛋机", 2.95, 1.75], ["花瓶", 1.35, 1.45], ["瀑布", -1.25, -2.95], ["岛中心", 0, 0],
   ["小木屋", -0.7, -4.45], ["菜地", 0.95, -4.75], ["小桥", -3.1, -1.75], ["前面的沙滩", 0.2, 4.6],
-];
+].map(([n, x, z]) => [n, x * ISLE_K, z * ISLE_K]);
 function huntHint(h) {
   const d = (l) => Math.hypot(l[1] - h.x, l[2] - h.z);
   const near = [...LANDMARKS].sort((a, b) => d(a) - d(b))[0];
@@ -61,7 +63,7 @@ async function hunt(env, b, deps) {
   const live = h && h.status === "live";
   if (b.op === "hide") {
     if (live) return { error: "a hunt is already live", status: 409 };
-    if (!num(b.x, -7, 7) || !num(b.z, -7.5, 7) || Math.hypot(b.x, b.z) > 7.4) return { error: "bad spot", status: 400 };
+    if (!num(b.x, -7 * ISLE_K, 7 * ISLE_K) || !num(b.z, -7.5 * ISLE_K, 7 * ISLE_K) || Math.hypot(b.x, b.z) > 7.4 * ISLE_K) return { error: "bad spot", status: 400 };
     if (b.box != null && (typeof b.box !== "string" || b.box.length > 2048 || !/^[A-Za-z0-9+/=]+\.[A-Za-z0-9+/=]+$/.test(b.box))) return { error: "bad box", status: 400 };
     const id = now();
     const nh = { id, hider: b.who, x: r2(b.x), z: r2(b.z), ts: id, max: HUNT_MAX, digs: [], hints: [], status: "live", box: b.box || null };
@@ -79,7 +81,7 @@ async function hunt(env, b, deps) {
   }
   if (b.op === "dig") {
     if (b.who === h.hider) return { error: "hider cannot dig", status: 409 };
-    if (!num(b.x, -7, 7) || !num(b.z, -7.5, 7)) return { error: "bad spot", status: 400 };
+    if (!num(b.x, -7 * ISLE_K, 7 * ISLE_K) || !num(b.z, -7.5 * ISLE_K, 7 * ISLE_K)) return { error: "bad spot", status: 400 };
     const dist = Math.hypot(b.x - h.x, b.z - h.z);
     const found = dist <= FOUND_R;
     const band = found ? "found" : BANDS.find(([r]) => dist < r)[1];

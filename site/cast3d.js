@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=25";
-import { FISH } from "./fishdata.js?v=25";
-import { POOL } from "./island3d.js?v=25";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=25";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=25";
+import { buildFish } from "./fishgen3d.js?v=26";
+import { FISH } from "./fishdata.js?v=26";
+import { POOL, ISLE_K as K } from "./island3d.js?v=26";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=26";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=26";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -29,8 +29,8 @@ export function createCast(ctx) {
   tag(kitten.root, "her");
   tag(pony.root, "pony");
   world.add(kitten.root, pony.root);
-  const HER_HOME = new THREE.Vector3(-0.45, 0, 1.6);
-  const PONY_HOME = new THREE.Vector3(-1.8, 0, 0.5);
+  const HER_HOME = new THREE.Vector3(-0.45 * K, 0, 1.6 * K);
+  const PONY_HOME = new THREE.Vector3(-1.8 * K, 0, 0.5 * K);
   kitten.root.position.copy(HER_HOME);
   pony.root.position.copy(PONY_HOME);
 
@@ -271,7 +271,7 @@ export function createCast(ctx) {
       const a0 = Math.atan2(pony.root.position.z, pony.root.position.x);
       for (let i = 1; i <= 12; i++) {
         const a = a0 + (i / 12) * Math.PI * 2;
-        await move(horse, new THREE.Vector3(Math.cos(a) * 2.2, 0, Math.sin(a) * 2.2), 2.0);
+        await move(horse, new THREE.Vector3(Math.cos(a) * 2.2 * K, 0, Math.sin(a) * 2.2 * K), 2.0);
       }
       await move(horse, PONY_HOME, 1.6);
       burst(hearts, world.worldToLocal(headOf(kitten)), 3);
@@ -631,7 +631,7 @@ export function createCast(ctx) {
     world.add(it.root);
     swimmers.push(inPool
       ? { id, it, pool: true, r: 0.12 + Math.random() * 0.22, a: Math.random() * Math.PI * 2, sp: (0.35 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1), y: -0.16, ph: Math.random() * 6 }
-      : { id, it, r: 4.75 + Math.random() * 0.9, a: Math.random() * Math.PI * 2, sp: (0.12 + Math.random() * 0.1) * (Math.random() < 0.5 ? -1 : 1), y: id === "jelly" ? -0.12 : -0.2, ph: Math.random() * 6 });
+      : { id, it, r: (4.75 + Math.random() * 0.9) * K, a: Math.random() * Math.PI * 2, sp: (0.12 + Math.random() * 0.1) * (Math.random() < 0.5 ? -1 : 1), y: id === "jelly" ? -0.12 : -0.2, ph: Math.random() * 6 });
   }
   function setBook(book) {
     for (const id of Object.keys(book || {})) {
@@ -649,7 +649,7 @@ export function createCast(ctx) {
       f.raycast = () => {};
       g.add(f);
     }
-    g.userData = { r: 5.6 + i * 0.6, a: i * 2.1, sp: (i % 2 ? -1 : 1) * (0.1 + i * 0.03) };
+    g.userData = { r: (5.6 + i * 0.6) * K, a: i * 2.1, sp: (i % 2 ? -1 : 1) * (0.1 + i * 0.03) };
     world.add(g);
     return g;
   });

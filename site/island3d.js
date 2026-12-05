@@ -9,23 +9,29 @@ import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 export const SEA_Y = -0.85;
 const UPPER_H = 1.5;
+// v26 扩岛：整座主岛的布局（海岸线、草地、高台、河、水潭、菜地、土路……）按 ISLE_K 往外放大，
+// 但坡宽、崖宽、河宽、水潭大小这些不放大，所以多出来的基本都是能走的平地。
+// 其它文件里摆在主岛上的东西（小屋、床、树、装饰的固定位置……）也都乘 ISLE_K（见 kx / kv）。
+export const ISLE_K = 1.25;
+const k2 = (pts) => pts.map(([x, z]) => [x * ISLE_K, z * ISLE_K]);
 
 /* ---------------------------------------------------------------- 设计好的轮廓（x, z）；z 正方向朝默认镜头 */
-const COAST = [[0.3, 5.4], [2.0, 5.1], [3.7, 4.0], [5.0, 2.4], [5.4, 0.6], [5.3, -1.1], [5.0, -2.7], [4.4, -4.0], [3.6, -5.1], [2.5, -6.2],
-  [0.8, -6.65], [-1.4, -6.55], [-3.3, -5.85], [-4.7, -4.6], [-5.4, -3.0], [-5.55, -1.2], [-5.3, 0.6], [-4.7, 2.1], [-3.8, 3.3], [-2.5, 4.3], [-1.0, 5.1]];
-const MEADOW = [[0.0, 3.75], [1.3, 3.65], [2.5, 3.1], [3.5, 2.15], [4.05, 0.95], [4.15, -0.4], [3.95, -1.6], [3.5, -2.55], [2.5, -3.35], [1.0, -3.75],
-  [-0.6, -3.85], [-2.1, -3.55], [-3.3, -2.75], [-4.0, -1.5], [-4.1, -0.2], [-3.7, 0.75], [-2.85, 1.15], [-2.55, 2.2], [-1.7, 3.15]];
-const UPPER = [[-3.0, -3.3], [-1.8, -3.35], [-0.6, -3.65], [0.6, -3.8], [1.55, -3.6], [2.3, -3.75], [3.15, -4.3], [3.05, -5.5], [1.2, -6.05],
-  [-1.3, -6.0], [-3.2, -5.2], [-4.3, -4.1]];
+const COAST = k2([[0.3, 5.4], [2.0, 5.1], [3.7, 4.0], [5.0, 2.4], [5.4, 0.6], [5.3, -1.1], [5.0, -2.7], [4.4, -4.0], [3.6, -5.1], [2.5, -6.2],
+  [0.8, -6.65], [-1.4, -6.55], [-3.3, -5.85], [-4.7, -4.6], [-5.4, -3.0], [-5.55, -1.2], [-5.3, 0.6], [-4.7, 2.1], [-3.8, 3.3], [-2.5, 4.3], [-1.0, 5.1]]);
+const MEADOW = k2([[0.0, 3.75], [1.3, 3.65], [2.5, 3.1], [3.5, 2.15], [4.05, 0.95], [4.15, -0.4], [3.95, -1.6], [3.5, -2.55], [2.5, -3.35], [1.0, -3.75],
+  [-0.6, -3.85], [-2.1, -3.55], [-3.3, -2.75], [-4.0, -1.5], [-4.1, -0.2], [-3.7, 0.75], [-2.85, 1.15], [-2.55, 2.2], [-1.7, 3.15]]);
+const UPPER = k2([[-3.0, -3.3], [-1.8, -3.35], [-0.6, -3.65], [0.6, -3.8], [1.55, -3.6], [2.3, -3.75], [3.15, -4.3], [3.05, -5.5], [1.2, -6.05],
+  [-1.3, -6.0], [-3.2, -5.2], [-4.3, -4.1]]);
 // 小河：瀑布下面的水潭 → 绕过右后方 → 入海
-export const POOL = { x: -1.25, z: -2.95, r: 0.55 };
-const SPRING = { x: -1.7, z: -4.8, r: 0.42 }; // 高台上的泉水小池
-const RIVER = [[-1.25, -2.95], [-1.95, -2.75], [-2.6, -2.35], [-3.1, -1.75], [-3.55, -1.1], [-4.1, -0.7], [-4.8, -0.45], [-5.6, -0.3], [-6.3, -0.2]];
+// 瀑布口在高台边上（跟着放大）；水潭、小溪的末端相对瀑布口的距离不变（崖宽没变，不然瀑布落不进水潭）
+export const FALL_TOP = { x: -1.25 * ISLE_K, z: -3.54 * ISLE_K };
+export const POOL = { x: FALL_TOP.x, z: FALL_TOP.z + 0.59, r: 0.55 };
+const SPRING = { x: -1.7 * ISLE_K, z: -4.8 * ISLE_K, r: 0.42 }; // 高台上的泉水小池
+const RIVER = [[POOL.x, POOL.z], ...k2([[-1.95, -2.75], [-2.6, -2.35], [-3.1, -1.75], [-3.55, -1.1], [-4.1, -0.7], [-4.8, -0.45], [-5.6, -0.3], [-6.3, -0.2]])];
 // 高台上的小泉眼 → 瀑布口
-const CREEK = [[-1.6, -4.45], [-1.42, -4.05], [-1.25, -3.68]];
-export const FALL_TOP = { x: -1.25, z: -3.54 };
-export const BRIDGE = { x: -3.1, z: -1.75 };
-export const FARM = { x: 0.95, z: -4.75 }; // 高台上的菜地中心（高度 = 高台顶）
+const CREEK = [...k2([[-1.6, -4.45], [-1.42, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.14]];
+export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
+export const FARM = { x: 0.95 * ISLE_K, z: -4.75 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
 // 圆润的石头：球体按噪声轻轻鼓包、压扁一点（和树、云一个"软"风格，不要棱角分明的多面体）
 export function softRock(r, seed = 1, squash = 0.75) {
   const g = new THREE.SphereGeometry(1, 12, 9);
@@ -40,7 +46,7 @@ export function softRock(r, seed = 1, squash = 0.75) {
   return m;
 }
 // 土路：家 → 码头，家 → 床，家 → 小桥
-const PATHS = [[[0.35, 0.75], [0.5, 1.6], [0.6, 2.45], [0.75, 3.4]], [[0.35, 0.75], [-0.4, 0.15], [-1.1, -0.35], [-2.0, -0.95], [-2.65, -1.35]], [[0.35, 0.75], [1.2, 0.2], [2.0, -0.2]]];
+const PATHS = [[[0.35, 0.75], [0.5, 1.6], [0.6, 2.45], [0.75, 3.4]], [[0.35, 0.75], [-0.4, 0.15], [-1.1, -0.35], [-2.0, -0.95], [-2.65, -1.35]], [[0.35, 0.75], [1.2, 0.2], [2.0, -0.2]]].map(k2);
 // 面板里的俯视小地图（藏宝）和草丛避让用
 export const MAP = { COAST, MEADOW, UPPER, RIVER };
 export const PATH_LINES = PATHS;
@@ -109,19 +115,20 @@ function landH(x, z) {
   // 沙滩 / 水下：海岸线上正好是海面
   let h = dC <= 0 ? SEA_Y + 0.2 * smooth(0, 1.1, -dC) : SEA_Y - Math.min(1.5, 0.35 * dC + 0.22 * dC * dC);
   // 草地：正面缓（坡宽 1.25），两侧矮崖（0.32）
-  const wM = 0.32 + 0.93 * smooth(-0.6, 2.2, z) * (1 - smooth(3.2, 4.2, Math.abs(x)) * 0.6);
+  const wM = 0.32 + 0.93 * smooth(-0.6 * ISLE_K, 2.2 * ISLE_K, z) * (1 - smooth(3.2 * ISLE_K, 4.2 * ISLE_K, Math.abs(x)) * 0.6);
   const dM = meadowSD(x, z) + fbm(x * 0.9, z * 0.9) * 0.08;
   if (dM < wM) {
     const k = 1 - smooth(0, wM, dM);
     h = Math.max(h, h + (0 - h) * (wM > 0.6 ? k : Math.pow(k, 0.55)));
   }
   // 高台：边缘陡（0.3），左端一条缓坡（坡宽 1.9），中间偏后一个小山包
-  const wU = 0.3 + 1.6 * smooth(-2.9, -3.9, x);
+  const wU = 0.3 + 1.6 * smooth(-2.9 * ISLE_K, -3.9 * ISLE_K, x);
   const dU = upperSD(x, z) + fbm(x * 1.3 + 3, z * 1.3) * 0.07;
   if (dU < wU) {
     const k = 1 - smooth(0, wU, dU);
     const pad = smooth(1.15, 1.9, Math.hypot((x - FARM.x) / 1.25, (z - FARM.z) / 0.95)); // 菜地那块是平的
-    const hill = pad * (0.75 * Math.exp(-((x + 0.9) ** 2 + (z + 5.0) ** 2) / 1.6) + 0.35 * Math.exp(-((x - 2.4) ** 2 + (z + 5.1) ** 2) / 0.6));
+    const hx = x / ISLE_K, hz = z / ISLE_K; // 小山包跟着放大
+    const hill = pad * (0.75 * Math.exp(-((hx + 0.9) ** 2 + (hz + 5.0) ** 2) / 1.6) + 0.35 * Math.exp(-((hx - 2.4) ** 2 + (hz + 5.1) ** 2) / 0.6));
     const top = UPPER_H + hill * smooth(0.1, -0.9, dU);
     const base = h;
     const prof = wU > 1 ? k * k * (3 - 2 * k) : Math.pow(k, 0.5);
@@ -167,7 +174,7 @@ const PAL = {
 };
 
 export function buildMainIsland({ material }) {
-  const X0 = -7, X1 = 7, Z0 = -8, Z1 = 7, STEP = 0.085;
+  const X0 = -7 * ISLE_K, X1 = 7 * ISLE_K, Z0 = -8 * ISLE_K, Z1 = 7 * ISLE_K, STEP = 0.095;
   const nx = Math.round((X1 - X0) / STEP) + 1, nz = Math.round((Z1 - Z0) / STEP) + 1;
   const pos = new Float32Array(nx * nz * 3);
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
@@ -249,7 +256,7 @@ export function buildMainIsland({ material }) {
   }
   function shoreScan(a) {
     const ca = Math.cos(a), sa = Math.sin(a);
-    for (let r = 9; r > 0; r -= 0.05) if (landH(ca * r, sa * r) > SEA_Y) {
+    for (let r = 9 * ISLE_K; r > 0; r -= 0.05) if (landH(ca * r, sa * r) > SEA_Y) {
       let lo = r, hi = r + 0.05;
       for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (landH(ca * m, sa * m) > SEA_Y) lo = m; else hi = m; }
       return lo;
@@ -384,7 +391,7 @@ export function buildWater({ toon, outlined }) {
       g.add(r);
     }
   };
-  for (const [x, z, n] of [[-0.6, -2.55, 6], [-1.85, -2.35, 5], [-2.25, -3.05, 4], [-3.6, -1.65, 5], [-2.75, -1.45, 4], [-4.15, -1.05, 4]]) reeds(x, z, n);
+  for (const [x, z, n] of [[POOL.x + 0.65, POOL.z + 0.4, 6], [POOL.x - 0.6, POOL.z + 0.6, 5], [POOL.x - 1.0, POOL.z - 0.1, 4], [-3.6 * ISLE_K, -1.65 * ISLE_K, 5], [-2.75 * ISLE_K, -1.45 * ISLE_K, 4], [-4.15 * ISLE_K, -1.05 * ISLE_K, 4]]) reeds(x, z, n);
   const padMat = toon(0x6cc06a, { side: THREE.DoubleSide });
   for (const [dx, dz, s, flower] of [[0.18, 0.12, 1, 1], [-0.22, 0.05, 0.8, 0], [0.02, -0.25, 0.9, 0]]) {
     const pad = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14, 0.3, Math.PI * 2 - 0.6), padMat);

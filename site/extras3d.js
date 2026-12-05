@@ -2,11 +2,11 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, heightAt } from "./island3d.js?v=25";
+import { FARM, heightAt, ISLE_K } from "./island3d.js?v=26";
 
-const V = "?v=25";
+const V = "?v=26";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
-export const GACHA_SPOT = { x: 2.95, z: 1.75 };
+export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
 export async function createExtras(ctx) {
   const { world, toon, outlined, tag, W, cast, dino, textSprite, screenOf } = ctx;
@@ -168,15 +168,15 @@ export async function createExtras(ctx) {
   let xmasTree = null, dinoHat = null;
   if (X) {
     xmasTree = X.buildXmasTree(mctx);
-    xmasTree.root.position.set(-1.25, 0, 2.15);
+    xmasTree.root.position.set(-1.25 * ISLE_K, 0, 2.15 * ISLE_K);
     xmasGroup.add(tag(xmasTree.root, "xmas"));
     const gifts = X.buildGiftPile(mctx);
-    gifts.root.position.set(-0.75, 0, 2.45);
+    gifts.root.position.set(-0.75 * ISLE_K, 0, 2.45 * ISLE_K);
     gifts.root.scale.setScalar(0.8);
     xmasGroup.add(gifts.root);
     for (const [x, z] of [[0.95, 1.55], [0.2, 1.75], [1.0, 2.55], [0.3, 2.85]]) {
       const c = X.buildCandyCane(mctx);
-      c.root.position.set(x, 0, z);
+      c.root.position.set(x * ISLE_K, 0, z * ISLE_K);
       c.root.rotation.y = x * 4;
       c.root.scale.setScalar(0.8);
       xmasGroup.add(c.root);
@@ -216,12 +216,12 @@ export async function createExtras(ctx) {
   const far = W.far;
   let mainW = null, farW = null, lights = null, rainbow = null, label = null;
   if (WX) {
-    mainW = WX.createWeather({ parent: world, center: new THREE.Vector3(0, 0, -0.6), radius: 6.5, top: 8.5, seaY: W.SEA_Y, toon, landR: 4.2 });
+    mainW = WX.createWeather({ parent: world, center: new THREE.Vector3(0, 0, -0.6 * ISLE_K), radius: 6.5 * ISLE_K, top: 8.5, seaY: W.SEA_Y, toon, landR: 4.2 * ISLE_K });
     farW = WX.createWeather({ parent: world, center: far.center.clone(), radius: 3.2, top: 3.4 + far.topY, seaY: W.SEA_Y, toon, landR: 2.6, flashLight: false });
     lights = WX.buildCityLights({ count: 16, radius: 2.2, toon });
     lights.root.position.set(far.center.x, far.topY + 0.02, far.center.z);
     world.add(lights.root);
-    rainbow = WX.buildRainbow({ from: new THREE.Vector3(1.2, 1.6, -5.6), to: new THREE.Vector3(far.center.x - 0.8, far.topY + 0.2, far.center.z + 2.2), height: 4.2 });
+    rainbow = WX.buildRainbow({ from: new THREE.Vector3(1.2 * ISLE_K, 1.6, -5.6 * ISLE_K), to: new THREE.Vector3(far.center.x - 0.8, far.topY + 0.2, far.center.z + 2.2), height: 4.2 });
     world.add(rainbow.root);
     rainbow.setVisible(false);
   }

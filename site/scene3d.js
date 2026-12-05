@@ -4,14 +4,15 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildPet, SPECIES } from "./pet3d.js?v=25";
-import { buildDino } from "./dino3d.js?v=25";
-import { createDecor, encodePos } from "./decor3d.js?v=25";
-import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=25";
-import { MAP, POOL, BRIDGE, waterAt, bridgeRot } from "./island3d.js?v=25";
-import { buildNav } from "./navgrid.js?v=25";
-import { createBatcher } from "./batch3d.js?v=25";
-import { glowSprite, season, HOME } from "./home3d.js?v=25";
+import { buildPet, SPECIES } from "./pet3d.js?v=26";
+import { buildDino } from "./dino3d.js?v=26";
+import { createDecor, encodePos } from "./decor3d.js?v=26";
+import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=26";
+import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K } from "./island3d.js?v=26";
+const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
+import { buildNav } from "./navgrid.js?v=26";
+import { createBatcher } from "./batch3d.js?v=26";
+import { glowSprite, season, HOME } from "./home3d.js?v=26";
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -114,7 +115,7 @@ const tag = (obj, what) => { obj.traverse((o) => { o.userData.what = what; }); t
 const W = createWorld({ scene, world, toon, outlined, tag });
 // 寻路网格（v19）：空闲时分批算好；算好之前角色还是老办法（中间那块平地上直线走）
 const LADDER_INFO = W.home && W.home.ladder ? { ...W.home.ladder, top: W.heightAt(W.home.ladder.x, W.home.ladder.zTop) } : null;
-const nav = buildNav({ heightAt: W.heightAt, waterAt, SEA_Y, DOCK, BRIDGE, bridgeRot: bridgeRot(), ladder: LADDER_INFO, blockers: [] });
+const nav = buildNav({ heightAt: W.heightAt, waterAt, SEA_Y, DOCK, BRIDGE, bridgeRot: bridgeRot(), ladder: LADDER_INFO, blockers: [], bounds: { x0: -6.2 * K, z0: -7.0 * K, x1: 6.2 * K, z1: 6.8 * K } });
 // 风景里不动的小东西合批（?nobatch 关掉，排查用）；减少动态效果的设置下什么都不动，也就不用合
 const batcher = createBatcher(W.env, { enabled: !params.has("nobatch") && !REDUCED });
 const top = W.top;
@@ -144,7 +145,7 @@ const peaches = [[0.45, 1.0, 0.45], [-0.5, 1.05, 0.38], [0.2, 1.45, 0.55], [-0.1
   return pch;
 });
 tree.add(trunk, branch, ...leaves, ...peaches);
-tree.position.set(1.95, 0, -1.25);
+tree.position.set(1.95 * K, 0, -1.25 * K);
 world.add(tag(tree, "tree"));
 // 飘落的叶子 / 花瓣（一个 InstancedMesh）：从树冠里出来，左右飘着落到草地上，再从头来
 const falling = (() => {
@@ -220,7 +221,7 @@ const bedBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
   im.userData.noShadow = true;
   bed.add(im);
 }
-bed.position.set(-1.55, 0, -0.85);
+bed.position.set(-1.55 * K, 0, -0.85 * K);
 bed.rotation.y = 0.35;
 // 床上两个人的位置（世界坐标，相对 world）：side -1 = 恐龙那半边，+1 = 小猫那半边
 const BED_SLOT_Z = 0.42;
@@ -240,7 +241,7 @@ lampLight.position.y = 1.0;
 const bedGlow = glowSprite(0xffc870, 1.3);
 bedGlow.position.y = 0.98;
 lamp.add(pole, bulb, lampLight, bedGlow);
-lamp.position.set(-2.6, 0, 0.1);
+lamp.position.set(-2.6 * K, 0, 0.1 * K);
 world.add(lamp);
 
 // 花：今天的活动量，开花数 = strain（0–21）
@@ -252,7 +253,7 @@ const flowerList = [];
 const flowerRig = new THREE.Group(); // 不加进场景，只用来算矩阵（和 flowers 同一个坐标系）
 const fParts = { stem: [], petal: [], heart: [], bud: [] };
 // 7 簇、每簇 3 朵，散在草地上（避开路、家和床），比排成一圈自然
-const FLOWER_CLUSTERS = [[-1.0, 2.2], [1.75, 1.75], [3.0, 0.2], [-2.95, -0.3], [-0.3, -1.55], [2.6, -1.6], [-2.05, 2.65]];
+const FLOWER_CLUSTERS = [[-1.0, 2.2], [1.75, 1.75], [3.0, 0.2], [-2.95, -0.3], [-0.3, -1.55], [2.6, -1.6], [-2.05, 2.65]].map(([x, z]) => [x * K, z * K]);
 for (let i = 0; i < 21; i++) {
   const [cx, cz] = FLOWER_CLUSTERS[i % 7], k = Math.floor(i / 7);
   const ang = k * 2.1 + i * 0.7, rr = 0.12 + k * 0.13;
@@ -296,7 +297,7 @@ const flowerMeshes = [
   im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   if (k === "petal") { const c = new THREE.Color(); list.forEach((p, i) => im.setColorAt(i, c.setHex(p.userData.color))); }
   im.frustumCulled = false;
-  im.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.3, 0.4), 4.2); // 点击检测用：盖住所有花簇
+  im.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.3, 0.4 * K), 4.2 * K); // 点击检测用：盖住所有花簇
   flowers.add(im);
   return { im, list };
 });
@@ -342,7 +343,7 @@ const roses = [-0.09, 0.0, 0.09].map((x, i) => {
   vase.add(r);
   return r;
 });
-vase.position.set(1.35, 0, 1.45);
+vase.position.set(1.35 * K, 0, 1.45 * K);
 vase.visible = false;
 world.add(tag(vase, "gift"));
 
@@ -382,7 +383,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(5, 8, 6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
-Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 30 });
+Object.assign(sun.shadow.camera, { left: -7 * K, right: 7 * K, top: 7 * K, bottom: -7 * K, near: 1, far: 34 });
 sun.shadow.bias = -0.0015;
 sun.shadow.normalBias = 0.02;
 // 影子：小伙伴、树、床、装饰投影（描边、草、花这些小东西不投，省性能）
@@ -492,7 +493,7 @@ function applySky(h) {
 let pet = null;
 let kind = KINDS[store.get("nest.species")] ? store.get("nest.species") : "dino"; // 默认是她送的小恐龙
 const PET_SCALE = 0.88; // 和岛上的东西比例协调（大约齐到小木屋的门）；互动时镜头会拉近
-const home = new THREE.Vector3(0.35, 0, 0.75);
+const home = new THREE.Vector3(0.35 * K, 0, 0.75 * K);
 const walkTo = home.clone();
 let arriveCb = null, faceFn = null, dinoPath = null, dinoSpd = 0.3;
 // 小恐龙去某处：有网格就寻路（能上高台、过桥），没有就直线
@@ -535,13 +536,13 @@ const ISLE_DECOR = {
 };
 async function buildIsleDecor(id) {
   const k = ISLE_DECOR[id];
-  if (k === "jp") return (await import("./sakura3d.js?v=25")).buildJapanDecor(id, { toon, outlined });
-  if (k === "snow") return (await import("./snow3d.js?v=25")).buildWinterDecor(id, { toon, outlined });
-  return (await import("./volcano3d.js?v=25")).buildTikiDecor(id, { toon, outlined });
+  if (k === "jp") return (await import("./sakura3d.js?v=26")).buildJapanDecor(id, { toon, outlined });
+  if (k === "snow") return (await import("./snow3d.js?v=26")).buildWinterDecor(id, { toon, outlined });
+  return (await import("./volcano3d.js?v=26")).buildTikiDecor(id, { toon, outlined });
 }
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id) || !!ISLE_DECOR[id],
-  build: async (id) => (ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=25")).buildGachaDecor(id, { toon, outlined })),
+  build: async (id) => (ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=26")).buildGachaDecor(id, { toon, outlined })),
 } });
 
 /* ---------------------------------------------------------------- state from data */
@@ -715,7 +716,7 @@ renderer.domElement.addEventListener("wheel", (e) => {
 // 视角（v17）：viewTarget = 用户自己挪到 / 双击飞到的看点（null = 看岛中心）；tiltReq = 想要的俯仰角（越小越俯视）；
 // topDown = 挖宝时自动俯视；follow = 镜头跟着自己的角色
 let viewTarget = null, tiltReq = null, topDown = false, followMe = false, followWho = null, tiltBase = 1.13;
-const ISLAND_PAN = 5.6;
+const ISLAND_PAN = 5.6 * K;
 function panBy(dx, dy) {
   const h = host.clientHeight || 400;
   const dist = camera.position.distanceTo(controls.target);
@@ -866,8 +867,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 // 草地上能走到的点：限制在平地上（不进河、不上崖、不下海），超出就往岛中心收
 // 不能走进去的东西（寻路网格用）：树、床、路灯、花瓶、扭蛋机、小木屋、摆出来的装饰
 function navBlockers() {
-  const list = [{ x: 1.95, z: -1.25, r: 0.5 }, { x: -1.55, z: -0.85, r: 0.8 }, { x: -2.6, z: 0.1, r: 0.16 }, { x: 1.35, z: 1.45, r: 0.2 },
-    { x: 2.95, z: 1.75, r: 0.42 }, { x: HOME.x, z: HOME.z, r: 0.45 }, { x: 0.95, z: -4.75, r: 0.9 }]; // 最后一个：菜地（站在边上照顾，别踩上去）
+  const list = [{ x: tree.position.x, z: tree.position.z, r: 0.5 }, { x: bed.position.x, z: bed.position.z, r: 0.8 }, { x: lamp.position.x, z: lamp.position.z, r: 0.16 }, { x: vase.position.x, z: vase.position.z, r: 0.2 },
+    { x: 2.95 * K, z: 1.75 * K, r: 0.42 }, { x: HOME.x, z: HOME.z, r: 0.45 }, { x: FARM.x, z: FARM.z, r: 0.9 },
+    ...(W.grove || []).map(([x, z]) => ({ x, z, r: 0.32 })), { x: 4.05, z: -0.15, r: 0.2 }]; // v26：小树林的树和树桩 // 最后一个：菜地（站在边上照顾，别踩上去）
   for (const g of decor.groups()) if (g.visible && g.parent) list.push({ x: g.position.x, z: g.position.z, r: 0.26 });
   return list;
 }
@@ -879,14 +881,14 @@ function syncNavBlockers() {
 // 中间那块平地上的点（藏宝用）
 function flatSpot(p) {
   p.y = 0;
-  if (p.length() > 3.3) p.setLength(3.3);
+  if (p.length() > 3.3 * K) p.setLength(3.3 * K);
   for (let i = 0; i < 12 && Math.abs(W.heightAt(p.x, p.z)) > 0.02; i++) p.multiplyScalar(0.88);
   return p;
 }
 function walkable(p) {
   if (nav.ready()) { const q = nav.nearest(p); if (q) return q; }
   p.y = 0;
-  if (p.length() > 3.3) p.setLength(3.3);
+  if (p.length() > 3.3 * K) p.setLength(3.3 * K);
   for (let i = 0; i < 12 && Math.abs(W.heightAt(p.x, p.z)) > 0.02; i++) p.multiplyScalar(0.88);
   return p;
 }
@@ -907,7 +909,7 @@ function resize() {
   // 让整座岛横向、纵向都放得下：宽屏看高度，竖长屏看宽度；竖长屏（沉浸模式竖着拿）镜头抬高一点，岛在画面里更"立"
   const aspect = w / h, tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   const tall = aspect < 0.8;
-  baseDist = Math.max(9.2 / (2 * tan), (tall ? 10.6 : 11.2) / (2 * tan * aspect));
+  baseDist = Math.max(9.2 * K / (2 * tan), (tall ? 10.6 : 11.2) * K / (2 * tan * aspect));
   tiltBase = tall ? 0.98 : 1.13;
   applyPolar();
   narrow = w < 500;
@@ -1290,7 +1292,7 @@ function gameCamera(ff) {
 function enterGame(on) {
   controls.enableRotate = !on;
   mapMode = false; viewTarget = null; followWho = null; topDown = false; tiltReq = null;
-  if (on) { setZoom(0.62); controls.autoRotate = false; } // v26：进来时也稍微远一点，多看到一些岛
+  if (on) { setZoom(0.8); controls.autoRotate = false; } // v26：进来时远一些（以前 0.55，角色太大、能看到的岛太少）
   else { setZoom(1); resumeTimer = setTimeout(() => { controls.autoRotate = !REDUCED; }, 3000); }
   applyPolar();
   syncViewBtns(null);
@@ -1375,7 +1377,7 @@ const dinoApi = {
     dinoGoal(p); arriveCb = res;
   }),
 };
-const castReady = import("./cast3d.js?v=25").then(({ createCast }) => {
+const castReady = import("./cast3d.js?v=26").then(({ createCast }) => {
   cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav, bed: { root: bed, slot: bedSlot } });
   castActors.push(cast.kitten.root, cast.pony.root);
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__cast = cast; // 本地测试用
@@ -1508,7 +1510,7 @@ const isleCache = {}, isleState = {}, where = { me: "home", her: "home" };
 const viewerWho = () => (window.NEST_WHO === "her" ? "her" : "me");
 const otherWho = () => (viewerWho() === "her" ? "me" : "her");
 async function makeModel(who) {
-  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=25"); return { model: buildKitten({ toon, outlined }), scale: 0.68 }; }
+  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=26"); return { model: buildKitten({ toon, outlined }), scale: 0.68 }; }
   return { model: kind === "dino" ? buildDino({ toon, outlined }) : buildPet(kind, { toon, outlined }), scale: PET_SCALE };
 }
 function fadeIsle(text) {
@@ -1523,8 +1525,8 @@ async function goIsle(k) {
   try {
     if (!isleCache[k]) {
       // 每座岛自己的场景模块（v21 樱花岛、v25 雪岛 / 火山岛）；加载失败就退回天边模型放大
-      const MOD = { sakura: "./sakura3d.js?v=25", snow: "./snow3d.js?v=25", volcano: "./volcano3d.js?v=25" };
-      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=25"), import("./critters3d.js?v=25"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
+      const MOD = { sakura: "./sakura3d.js?v=26", snow: "./snow3d.js?v=26", volcano: "./volcano3d.js?v=26" };
+      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=26"), import("./critters3d.js?v=26"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
       const mine = await makeModel(viewerWho());
       const NPC = { kitsune: "狐狸巫女", tanuki: "狸猫茶师", maneki: "招财猫", penguin: "企鹅店长", polarbear: "北极熊大叔", reindeer: "驯鹿向导", parrot: "鹦鹉老板", capybara: "水豚", trike: "三角龙博士" };
       isleCache[k] = createIsle(k, { toon, outlined, SEA_Y, glowSprite, textSprite, screenOf, buildBoat: crit.buildBoat, makeMe: () => mine.model, meScale: mine.scale,
@@ -1589,17 +1591,19 @@ function setWhere(who, k) {
 /* ---------------------------------------------------------------- v19 游戏模式：交互点、情境按钮、摇杆 */
 // 交互点：角色走进半径，右下角的大按钮就变成能做的事（像《动森》的 A 键）。use() 发的事件和直接点 3D 物体一样，原来的处理照用
 const tapEvt = (detail) => dispatchEvent(new CustomEvent("nest:tap", { detail: { x: innerWidth / 2, y: innerHeight / 2, ...detail } }));
-const FARM_AT = new THREE.Vector3(0.95, 0, -4.75);
+const FARM_AT = new THREE.Vector3(FARM.x, 0, FARM.z);
 FARM_AT.y = W.heightAt(FARM_AT.x, FARM_AT.z);
 function hotspots() {
   if (isleNow) return isleNow.hotspots();
   const L = [
     { id: "dock", at: DOCK.tip.clone().addScaledVector(DOCK.dir, -0.8), r: 1.1, label: "🎣 钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("sea") },
-    { id: "boat", at: DOCK.base.clone().setLength(4.2), r: 0.55, label: "⛵ 出海", use: () => tapEvt({ what: "boat" }) },
+    { id: "boat", at: DOCK.base.clone().setLength(4.2 * K), r: 0.55, label: "⛵ 出海", use: () => tapEvt({ what: "boat" }) },
     { id: "pool", at: new THREE.Vector3(POOL.x, 0, POOL.z), r: POOL.r + 0.95, label: "🎣 水潭钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("pool") },
     { id: "farm", at: FARM_AT, r: 1.5, label: "🌱 菜地", use: () => tapEvt({ what: "farm" }) },
-    { id: "gacha", at: new THREE.Vector3(2.95, 0, 1.75), r: 0.95, label: "🎰 扭蛋", use: () => tapEvt({ what: "gacha" }) },
+    { id: "gacha", at: new THREE.Vector3(2.95 * K, 0, 1.75 * K), r: 0.95, label: "🎰 扭蛋", use: () => tapEvt({ what: "gacha" }) },
     { id: "bed", at: bed.position.clone(), r: 0.95, label: "🛏 双人床", use: () => tapEvt({ what: "bed" }) },
+    ...(W.field ? [{ id: "field", at: new THREE.Vector3(W.field.x, 0, W.field.z), r: 1.0, label: "🌷 闻闻花", use: () => tapEvt({ what: "field" }) }] : []),
+    ...(W.grove && W.grove.length ? [{ id: "grove", at: new THREE.Vector3(4.15, 0, -0.6), r: 1.1, label: "🌲 林间散步", use: () => tapEvt({ what: "grove" }) }] : []),
     { id: "tree", at: tree.position.clone(), r: 0.95, label: "🌳 摇一摇", use: () => { tapEvt({ what: "tree" }); W.splash && 0; } },
   ];
   if (W.home && W.home.door) { const d = W.home.door.clone().add(new THREE.Vector3(Math.sin(HOME.rotY), 0, Math.cos(HOME.rotY)).multiplyScalar(0.3)); d.y = W.heightAt(d.x, d.z); L.push({ id: "door", at: d, r: 0.8, label: "🚪 进屋", use: () => tapEvt({ what: "house" }) }); }
@@ -1624,7 +1628,7 @@ function nearestSpot() {
   return best;
 }
 // 游戏模式里点交互物体 = 走过去（到了按钮自己冒出来），不直接开面板
-const SPOT_OF = { gacha: "gacha", farm: "farm", house: "door", boat: "boat", bed: "bed", tree: "tree", dock: "dock", pool: "pool" };
+const SPOT_OF = { gacha: "gacha", farm: "farm", house: "door", boat: "boat", bed: "bed", tree: "tree", dock: "dock", pool: "pool", field: "field", grove: "grove" };
 function goToSpot(id) {
   const h = hotspots().find((x) => x.id === id);
   if (!h) return false;
@@ -1813,7 +1817,7 @@ window.NEST3D = {
   // v15 小岛生活：宠物 / 岛民 / 小船 / 突发事件 / 远方小岛 / 小木屋室内 / 拍照
   lifeReady: castReady.then(() => warmUp()).then(idle).then(async () => {
     try {
-      const { createLife3D } = await import("./life3d.js?v=25");
+      const { createLife3D } = await import("./life3d.js?v=26");
       life3d = createLife3D({ scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       castShadows();
@@ -1839,7 +1843,7 @@ window.NEST3D = {
   extrasReady: castReady.then(async (c) => {
     await window.NEST3D.lifeReady; await idle(); // 一个一个来，别挤在同一帧里初始化
     try {
-      const { createExtras } = await import("./extras3d.js?v=25");
+      const { createExtras } = await import("./extras3d.js?v=26");
       extras = await createExtras({ world, toon, outlined, tag, W, cast: c, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
       await warmUp();
     } catch (e) { console.warn("extras", e); }
@@ -1858,7 +1862,7 @@ window.NEST3D = {
     if (!c) return null;
     await window.NEST3D.extrasReady; await idle();
     try {
-      const { createPlay } = await import("./play3d.js?v=25");
+      const { createPlay } = await import("./play3d.js?v=26");
       play = createPlay({ world, toon, outlined, W, cast: c, dino: dinoApi, setFocus, clearFocus, DOCK });
       castShadows();
       await warmUp();
@@ -1923,3 +1927,6 @@ warmUp(6000).then(() => {
 decor.loadCatalog().finally(() => dispatchEvent(new Event("nest:3dready")));
 setInterval(() => { extraCasters.length = 0; world.children.forEach((c) => { if (c.userData.item) extraCasters.push(c); }); castShadows(); syncNavBlockers(); }, 3000);
 setTimeout(() => document.getElementById("hint")?.classList.add("gone"), 9000);
+// v26 修：view.js 比这个模块先跑，打开页面时直接是游戏模式的那次 nest:view 这里收不到，
+// 以前一进来镜头还是普通模式的远景、能乱转、头顶的云也在——这里补一次
+if (gameOn()) enterGame(true);

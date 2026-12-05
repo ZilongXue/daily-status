@@ -1,6 +1,7 @@
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
+import { ISLE_K as K } from "./island3d.js?v=26";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -12,8 +13,9 @@ const SPOTS = {
 };
 
 // 自由摆放的位置编码：n = (xi*1000 + zi)*8 + 朝向（8 档），xi/zi 是 (坐标+10)*20 取整
-export const encodePos = (x, z, rot) => (Math.round((x + 10) * 20) * 1000 + Math.round((z + 10) * 20)) * 8 + (((Math.round(rot / (Math.PI / 4)) % 8) + 8) % 8);
-export const decodePos = (n) => { const r = n % 8, v = Math.floor(n / 8); return { x: Math.floor(v / 1000) / 20 - 10, z: (v % 1000) / 20 - 10, rot: r * Math.PI / 4 }; };
+// v26 扩岛：存的是"扩岛前"的坐标（除以 ISLE_K），读出来再乘回去——以前摆好的装饰跟着岛一起往外挪，相对位置不变
+export const encodePos = (x, z, rot) => (Math.round((x / K + 10) * 20) * 1000 + Math.round((z / K + 10) * 20)) * 8 + (((Math.round(rot / (Math.PI / 4)) % 8) + 8) % 8);
+export const decodePos = (n) => { const r = n % 8, v = Math.floor(n / 8); return { x: (Math.floor(v / 1000) / 20 - 10) * K, z: ((v % 1000) / 20 - 10) * K, rot: r * Math.PI / 4 }; };
 // 扭蛋装饰的默认位置（以后可以在"布置模式"里拖到任意地方）
 const GACHA_SPOTS = {
   paper_lantern: [-0.75, 1.15, 0], pinwheel: [1.95, 2.75, 0], mushroom_lamp: [-2.3, 2.2, 0.4], bird_house: [2.95, -0.95, -1.2],
@@ -207,7 +209,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     const g = new THREE.Group();
     g.userData.item = id;
     const spot = SPOTS[id] || GACHA_SPOTS[id] || [0, 0, 0];
-    g.position.set(spot[0], 0, spot[1]);
+    g.position.set(spot[0] * K, 0, spot[1] * K);
     g.rotation.y = spot[2];
     if (posOverride[id] != null) { const q = decodePos(posOverride[id]); g.position.set(q.x, 0, q.z); g.rotation.y = q.rot; }
     const c = catalog[id];
