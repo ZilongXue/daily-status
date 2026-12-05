@@ -170,21 +170,63 @@ const falling = (() => {
   };
 })();
 
-// 小床
+// 双人床（v26）：两个人睡一张。床头朝 -x，宽度方向是 z：恐龙睡 -z 那半边，小猫睡 +z 那半边。
+// 四根细柱子 + 顶上一圈小灯串（顶上不封，俯视时看得见两个人），床头一颗小爱心
 const bed = new THREE.Group();
-const frame = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.28, 1.15), toon(0xd39a6a)), 0.035);
+const BED_W = 1.72;
+const frame = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.28, BED_W), toon(0xd39a6a)), 0.035);
 frame.position.y = 0.14;
-const headboard = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.75, 1.15), toon(0xc0875a)), 0.035);
-headboard.position.set(-0.95, 0.37, 0);
-const mattress = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.14, 1.05), toon(0xfff6ea)), 0.03);
+const headboard = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, BED_W), toon(0xc0875a)), 0.035);
+headboard.position.set(-0.97, 0.39, 0);
+const footboard = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, BED_W), toon(0xc0875a)), 0.03);
+footboard.position.set(0.97, 0.23, 0);
+const mattress = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, BED_W - 0.1), toon(0xfff6ea)), 0.03);
 mattress.position.y = 0.35;
-const pillow = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.14, 0.7), toon(0xffffff)), 0.03);
-pillow.position.set(-0.66, 0.49, 0);
-const blanket = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.08, 1.09), toon(0xff9bb3)), 0.03);
-blanket.position.set(0.32, 0.46, 0);
-bed.add(frame, headboard, mattress, pillow, blanket);
+const pillowL = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), toon(0xdcecff)), 0.03);
+pillowL.position.set(-0.68, 0.49, -0.4);
+const pillowR = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), toon(0xffe1ea)), 0.03);
+pillowR.position.set(-0.68, 0.49, 0.4);
+const blanket = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, BED_W - 0.04), toon(0xff9bb3)), 0.03);
+blanket.position.set(0.33, 0.46, 0);
+const heartShape = (() => { const h = new THREE.Shape(); h.moveTo(0, -0.5); h.bezierCurveTo(-0.15, -0.3, -0.55, -0.1, -0.5, 0.2); h.bezierCurveTo(-0.45, 0.5, -0.05, 0.5, 0, 0.25); h.bezierCurveTo(0.05, 0.5, 0.45, 0.5, 0.5, 0.2); h.bezierCurveTo(0.55, -0.1, 0.15, -0.3, 0, -0.5); return h; })();
+const heartGeo = new THREE.ExtrudeGeometry(heartShape, { depth: 0.06, bevelEnabled: false });
+const bedHeart = outlined(new THREE.Mesh(heartGeo, toon(0xff6f91)), 0.02);
+bedHeart.scale.setScalar(0.34);
+bedHeart.rotation.y = Math.PI / 2;
+bedHeart.position.set(-0.92, 0.66, 0); // 床头正中
+const quiltHeart = new THREE.Mesh(heartGeo, toon(0xfff0f4));
+quiltHeart.scale.setScalar(0.3);
+quiltHeart.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
+quiltHeart.position.set(0.5, 0.5, 0);
+bed.add(frame, headboard, footboard, mattress, pillowL, pillowR, blanket, bedHeart, quiltHeart);
+{ // 柱子 + 顶上一圈细木条 + 小灯串（晚上 bedBulbs 亮一点）
+  const postMat = toon(0xb57c50), H = 1.55, X = 0.97, Z = BED_W / 2;
+  for (const [x, z] of [[-X, -Z], [-X, Z], [X, -Z], [X, Z]]) {
+    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, H, 6), postMat);
+    p.position.set(x, H / 2, z);
+    bed.add(p);
+  }
+  for (const z of [-Z, Z]) { const r = new THREE.Mesh(new THREE.BoxGeometry(2 * X, 0.05, 0.05), postMat); r.position.set(0, H, z); bed.add(r); }
+  for (const x of [-X, X]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2 * Z), postMat); r.position.set(x, H, 0); bed.add(r); }
+}
+const bedBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
+{
+  const g = new THREE.SphereGeometry(0.035, 6, 5), X = 0.97, Z = BED_W / 2, H = 1.55;
+  const pts = [];
+  for (let i = 0; i <= 6; i++) { const k = i / 6; pts.push([-X + 2 * X * k, -Z], [-X + 2 * X * k, Z]); }
+  for (let i = 1; i < 5; i++) { const k = i / 5; pts.push([-X, -Z + 2 * Z * k], [X, -Z + 2 * Z * k]); }
+  const im = new THREE.InstancedMesh(g, bedBulbMat, pts.length), m4 = new THREE.Matrix4();
+  pts.forEach(([x, z], i) => { const sag = 0.04 * Math.sin((i % 7) / 6 * Math.PI); im.setMatrixAt(i, m4.makeTranslation(x, H - 0.05 - sag, z)); });
+  im.userData.noShadow = true;
+  bed.add(im);
+}
 bed.position.set(-1.55, 0, -0.85);
 bed.rotation.y = 0.35;
+// 床上两个人的位置（世界坐标，相对 world）：side -1 = 恐龙那半边，+1 = 小猫那半边
+const BED_SLOT_Z = 0.42;
+function bedSlot(side, along = 0.45, y = 0.5) {
+  return bed.position.clone().add(new THREE.Vector3(along, y, side * BED_SLOT_Z).applyAxisAngle(new THREE.Vector3(0, 1, 0), bed.rotation.y));
+}
 world.add(tag(bed, "bed"));
 
 // 床头小灯：晚上亮
@@ -443,6 +485,7 @@ function applySky(h) {
   RIM.color.value.setHex(s.rim[0]); RIM.k.value = s.rim[1];
   bedGlow.material.opacity = s.lamp > 1 ? (k === "night" ? 0.9 : 0.5) : 0;
   bulb.material.color.setHex(s.lamp > 1 ? 0xffe08a : 0xf3eee0);
+  bedBulbMat.color.setHex(s.lamp > 1 ? 0xffd77a : 0xf6ecd8); // 床顶的小灯串：晚上亮
 }
 
 /* ---------------------------------------------------------------- pet */
@@ -547,7 +590,7 @@ function placePet(force) {
   pet.sweat.visible = mood === "tired";
   if (sleeping) {
     // 侧躺在床上：头朝枕头（床的 -x），脸朝上偏向床外侧
-    pet.root.position.copy(bed.position).add(new THREE.Vector3(0.45, 0.5, 0).applyAxisAngle(UP, bed.rotation.y));
+    pet.root.position.copy(bedSlot(-1));
     pet.root.quaternion.copy(bedQ).multiply(LIE[lieSide]);
     pet.root.scale.setScalar(0.62);
   } else if (force || pet.root.scale.x !== PET_SCALE) {
@@ -627,20 +670,32 @@ renderer.domElement.addEventListener("pointermove", (e) => {
     pinch.c = c;
   }
 });
-// 游戏模式：单指（或鼠标左键）在空地上拖 = 看看别处（松手 3.5 秒后镜头回到自己身上）
-let dragPan = null;
+// 游戏模式（v26）：单指（或鼠标左键）在屏幕上任意地方按住拖 = 浮动摇杆，按下的地方就是摇杆中心，往哪拖就往哪走；
+// 松手停下。以前单指拖是"看看别处"，现在看别处用两指拖（或者 🗺 地图）；电脑上右键拖照旧平移。
+const STICK_R = 56; // 拖多远算推满（像素）
+let dragPan = null, stick = null;
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  dragPan = gameOn() && !edit && !mapMode && (e.pointerType !== "mouse" || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, on: false } : null;
+  dragPan = gameOn() && !edit && !mapMode && !(life3d && life3d.inside()) && !document.body.classList.contains("photo-on") && (e.pointerType !== "mouse" || (e.button === 0 && !e.shiftKey)) ? { id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false } : null;
 }, true);
 renderer.domElement.addEventListener("pointermove", (e) => {
-  if (!dragPan || dragPan.id !== e.pointerId || touches.size > 1 || pinch) { if (pinch) dragPan = null; return; }
-  const dx = e.clientX - dragPan.x, dy = e.clientY - dragPan.y;
-  if (!dragPan.on && Math.hypot(dx, dy) < 8) return;
-  dragPan.on = true;
-  panBy(dx, dy);
-  dragPan.x = e.clientX; dragPan.y = e.clientY;
+  if (!dragPan || dragPan.id !== e.pointerId) return;
+  if (touches.size > 1 || pinch) { endStick(); dragPan = null; return; }
+  const dx = e.clientX - dragPan.x0, dy = e.clientY - dragPan.y0;
+  if (!dragPan.on && Math.hypot(dx, dy) < 10) return;
+  if (!dragPan.on) { dragPan.on = true; clearTimeout(holdTimer); stopHold(); }
+  const l = Math.hypot(dx, dy), k = l > STICK_R ? STICK_R / l : 1;
+  stick = { x: (dx * k) / STICK_R, y: -(dy * k) / STICK_R };
+  dispatchEvent(new CustomEvent("nest:stick", { detail: { on: true, x0: dragPan.x0, y0: dragPan.y0, dx: dx * k, dy: dy * k } }));
 });
-addEventListener("pointerup", () => { dragPan = null; });
+function endStick() {
+  if (!stick) return;
+  stick = null;
+  steer(0, 0);
+  dispatchEvent(new CustomEvent("nest:stick", { detail: { on: false } }));
+}
+addEventListener("pointerup", (e) => { if (dragPan && dragPan.id === e.pointerId) { dragPan = null; endStick(); } });
+addEventListener("pointercancel", (e) => { if (dragPan && dragPan.id === e.pointerId) { dragPan = null; endStick(); } });
+addEventListener("nest:view", () => { dragPan = null; endStick(); });
 // 鼠标右键 / Shift + 左键拖 = 平移（电脑上）
 let mousePan = null;
 renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
@@ -811,7 +866,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 // 草地上能走到的点：限制在平地上（不进河、不上崖、不下海），超出就往岛中心收
 // 不能走进去的东西（寻路网格用）：树、床、路灯、花瓶、扭蛋机、小木屋、摆出来的装饰
 function navBlockers() {
-  const list = [{ x: 1.95, z: -1.25, r: 0.5 }, { x: -1.55, z: -0.85, r: 0.55 }, { x: -2.6, z: 0.1, r: 0.16 }, { x: 1.35, z: 1.45, r: 0.2 },
+  const list = [{ x: 1.95, z: -1.25, r: 0.5 }, { x: -1.55, z: -0.85, r: 0.8 }, { x: -2.6, z: 0.1, r: 0.16 }, { x: 1.35, z: 1.45, r: 0.2 },
     { x: 2.95, z: 1.75, r: 0.42 }, { x: HOME.x, z: HOME.z, r: 0.45 }, { x: 0.95, z: -4.75, r: 0.9 }]; // 最后一个：菜地（站在边上照顾，别踩上去）
   for (const g of decor.groups()) if (g.visible && g.parent) list.push({ x: g.position.x, z: g.position.z, r: 0.26 });
   return list;
@@ -868,7 +923,9 @@ const lerp = (a, b, k) => a + (b - a) * k;
 const ease = (x) => 1 - Math.pow(1 - Math.min(1, Math.max(0, x)), 3);
 
 function animate(t, dt) {
+  if (stick) steer(stick.x, stick.y); // v26 浮动摇杆：按住不动也一直往那个方向走
   W.update(t, dt);
+  if (W.cloudsFor) W.cloudsFor(!gameOn() || !!skyReq);
   if (falling) falling(t);
   if (cast) cast.update(t, dt, skyKind, world.worldToLocal(camera.getWorldPosition(new THREE.Vector3())));
   if (extras) extras.update(t, dt);
@@ -1200,7 +1257,7 @@ function gameCamera(ff) {
   const now = performance.now(), dt = Math.min(0.1, camLast ? (now - camLast) / 1000 : 1 / 45);
   camLast = now;
   const base = GAME_DIST * userZoom, zk = Math.max(0, Math.min(1, (userZoom - ZOOM_MIN) / (ZOOM_MAX - ZOOM_MIN)));
-  let wantT, wantD = base, wantPh = 0.98 - 0.26 * zk, rate = 4.5;
+  let wantT, wantD = base, wantPh = 0.8 - 0.22 * zk, rate = 4.5; // v26：整体抬高（默认约 47° 俯视，以前约 37°）
   const m = myPos();
   if (m) { if (camPrevMe.lengthSq()) camVel.lerp(m.clone().sub(camPrevMe).divideScalar(Math.max(dt, 1e-3)).setY(0), damp(3, dt)); camPrevMe.copy(m); }
   if (camVel.length() > 4) camVel.setLength(4); // 传送（坐船、进出屋）别把镜头甩飞
@@ -1233,7 +1290,7 @@ function gameCamera(ff) {
 function enterGame(on) {
   controls.enableRotate = !on;
   mapMode = false; viewTarget = null; followWho = null; topDown = false; tiltReq = null;
-  if (on) { setZoom(0.55); controls.autoRotate = false; }
+  if (on) { setZoom(0.62); controls.autoRotate = false; } // v26：进来时也稍微远一点，多看到一些岛
   else { setZoom(1); resumeTimer = setTimeout(() => { controls.autoRotate = !REDUCED; }, 3000); }
   applyPolar();
   syncViewBtns(null);
@@ -1319,7 +1376,7 @@ const dinoApi = {
   }),
 };
 const castReady = import("./cast3d.js?v=25").then(({ createCast }) => {
-  cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav });
+  cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav, bed: { root: bed, slot: bedSlot } });
   castActors.push(cast.kitten.root, cast.pony.root);
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__cast = cast; // 本地测试用
   castShadows();
@@ -1542,7 +1599,7 @@ function hotspots() {
     { id: "pool", at: new THREE.Vector3(POOL.x, 0, POOL.z), r: POOL.r + 0.95, label: "🎣 水潭钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("pool") },
     { id: "farm", at: FARM_AT, r: 1.5, label: "🌱 菜地", use: () => tapEvt({ what: "farm" }) },
     { id: "gacha", at: new THREE.Vector3(2.95, 0, 1.75), r: 0.95, label: "🎰 扭蛋", use: () => tapEvt({ what: "gacha" }) },
-    { id: "bed", at: bed.position.clone(), r: 0.95, label: "🛏 小床", use: () => tapEvt({ what: "bed" }) },
+    { id: "bed", at: bed.position.clone(), r: 0.95, label: "🛏 双人床", use: () => tapEvt({ what: "bed" }) },
     { id: "tree", at: tree.position.clone(), r: 0.95, label: "🌳 摇一摇", use: () => { tapEvt({ what: "tree" }); W.splash && 0; } },
   ];
   if (W.home && W.home.door) { const d = W.home.door.clone().add(new THREE.Vector3(Math.sin(HOME.rotY), 0, Math.cos(HOME.rotY)).multiplyScalar(0.3)); d.y = W.heightAt(d.x, d.z); L.push({ id: "door", at: d, r: 0.8, label: "🚪 进屋", use: () => tapEvt({ what: "house" }) }); }

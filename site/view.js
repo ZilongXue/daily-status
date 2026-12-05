@@ -122,6 +122,16 @@
   joy.addEventListener("pointermove", (e) => { if (jv) joyAt(e); });
   const joyEnd = () => { jv = null; joy.classList.remove("on"); knob.style.transform = ""; const R = window.NEST3D; if (R && R.steer) R.steer(0, 0); };
   joy.addEventListener("pointerup", joyEnd); joy.addEventListener("pointercancel", joyEnd);
+  // v26 浮动摇杆：在屏幕上任意地方按住拖，摇杆就挪到手指按下的地方（3D 那边负责走路，这里只画出来）
+  addEventListener("nest:stick", (e) => {
+    const d = e.detail || {};
+    if (!d.on) { joy.classList.remove("float", "on"); joy.style.left = joy.style.top = ""; knob.style.transform = ""; return; }
+    const r = hud.getBoundingClientRect(), R0 = joy.offsetWidth / 2 || 56;
+    joy.classList.add("float", "on");
+    joy.style.left = d.x0 - r.left - R0 + "px"; joy.style.top = d.y0 - r.top - R0 + "px";
+    const k = (R0 * 0.55) / 56;
+    knob.style.transform = `translate(${d.dx * k}px, ${d.dy * k}px)`;
+  });
   // 电脑上：方向键 / WASD 也能走，空格 = 情境按钮
   const keys = new Set();
   const keyTick = () => {
@@ -147,5 +157,7 @@
   land.addEventListener("change", relayout);
 
   window.NEST_VIEW = { set: (v) => setMode(!!v, true), immersive: on, layout: relayout, closeSheet };
-  setMode(store.get(KEY) === "1", false);
+  // v26：App（安卓壳 / 装到桌面的网页）每次打开直接进游戏模式；浏览器里没选过也默认游戏模式，退出过就记住
+  const inApp = /NestApp\//.test(navigator.userAgent) || matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  setMode(inApp || store.get(KEY) !== "0", false);
 })();

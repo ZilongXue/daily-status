@@ -213,7 +213,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     return t[i % SHORE_N] * (1 - k) + t[(i + 1) % SHORE_N] * k;
   }
   // 草地上一块空地（避开水潭、树、床、小伙伴的家）
-  const AVOID = [[POOL.x, POOL.z, 1.0], [1.95, -1.25, 0.8], [-1.55, -0.85, 1.15], [0.35, 0.75, 0.6]];
+  const AVOID = [[POOL.x, POOL.z, 1.0], [1.95, -1.25, 0.8], [-1.55, -0.85, 1.4], [0.35, 0.75, 0.6]];
   function meadowSpot(rng) {
     for (let k = 0; k < 80; k++) {
       const x = -3.6 + rng() * 7.4, z = -3.2 + rng() * 6.6;

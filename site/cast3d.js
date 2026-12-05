@@ -98,6 +98,7 @@ export function createCast(ctx) {
     asleep: false,     // 她点了"我睡啦"还没点"我醒啦"
     mood: null,        // 最近 12 小时的心情
     riding: false,     // 骑在小马上
+    inBed: false,      // v26：躺在双人床上睡（以前不在线时趴在小马背上睡）
     busy: false,       // 正在演一段互动（这时不闲逛）
     pose: "stand",     // stand | sit | curl
   };
@@ -106,7 +107,7 @@ export function createCast(ctx) {
   function walkHer(p) {
     if (busyFishing("her")) return;
     if (S.busy) return;
-    if (S.riding) seatKitten(false);
+    getUp();
     her.face = null;
     aim(her, p);
     her.speedNow = her.speed * 1.2;
@@ -115,13 +116,39 @@ export function createCast(ctx) {
   // 摇杆（v19）：直接朝某个点走，不寻路（每帧都在变）
   function steerHer(p, fast) {
     if (busyFishing("her") || S.busy) return;
-    if (S.riding) seatKitten(false);
+    getUp();
     her.face = null; her.path = null;
     her.target.copy(p).setY(0);
     her.speedNow = her.speed * (fast ? 1.35 : 1.2);
     manualUntil = T + 20;
   }
 
+  // v26：不在线 / 睡着时，小猫躺到双人床自己那半边（恐龙睡另一半）
+  const BED = ctx.bed || null;
+  const lieQ = (() => { // 和恐龙同一个躺姿：头朝枕头（床的 -x），脸朝上偏向床外侧（+z）
+    const y = new THREE.Vector3(-1, 0, 0), z = new THREE.Vector3(0, 0.8, 0.6).normalize();
+    const x = new THREE.Vector3().crossVectors(y, z).normalize();
+    z.crossVectors(x, y).normalize();
+    return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, z));
+  })();
+  function bedKitten(on) {
+    if (!BED || S.inBed === on) return;
+    S.inBed = on;
+    if (on) {
+      kitten.root.position.copy(BED.slot(1, 0.4, 0.47));
+      kitten.root.quaternion.setFromAxisAngle(UP, BED.root.rotation.y).multiply(lieQ);
+      kitten.root.scale.setScalar(KITTEN_SCALE * 0.92);
+    } else {
+      const p = BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62).applyAxisAngle(UP, BED.root.rotation.y)); // 从自己那一侧下床
+      kitten.root.quaternion.identity();
+      kitten.root.rotation.set(0, BED.root.rotation.y, 0);
+      kitten.root.position.set(p.x, nav && nav.ready() ? nav.groundY(p.x, p.z) : 0, p.z);
+      kitten.root.scale.setScalar(KITTEN_SCALE);
+      her.target.copy(kitten.root.position).setY(0);
+      her.path = null;
+    }
+  }
+  const getUp = () => { if (S.riding) seatKitten(false); if (S.inBed) bedKitten(false); };
   function seatKitten(on) {
     S.riding = on;
     if (on) {
@@ -154,6 +181,7 @@ export function createCast(ctx) {
   function enqueue(fn) {
     queue = queue.then(async () => {
       S.busy = true;
+      if (S.inBed) { bedKitten(false); await wait(0.2); }
       setFocus(() => herPos().add(dinoPos()).multiplyScalar(0.5).setY(0.4), 5.2);
       try { await fn(); } catch (e) { console.warn(e); }
       clearFocus();
@@ -163,7 +191,7 @@ export function createCast(ctx) {
     return queue;
   }
   async function herGoToDino(gap = 1.05) {
-    if (S.riding) { seatKitten(false); await wait(0.25); }
+    if (S.riding || S.inBed) { getUp(); await wait(0.25); }
     S.pose = "stand";
     const p = nearPoint(kitten.root.position, dinoPos(), gap * GAP);
     her.face = null;
@@ -233,6 +261,7 @@ export function createCast(ctx) {
       await wait(0.5);
     },
     async ride() { // 骑小马绕岛一圈
+      if (S.inBed) { bedKitten(false); await wait(0.2); }
       if (!S.riding) {
         const sp = nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.55 * GAP);
         await move(her, sp, 2.2);
@@ -388,7 +417,7 @@ export function createCast(ctx) {
     sl.state = "walking";
     sl.local = opts.local !== false;
     sl.session = !!opts.session; // 自己点的"连续钓"：钓完站在原地等下一竿
-    if (who === "her" && S.riding) seatKitten(false);
+    if (who === "her") getUp();
     const go = (p) => (who === "her" ? move(her, p, 2.4) : dino.go(p));
     // 瀑布下的水潭（v15）：站在水潭靠草地这一边，浮漂落在水潭中间；钓完直接走回家
     const pool = opts.spot === "pool";
@@ -665,18 +694,19 @@ export function createCast(ctx) {
         horse.target.copy(PONY_HOME).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
       }
     }
-    // 不在线 / 睡着：小猫趴在小马背上睡觉，小马在家待着
+    // 不在线 / 睡着（v26）：小猫走到双人床边，躺到自己那半边睡；小马在家待着。
+    // 没有床（理论上不会）就还是趴在小马背上睡
     const napping = (S.asleep || !S.online) && !S.busy && !busyFishing("her") && !SLOTS.her.atDock && T > manualUntil;
-    if (napping && !S.riding) {
-      if (kitten.root.parent === world && kitten.root.position.distanceTo(pony.root.position) > 0.7) {
-        her.target.copy(nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.5 * GAP));
-        if (!her.walking && !her.arrive) { her.face = null; move(her, her.target, 1.6).then(() => { if ((S.asleep || !S.online) && !S.busy) seatKitten(true); }); }
-      }
+    if (napping && !S.riding && !S.inBed && kitten.root.parent === world) {
+      const side = BED ? BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62).applyAxisAngle(UP, BED.root.rotation.y)).setY(0) : nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.5 * GAP);
+      if (kitten.root.position.clone().setY(0).distanceTo(side) > 0.15) {
+        if (!her.walking && !her.arrive) { her.face = null; move(her, side, 1.6).then(() => { if ((S.asleep || !S.online) && !S.busy && T > manualUntil) { if (BED) bedKitten(true); else seatKitten(true); } }); }
+      } else if (BED) bedKitten(true); else seatKitten(true);
     }
-    if (!napping && S.riding && !S.busy) seatKitten(false);
+    if (!napping && (S.riding || S.inBed) && !S.busy) getUp();
     if (napping && !S.busy) horse.target.copy(PONY_HOME);
 
-    if (!S.riding) stepActor(her, dt, kitten.root);
+    if (!S.riding && !S.inBed) stepActor(her, dt, kitten.root);
     stepActor(horse, dt, pony.root);
 
     // ---- 小马
@@ -686,10 +716,10 @@ export function createCast(ctx) {
 
     // ---- 小猫的身体
     const K = kitten, since = t - anim.t0, act = since < anim.dur ? anim.kind : "";
-    const sleepy = S.riding && napping;
+    const sleepy = (S.riding || S.inBed) && napping;
     let y = 0, sx = 1, sy = 1, rx = 0, rz = 0, ry = 0;
     if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12)) * 0.12; rz = Math.sin(t * 12) * 0.08; }
-    else if (sleepy) { const b = Math.sin(t * 1.5) * 0.5 + 0.5; sy = 0.95 + b * 0.04; rx = 0.35; }
+    else if (sleepy) { const b = Math.sin(t * 1.5) * 0.5 + 0.5; sy = 0.95 + b * 0.04; rx = S.inBed ? 0 : 0.35; }
     else if (S.mood === "happy") { const p = (t * 1.2) % 1; y = Math.max(0, Math.sin(p * Math.PI)) * 0.25; }
     else if (S.mood === "tired" || S.mood === "sleepy") { rx = 0.12; sy = 0.95 + Math.sin(t * 1.4) * 0.02; }
     else if (S.mood === "angry") { const b = Math.sin(t * 9) * 0.5 + 0.5; sx = 1.05 + b * 0.03; sy = 0.97; }
@@ -808,14 +838,14 @@ export function createCast(ctx) {
   return {
     update, play, setState, fish, pull, setBook, walkHer, steerHer, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
     // 小游戏用：让小猫走到某处（返回到达的 promise）/ 朝向某处
-    herGo: (p) => { if (S.riding) seatKitten(false); manualUntil = T + 25; her.face = null; return move(her, p, 1.6); },
+    herGo: (p) => { getUp(); manualUntil = T + 25; her.face = null; return move(her, p, 1.6); },
     herFace: (fn) => { her.face = fn; },
     kittenScale: KITTEN_SCALE,
     // fishing()：有人在钓或者站在码头上（镜头对准码头）；fishing(actor)：这个角色正在钓（站着等下一竿不算）
     fishing: (actor) => (actor ? busyFishing(actor) : slotList.some((sl) => sl.state !== "idle" || sl.atDock)),
     kittenScreen: () => screenOf(world.localToWorld(world.worldToLocal(headOf(kitten)))),
     kittenHead: () => headOf(kitten),
-    herState: () => ({ online: S.online, asleep: S.asleep, riding: S.riding }),
+    herState: () => ({ online: S.online, asleep: S.asleep, riding: S.riding, inBed: S.inBed }),
     kitten, pony,
   };
 }

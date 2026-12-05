@@ -523,7 +523,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     if (Math.hypot(x - HOME.x, z - HOME.z) < 0.85) continue;
     const r = Math.hypot(x, z);
     if (Math.hypot(x - 0.35, z - 0.75) < 0.7) continue;         // 小伙伴的家
-    if (Math.hypot(x + 1.55, z + 0.85) < 1.05) continue;        // 床
+    if (Math.hypot(x + 1.55, z + 0.85) < 1.3) continue;         // 床（双人床，v26 变宽）
     ps.set(x, h, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
     const s = 0.7 + rnd() * 0.7;
@@ -886,7 +886,9 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
 
   // 对面那座岛 = 对方的城市（extras3d 往上面加天气、灯、标牌）
   const farInfo = { group: far, center: new THREE.Vector3(4, 0, -15.5), topY: far.userData.topY, mesh: far.children[0], radius: 3.4 };
-  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home };
+  // v26：游戏模式镜头往下看，背景只有海，这圈云只会飘到岛上面挡住小屋，所以游戏模式里不画
+  function cloudsFor(show) { clouds.visible = show; }
+  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor };
 }
 
 function makeGull(mk) {
