@@ -172,57 +172,82 @@ const falling = (() => {
 })();
 
 // 双人床（v26）：两个人睡一张。床头朝 -x，宽度方向是 z：恐龙睡 -z 那半边，小猫睡 +z 那半边。
-// 四根细柱子 + 顶上一圈小灯串（顶上不封，俯视时看得见两个人），床头一颗小爱心
+// 圆润软乎的样子：圆角木床架 + 鼓鼓的被子（翻折的白边、几颗小爱心）+ 两个蓬松枕头 + 云朵形床头（中间一颗爱心，顶上挂一串小灯）+ 床下一块椭圆小地毯
 const bed = new THREE.Group();
 const BED_W = 1.72;
-const frame = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.28, BED_W), toon(0xd39a6a)), 0.035);
-frame.position.y = 0.14;
-const headboard = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.78, BED_W), toon(0xc0875a)), 0.035);
-headboard.position.set(-0.97, 0.39, 0);
-const footboard = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.46, BED_W), toon(0xc0875a)), 0.03);
-footboard.position.set(0.97, 0.23, 0);
-const mattress = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.14, BED_W - 0.1), toon(0xfff6ea)), 0.03);
-mattress.position.y = 0.35;
-const pillowL = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), toon(0xdcecff)), 0.03);
-pillowL.position.set(-0.68, 0.49, -0.4);
-const pillowR = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.14, 0.64), toon(0xffe1ea)), 0.03);
-pillowR.position.set(-0.68, 0.49, 0.4);
-const blanket = outlined(new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.08, BED_W - 0.04), toon(0xff9bb3)), 0.03);
-blanket.position.set(0.33, 0.46, 0);
-const heartShape = (() => { const h = new THREE.Shape(); h.moveTo(0, -0.5); h.bezierCurveTo(-0.15, -0.3, -0.55, -0.1, -0.5, 0.2); h.bezierCurveTo(-0.45, 0.5, -0.05, 0.5, 0, 0.25); h.bezierCurveTo(0.05, 0.5, 0.45, 0.5, 0.5, 0.2); h.bezierCurveTo(0.55, -0.1, 0.15, -0.3, 0, -0.5); return h; })();
-const heartGeo = new THREE.ExtrudeGeometry(heartShape, { depth: 0.06, bevelEnabled: false });
-const bedHeart = outlined(new THREE.Mesh(heartGeo, toon(0xff6f91)), 0.02);
-bedHeart.scale.setScalar(0.34);
-bedHeart.rotation.y = Math.PI / 2;
-bedHeart.position.set(-0.92, 0.66, 0); // 床头正中
-const quiltHeart = new THREE.Mesh(heartGeo, toon(0xfff0f4));
-quiltHeart.scale.setScalar(0.3);
-quiltHeart.rotation.set(-Math.PI / 2, 0, Math.PI / 2);
-quiltHeart.position.set(0.5, 0.5, 0);
-bed.add(frame, headboard, footboard, mattress, pillowL, pillowR, blanket, bedHeart, quiltHeart);
-{ // 柱子 + 顶上一圈细木条 + 小灯串（晚上 bedBulbs 亮一点）
-  const postMat = toon(0xb57c50), H = 1.55, X = 0.97, Z = BED_W / 2;
-  for (const [x, z] of [[-X, -Z], [-X, Z], [X, -Z], [X, Z]]) {
-    const p = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.04, H, 6), postMat);
-    p.position.set(x, H / 2, z);
-    bed.add(p);
+// 圆角方块：球按超椭球压成方的（e 越小越方），软乎乎的卡通感
+function puffBox(w, h, d, e = 0.28, seg = 20) {
+  const g = new THREE.SphereGeometry(1, seg, Math.round(seg * 0.7));
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), f = (v) => Math.sign(v) * Math.pow(Math.abs(v), e);
+    p.setXYZ(i, f(x) * w / 2, f(y) * h / 2, f(z) * d / 2);
   }
-  for (const z of [-Z, Z]) { const r = new THREE.Mesh(new THREE.BoxGeometry(2 * X, 0.05, 0.05), postMat); r.position.set(0, H, z); bed.add(r); }
-  for (const x of [-X, X]) { const r = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.05, 2 * Z), postMat); r.position.set(x, H, 0); bed.add(r); }
+  g.computeVertexNormals();
+  return g;
 }
+const WOOD = 0xe3ab74, WOOD2 = 0xf2c592;
+const rug = new THREE.Mesh(new THREE.CircleGeometry(1, 32), toon(0xffe2b8));
+rug.rotation.x = -Math.PI / 2; rug.scale.set(1.35, 1.2, 1); rug.position.y = 0.008; rug.receiveShadow = true;
+const rugEdge = new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 32), toon(0xffc99a));
+rugEdge.rotation.x = -Math.PI / 2; rugEdge.scale.set(1.35, 1.2, 1); rugEdge.position.y = 0.01;
+const frame = outlined(new THREE.Mesh(puffBox(2.02, 0.3, BED_W + 0.06, 0.22), toon(WOOD)), 0.03);
+frame.position.y = 0.17;
+const mattress = outlined(new THREE.Mesh(puffBox(1.86, 0.2, BED_W - 0.08, 0.3), toon(0xfff8ee)), 0.025);
+mattress.position.y = 0.38;
+const blanket = outlined(new THREE.Mesh(puffBox(1.22, 0.2, BED_W - 0.02, 0.34), toon(0xffb7c9)), 0.025);
+blanket.position.set(0.36, 0.47, 0);
+const fold = outlined(new THREE.Mesh(puffBox(0.2, 0.22, BED_W, 0.4), toon(0xfff3f6)), 0.02); // 被子翻过来的白边
+fold.position.set(-0.27, 0.49, 0);
+const pillowL = outlined(new THREE.Mesh(puffBox(0.42, 0.18, 0.66, 0.42), toon(0xd6e9ff)), 0.025);
+pillowL.position.set(-0.64, 0.53, -0.4); pillowL.rotation.z = 0.12;
+const pillowR = outlined(new THREE.Mesh(puffBox(0.42, 0.18, 0.66, 0.42), toon(0xffe0ea)), 0.025);
+pillowR.position.set(-0.64, 0.53, 0.4); pillowR.rotation.z = 0.12;
+// 云朵床头：底边平，顶上三个圆鼓包（中间最高）
+const cloudShape = (() => {
+  const W2 = BED_W / 2 + 0.04, sh = new THREE.Shape();
+  sh.moveTo(-W2, 0); sh.lineTo(-W2, 0.55);
+  sh.absarc(-W2 + 0.3, 0.55, 0.3, Math.PI, Math.PI * 0.25, true);
+  sh.absarc(0, 0.72, 0.42, Math.PI * 0.85, Math.PI * 0.15, true);
+  sh.absarc(W2 - 0.3, 0.55, 0.3, Math.PI * 0.75, 0, true);
+  sh.lineTo(W2, 0); sh.lineTo(-W2, 0);
+  return sh;
+})();
+const hbGeo = new THREE.ExtrudeGeometry(cloudShape, { depth: 0.12, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 3, curveSegments: 16 });
+hbGeo.translate(0, 0, -0.06);
+const headboard = outlined(new THREE.Mesh(hbGeo, toon(WOOD2)), 0.03);
+headboard.rotation.y = Math.PI / 2; headboard.position.set(-0.98, 0.12, 0);
+const heartShape = (() => { const h = new THREE.Shape(); h.moveTo(0, -0.5); h.bezierCurveTo(-0.15, -0.3, -0.55, -0.1, -0.5, 0.2); h.bezierCurveTo(-0.45, 0.5, -0.05, 0.5, 0, 0.25); h.bezierCurveTo(0.05, 0.5, 0.45, 0.5, 0.5, 0.2); h.bezierCurveTo(0.55, -0.1, 0.15, -0.3, 0, -0.5); return h; })();
+const heartGeo = new THREE.ExtrudeGeometry(heartShape, { depth: 0.05, bevelEnabled: true, bevelThickness: 0.02, bevelSize: 0.02, bevelSegments: 2 });
+const bedHeart = outlined(new THREE.Mesh(heartGeo, toon(0xff7d9c)), 0.015);
+bedHeart.scale.setScalar(0.3); bedHeart.rotation.y = Math.PI / 2;
+bedHeart.position.set(-0.9, 0.8, 0); // 床头正中、云朵最高的那块上
+const footboard = outlined(new THREE.Mesh(puffBox(0.12, 0.36, BED_W + 0.06, 0.3), toon(WOOD2)), 0.025);
+footboard.position.set(0.98, 0.3, 0);
+bed.add(rug, rugEdge, frame, mattress, blanket, fold, pillowL, pillowR, headboard, bedHeart, footboard);
+for (const z of [-1, 1]) { // 床尾两颗圆球
+  const knob = outlined(new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 9), toon(WOOD)), 0.015);
+  knob.position.set(0.98, 0.52, z * (BED_W / 2 + 0.02)); bed.add(knob);
+}
+for (const [x, z, s] of [[0.62, -0.42, 1], [0.2, 0.5, 0.85], [0.78, 0.36, 0.7], [0.38, -0.05, 0.75]]) { // 被子上的小爱心花纹
+  const h = new THREE.Mesh(new THREE.ShapeGeometry(heartShape), toon(0xfff3f6));
+  h.scale.setScalar(0.13 * s); h.rotation.set(-Math.PI / 2, 0, Math.PI / 2 + x);
+  h.position.set(x, 0.575, z);
+  bed.add(h);
+}
+// 床头顶上沿着云朵挂一串小灯（晚上 bedBulbMat 亮）
 const bedBulbMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0 });
 {
-  const g = new THREE.SphereGeometry(0.035, 6, 5), X = 0.97, Z = BED_W / 2, H = 1.55;
-  const pts = [];
-  for (let i = 0; i <= 6; i++) { const k = i / 6; pts.push([-X + 2 * X * k, -Z], [-X + 2 * X * k, Z]); }
-  for (let i = 1; i < 5; i++) { const k = i / 5; pts.push([-X, -Z + 2 * Z * k], [X, -Z + 2 * Z * k]); }
-  const im = new THREE.InstancedMesh(g, bedBulbMat, pts.length), m4 = new THREE.Matrix4();
-  pts.forEach(([x, z], i) => { const sag = 0.04 * Math.sin((i % 7) / 6 * Math.PI); im.setMatrixAt(i, m4.makeTranslation(x, H - 0.05 - sag, z)); });
+  const pts = cloudShape.getSpacedPoints(60).filter((p) => p.y > 0.5);
+  const step = Math.max(1, Math.floor(pts.length / 13));
+  const g = new THREE.SphereGeometry(0.035, 6, 5), use = pts.filter((_, i) => i % step === 0);
+  const im = new THREE.InstancedMesh(g, bedBulbMat, use.length), m4 = new THREE.Matrix4();
+  use.forEach((p, i) => im.setMatrixAt(i, m4.makeTranslation(-0.98, 0.12 + p.y + 0.06, p.x))); // 床头转了 90°：形状的 x → 床的 z
   im.userData.noShadow = true;
   bed.add(im);
 }
 bed.position.set(-1.55 * K, 0, -0.85 * K);
-bed.rotation.y = 0.35;
+bed.rotation.y = -Math.PI / 2 + 0.3; // v26：床头朝后（靠着瀑布那边），默认镜头从床尾看过去，两个人的脸都看得见
 // 床上两个人的位置（世界坐标，相对 world）：side -1 = 恐龙那半边，+1 = 小猫那半边
 const BED_SLOT_Z = 0.42;
 function bedSlot(side, along = 0.45, y = 0.5) {
