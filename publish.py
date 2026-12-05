@@ -33,7 +33,7 @@ SITE = ROOT / "site"
 STATE = ROOT / "state"          # gitignored：salt 等本地状态
 SALT_FILE = STATE / "salt.b64"
 ENC = SITE / "data.enc.json"
-FREEZE = ROOT / "state" / "site.freeze"  # 存在时：发布只更新数据，页面代码用 main 上最后提交的版本
+LOCAL_SITE = ROOT / "state" / "site.local"  # 存在时：页面代码用本机工作区的 site/（真机调试用），否则用 origin/main
 WHOOP = Path.home() / "Documents" / "health" / "whoop"
 EXPORT = WHOOP / "export_status.py"
 STATUS = WHOOP / "data" / "status.json"
@@ -106,15 +106,23 @@ def git(*args: str, env: dict | None = None, timeout: int = 60) -> str:
 
 
 def deploy() -> None:
-    """把 site/ 当前内容做成一个没有父提交的提交，强推到 gh-pages。公开历史里永远只有这一份。"""
+    """页面代码取 GitHub 上 main 的 site/（云端改完推 main 就算数，本机不用 git pull），
+    本机只提供加密数据 data.enc.json；做成没有父提交的提交，强推到 gh-pages。公开历史里永远只有这一份。
+    GitHub Actions（.github/workflows/pages.yml）在 site/ 有改动时也会用同样的方式重建 gh-pages。"""
     with tempfile.TemporaryDirectory() as tmp:
         env = {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        if FREEZE.exists():
-            # 开发中：页面代码冻结在 main 上最后一次提交的 site/，只更新加密数据
-            git("read-tree", "HEAD:site", env=env)
-            git("--work-tree", str(SITE), "add", "-f", "--", "data.enc.json", env=env)
-        else:
+        if LOCAL_SITE.exists():
+            # 想把本机工作区里没提交的页面代码发到线上真机调试时才用：touch state/site.local
             git("--work-tree", str(SITE), "add", "-A", "--", ".", ":(exclude,glob)**/.DS_Store", env=env)
+        else:
+            src = "HEAD"
+            try:
+                git("fetch", "--quiet", "origin", "main", timeout=60)
+                src = "origin/main"
+            except (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+                print("取 origin/main 失败，这次用本地 HEAD 的页面代码")
+            git("read-tree", f"{src}:site", env=env)
+            git("--work-tree", str(SITE), "add", "-f", "--", "data.enc.json", env=env)
         tree = git("write-tree", env=env)
         commit = git("commit-tree", tree, "-m", "update", env=env)
     for attempt in (1, 2):

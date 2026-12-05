@@ -1,0 +1,34 @@
+# main 上 site/ 有改动时，立刻重建 gh-pages：页面代码用这次提交的 site/，加密数据沿用 gh-pages 上现有的 data.enc.json。
+# 本机每 10 分钟的发布（publish.py）也用 origin/main 的 site/，两边不会互相覆盖成旧代码。
+name: 发布页面
+on:
+  push:
+    branches: [main]
+    paths: ["site/**"]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: gh-pages
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+      - name: 组装并强推 gh-pages
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin gh-pages
+          git show origin/gh-pages:data.enc.json > /tmp/data.enc.json
+          export GIT_INDEX_FILE=/tmp/pages-index
+          git read-tree HEAD:site
+          cp /tmp/data.enc.json site/data.enc.json
+          git --work-tree site add -f -- data.enc.json
+          tree=$(git write-tree)
+          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$tree" -m update)
+          git push --force origin "$commit:refs/heads/gh-pages"
+          echo "gh-pages -> ${commit:0:7}（main ${GITHUB_SHA:0:7}）"

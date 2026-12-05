@@ -1,0 +1,33 @@
+# main 上 worker/ 有改动时自动部署 Cloudflare Worker（nest-api @ api.hizilo.com）。
+# 需要仓库 secrets：CLOUDFLARE_API_TOKEN（用 "Edit Cloudflare Workers" 模板建）、CLOUDFLARE_ACCOUNT_ID。
+# Worker 自己的密钥（ACCESS_HASH、VAPID_PRIVATE_JWK）已经存在 Cloudflare 上，部署不会动它们。
+name: 部署 Worker
+on:
+  push:
+    branches: [main]
+    paths: ["worker/**"]
+  workflow_dispatch:
+concurrency:
+  group: worker-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+      - run: npm ci
+      - name: wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::还没在仓库 secrets 里加 CLOUDFLARE_API_TOKEN"; exit 1; fi
+          npx wrangler deploy

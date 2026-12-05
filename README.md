@@ -350,5 +350,13 @@ launchctl kickstart gui/$(id -u)/com.zilong.whoop-sync     # 手动跑一次，�
 - **突发事件**（`events3d.js`）：按北京日期约六成的日子有一件（台风要加固 3 处、没挡住会吹倒两件装饰，点一下扶起来；偷东西的鹦鹉；流星雨；大退潮捡贝壳；鲸鱼路过），14 小时窗口，两边白天都碰得上。
 - **拍照**：📷 进拍照模式（相框、姿势），照片缩略图 + 原图都先加密再存 D1（`photos` 表），照片墙、相册、小岛年鉴（可打印）。
 - 床上小伙伴的种类改成存后端（两边同步）。`backup.py` 每天把线上 D1 逐表导出到 `state/backup/`（留 14 天），由 `hourly.sh` 调用。
-- 开发期间 `touch state/site.freeze`：自动发布只更新加密数据，页面代码用 main 上最后提交的版本，半成品不会上线。
+- （已被下面的「推 main 即上线」取代）旧的 `state/site.freeze` 不再需要：本机发布永远只用 GitHub 上 main 的 `site/`。
 - 本地测试：`worker/.dev.vars` 里 `DEV=1` 才能用 `debug_event` / `debug_rush` / `debug_end`。
+
+## 推 main 即上线（GitHub Actions）
+
+- `.github/workflows/pages.yml`：main 上 `site/` 有改动就立刻重建 gh-pages（页面代码 = 这次的 `site/`，加密数据沿用 gh-pages 上现有的 `data.enc.json`）。也能在 Actions 页面手动跑。
+- `.github/workflows/worker.yml`：main 上 `worker/` 有改动就 `wrangler deploy`。需要仓库 secrets `CLOUDFLARE_API_TOKEN`（"Edit Cloudflare Workers" 模板）和 `CLOUDFLARE_ACCOUNT_ID`。
+- 本机 `publish.py` 每 10 分钟只负责数据：先 `git fetch origin main`，页面代码取 `origin/main:site`，只把本机新加密的 `data.enc.json` 放进去。所以本机不用再 `git pull`，也不会把云端新发的页面盖回旧版。取不到 origin/main 时退回本地 HEAD。
+- 想把本机没提交的页面代码发到线上真机调试：`touch state/site.local`（用完删掉）。
+- 还留在本机的：WHOOP 同步、加密（密码在钥匙串）、星星结算、D1 备份、APK 签名。`publish.py` / `hourly.sh` 这些本机脚本自己改了的话，本机还是要 `git pull` 一次。
