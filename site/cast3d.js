@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=33";
-import { FISH } from "./fishdata.js?v=33";
-import { POOL, ISLE_K as K } from "./island3d.js?v=33";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=33";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=33";
+import { buildFish } from "./fishgen3d.js?v=34";
+import { FISH } from "./fishdata.js?v=34";
+import { POOL, ISLE_K as K } from "./island3d.js?v=34";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=34";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=34";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -360,6 +360,35 @@ export function createCast(ctx) {
 
   /* ------------------------------------------------------------ 钓鱼（两个"钓位"：恐龙一个、小猫一个，钓鱼大赛时可以一起钓） */
   const ROD_REST = 1.0;
+  const CAST_WIND = 0.38, CAST_FLY = 0.8; // v34 甩竿：先往后蓄力，再一甩，浮漂划一道弧落水
+  let haloT = null, alertT = null;
+  function haloTex() {
+    if (haloT) return haloT;
+    const c = document.createElement("canvas"); c.width = c.height = 64;
+    const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,.55)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    return (haloT = new THREE.CanvasTexture(c));
+  }
+  function alertTex() {
+    if (alertT) return alertT;
+    const c = document.createElement("canvas"); c.width = c.height = 128;
+    const g = c.getContext("2d");
+    g.fillStyle = "#ff5a5f"; g.strokeStyle = "#fff"; g.lineWidth = 9;
+    g.beginPath(); g.arc(64, 58, 44, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.beginPath(); g.moveTo(52, 98); g.lineTo(64, 122); g.lineTo(76, 98); g.closePath(); g.fillStyle = "#ff5a5f"; g.fill();
+    g.fillStyle = "#fff"; g.font = "900 64px ui-rounded, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.fillText("!", 64, 62);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    return (alertT = t);
+  }
+  // 等鱼时先"试探"一两下（轻轻点一下水），真咬钩才猛拽：玩家会盯着浮漂看
+  function planNibbles(sl, secs) {
+    sl.nibs = [];
+    const n = secs > 2.6 ? 2 : secs > 1.3 ? 1 : 0;
+    for (let i = 0; i < n; i++) sl.nibs.push(T + 0.5 + Math.random() * Math.max(0.2, secs - 1.1));
+    sl.nibs.sort((a, b) => a - b);
+  }
   const PERP = new THREE.Vector3(DOCK.dir.z, 0, -DOCK.dir.x); // 码头的横向
   function makeSlot(actor, side) {
     const rod = buildRod({ toon, outlined });
@@ -378,12 +407,24 @@ export function createCast(ctx) {
     const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 3.2, 20, 1, true), beamMat);
     beam.visible = false;
     world.add(beam);
+    // v34 看得清的浮漂：放大、水面上一圈柔光（夜里也看得到）、头上一颗夜光漂、咬钩时冒一个大"❗"
+    const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), new THREE.MeshBasicMaterial({ map: haloTex(), color: 0xfff1b8, transparent: true, opacity: 0.6, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    halo.rotation.x = -Math.PI / 2; halo.position.y = 0.035; halo.renderOrder = 5; halo.raycast = () => {};
+    bob.root.add(halo);
+    const lamp = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffe36b, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    lamp.scale.setScalar(0.16); lamp.position.y = 0.13; lamp.raycast = () => {};
+    bob.float.add(lamp);
+    const alert = new THREE.Sprite(new THREE.SpriteMaterial({ map: alertTex(), transparent: true, depthWrite: false, depthTest: false, fog: false }));
+    alert.renderOrder = 20; alert.visible = false; alert.raycast = () => {};
+    world.add(alert);
+    const trail = Array.from({ length: 7 }, () => { const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); d.visible = false; d.raycast = () => {}; world.add(d); return d; });
     return {
-      actor, rod, bob, line, lineGeo, glow, beam, beamMat,
+      actor, rod, bob, line, lineGeo, glow, beam, beamMat, halo, lamp, alert, trail, hist: [], nibs: [],
       state: "idle", caught: null, pull: null, atDock: false, local: false,
       // 码头只有 0.62 宽：两个人一前一后站（恐龙在最前面，小猫往回半步），各自偏一点
       stand: DOCK.tip.clone().addScaledVector(PERP, side * 0.17).addScaledVector(DOCK.dir, side > 0 ? 0 : -0.6),
-      bobFrom: new THREE.Vector3(), bobTo: DOCK.bobber.clone().addScaledVector(PERP, side * 0.95),
+      // v34：浮漂甩到画面正前方偏右的海面上（以前恐龙那根往画面左边甩，被人挡住/出画）。小猫站后半步，甩得更靠右，两根线不打架
+      bobFrom: new THREE.Vector3(), bobTo: DOCK.tip.clone().addScaledVector(DOCK.dir, side > 0 ? 3.6 : 3.1).addScaledVector(PERP, side > 0 ? -0.95 : -1.45).setY(SEA_Y),
     };
   }
   const SLOTS = { me: makeSlot("me", 1), her: makeSlot("her", -1) };
@@ -440,17 +481,20 @@ export function createCast(ctx) {
     await wait(0.3);
     // 甩竿
     sl.state = "casting";
-    sl.castT = T;
+    sl.castT = T; sl.released = false; sl.hist.length = 0;
+    sl.bob.root.scale.setScalar(sl.atPool ? 1.6 : 2.6);
     sl.rod.tip.getWorldPosition(sl.bobFrom); world.worldToLocal(sl.bobFrom);
     sl.bob.root.visible = true; sl.line.visible = true;
-    await wait(0.9);
-    W.splash(sl.bobTo, 0.6);
+    await wait(CAST_WIND + CAST_FLY);
+    W.splash(sl.bobTo, 1.1);
+    sl.landT = T; sl.nibs = [];
     sl.state = "waiting";
     let result, pulled = false;
     if (opts.derby) {
       let c;
       try { c = await request(); } catch (e) { c = { error: e.message || "失败" }; }
       if (c.error) { await wait(0.5); await endFishing(sl, opts.stay); return c; }
+      planNibbles(sl, c.bite / 1000);
       await wait(c.bite / 1000);
       sl.state = "bite";
       sl.biteT = T;
@@ -464,7 +508,9 @@ export function createCast(ctx) {
     } else {
       try { result = await res; } catch (e) { result = { error: e.message || "失败" }; }
       if (result.error) { await wait(0.8); await endFishing(sl, opts.stay); return result; }
-      await wait(opts.biteIn != null ? opts.biteIn : 1.4 + Math.random() * 2.2);
+      const biteIn = opts.biteIn != null ? opts.biteIn : 1.6 + Math.random() * 2.4;
+      planNibbles(sl, biteIn);
+      await wait(biteIn);
       sl.state = "bite";
       sl.biteT = T;
       W.splash(sl.bobTo, 1);
@@ -517,7 +563,8 @@ export function createCast(ctx) {
     return result;
   }
   async function endFishing(sl, stay) {
-    sl.line.visible = false; sl.bob.root.visible = false;
+    sl.line.visible = false; sl.bob.root.visible = false; sl.alert.visible = false;
+    for (const d of sl.trail) d.visible = false;
     sl.glow.intensity = 0; sl.beam.visible = false;
     if (stay) { sl.state = "idle"; return; } // 比赛：竿还拿着，人留在码头
     dropRod(sl);
@@ -582,13 +629,39 @@ export function createCast(ctx) {
     const { rod, bob, line, lineGeo, glow, beam, beamMat, bobFrom, bobTo } = sl;
     const tip = rod.tip.getWorldPosition(new THREE.Vector3()); world.worldToLocal(tip);
     const hh = world.worldToLocal(headOf(sl.actor === "her" ? kitten : dino.parts()));
-    if (sl.state === "casting") {
-      const k = Math.min(1, (t - sl.castT) / 0.9);
-      rod.root.rotation.x = ROD_REST - Math.sin(k * Math.PI) * 1.4;
-      bob.root.position.lerpVectors(bobFrom, bobTo, k);
-      bob.root.position.y = lerp(bobFrom.y, SEA_Y, k) + Math.sin(k * Math.PI) * 1.4;
-    } else if (sl.state === "waiting") { bob.root.position.copy(bobTo); bobberIdle(bob, t); rod.root.rotation.x = ROD_REST + Math.sin(t * 1.3) * 0.03; }
-    else if (sl.state === "bite") { bob.root.position.copy(bobTo); bobberBite(bob, t - sl.biteT); rod.root.rotation.x = ROD_REST + 0.15 + Math.sin(t * 25) * 0.08; }
+    const { halo, lamp, alert, trail, hist } = sl;
+    const ct = t - sl.castT;
+    if (sl.state === "casting" && ct < CAST_WIND) { // 蓄力：竿往后举过头顶，浮漂吊在竿尖下面晃
+      const k = ct / CAST_WIND;
+      rod.root.rotation.x = ROD_REST - 1.55 * (1 - Math.pow(1 - k, 2));
+      bob.root.position.copy(tip).y -= 0.18;
+      bob.float.rotation.set(0, 0, 0);
+    } else if (sl.state === "casting") { // 一甩：竿猛地往前压，浮漂划高弧线飞出去，后面拖一串小光点
+      if (!sl.released) { sl.released = true; bobFrom.copy(tip); }
+      const k = Math.min(1, (ct - CAST_WIND) / CAST_FLY), e = 1 - Math.pow(1 - k, 1.6);
+      const kr = Math.min(1, (ct - CAST_WIND) / 0.22);
+      rod.root.rotation.x = ROD_REST - 1.55 + (1.55 + 0.35) * (1 - Math.pow(1 - kr, 3)) - 0.35 * Math.max(0, (ct - CAST_WIND - 0.22) / (CAST_FLY - 0.22));
+      bob.root.position.lerpVectors(bobFrom, bobTo, e);
+      bob.root.position.y = lerp(bobFrom.y, SEA_Y, e) + Math.sin(e * Math.PI) * 1.5;
+      bob.float.rotation.x = -e * 6;
+    } else if (sl.state === "waiting") {
+      const lt = t - (sl.landT || 0);
+      bob.root.position.copy(bobTo); bobberIdle(bob, t);
+      if (lt < 0.6) { const b = Math.sin(Math.min(1, lt / 0.6) * Math.PI * 2.5) * (1 - lt / 0.6); bob.float.position.y -= 0.07 * b; } // 落水先沉一下再弹起来
+      while (sl.nibs.length && t > sl.nibs[0] + 0.45) sl.nibs.shift();
+      const nb = sl.nibs.length && t >= sl.nibs[0] ? (t - sl.nibs[0]) / 0.45 : -1;
+      if (nb >= 0) { // 试探：轻轻往下点一下
+        if (!sl.nibFx) { sl.nibFx = true; W.splash(bobTo, 0.35); }
+        bob.float.position.y -= 0.045 * Math.sin(Math.min(1, nb / 0.5) * Math.PI);
+        bob.float.rotation.z += Math.sin(nb * 40) * 0.12 * (1 - nb);
+      } else sl.nibFx = false;
+      rod.root.rotation.x = ROD_REST + Math.sin(t * 1.3) * 0.03 + (nb >= 0 ? 0.05 * Math.sin(nb * Math.PI) : 0);
+    }
+    else if (sl.state === "bite") {
+      bob.root.position.copy(bobTo); bobberBite(bob, t - sl.biteT); bob.float.position.y -= 0.03; rod.root.rotation.x = ROD_REST + 0.2 + Math.sin(t * 25) * 0.1;
+      const bt = t - sl.biteT, per = 0.62;
+      if (Math.floor(bt / per) !== sl.biteN) { sl.biteN = Math.floor(bt / per); W.splash(bobTo, 0.7); }
+    }
     else if (sl.state === "fight") { // v33 拉竿小游戏中：竿压弯、浮漂被鱼拖着左右乱窜
       bob.root.position.copy(bobTo).addScaledVector(PERP, Math.sin(t * 2.3) * 0.35 + Math.sin(t * 5.1) * 0.1).addScaledVector(DOCK.dir, Math.sin(t * 1.7) * 0.2);
       bobberBite(bob, t - sl.biteT);
@@ -626,12 +699,37 @@ export function createCast(ctx) {
       }
       glow.position.copy(c.position);
     }
+    // v34 柔光 / 夜光漂 / ❗ / 甩竿拖尾
+    const flying = sl.state === "casting";
+    halo.visible = !flying;
+    if (!flying) {
+      const biting = sl.state === "bite" || sl.state === "fight";
+      halo.material.color.setHex(biting ? 0xff6b6b : 0xfff1b8);
+      const pulse = biting ? 0.5 + 0.5 * Math.sin(t * 18) : 0.5 + 0.5 * Math.sin(t * 2.2);
+      halo.material.opacity = biting ? 0.55 + 0.4 * pulse : 0.32 + 0.18 * pulse;
+      halo.scale.setScalar(biting ? 1.25 + 0.35 * pulse : 1 + 0.1 * pulse);
+    }
+    lamp.material.opacity = 0.75 + 0.25 * Math.sin(t * 3);
+    const showAlert = sl.state === "bite";
+    alert.visible = showAlert;
+    if (showAlert) {
+      const k = Math.min(1, (t - sl.biteT) / 0.25), s = (sl.atPool ? 0.42 : 0.75) * (k < 1 ? 0.3 + 0.95 * Math.sin(k * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1 + 0.06 * Math.sin(t * 16));
+      alert.scale.setScalar(s);
+      alert.position.copy(bobTo).y += (sl.atPool ? 0.38 : 0.7) + 0.04 * Math.sin(t * 9);
+    }
+    if (flying && sl.released) { hist.unshift(bob.root.position.clone()); if (hist.length > trail.length * 2) hist.pop(); }
+    else if (hist.length) hist.pop();
+    trail.forEach((d, i) => {
+      const h = hist[i * 2];
+      d.visible = !!h;
+      if (h) { d.position.copy(h); d.scale.setScalar(0.12 * (1 - i / trail.length)); d.material.opacity = 0.7 * (1 - i / trail.length); }
+    });
     // 鱼线：竿尖垂到浮漂，中间往下坠
     const end = sl.caught && sl.state !== "reveal" && sl.state !== "release" ? sl.caught.root.position : world.worldToLocal(bob.top.getWorldPosition(new THREE.Vector3()));
     const pts = lineGeo.attributes.position;
     for (let i = 0; i < 12; i++) {
       const k = i / 11;
-      const sag = sl.state === "casting" ? 0 : Math.sin(k * Math.PI) * 0.35;
+      const sag = sl.state === "casting" || sl.state === "bite" || sl.state === "fight" ? 0 : Math.sin(k * Math.PI) * 0.3;
       pts.setXYZ(i, lerp(tip.x, end.x, k), lerp(tip.y, end.y, k) - sag, lerp(tip.z, end.z, k));
     }
     pts.needsUpdate = true;
