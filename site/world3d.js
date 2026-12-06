@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=41";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=42";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=41";
-import { cloudGeometry } from "./weather3d.js?v=41";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=41";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=42";
+import { cloudGeometry } from "./weather3d.js?v=42";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=42";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };

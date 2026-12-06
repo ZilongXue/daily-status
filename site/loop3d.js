@@ -2,8 +2,8 @@
 // 走过去就能做事（scene3d 的 hotspots + window.NEST_ACTIONS），机器做好了头上冒 ✨，出货箱里有东西时冒 🪙。
 // 状态来自 /life（setState），这里只负责摆出来、动起来。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=41";
-import { MACHINES } from "./lifedata.js?v=41";
+import { ISLE_K as K } from "./island3d.js?v=42";
+import { MACHINES } from "./lifedata.js?v=42";
 
 export function createLoop3D(ctx) {
   const { world, toon, outlined, W, DOCK, textSprite, decor, addTappable, walkable } = ctx;
