@@ -43,6 +43,7 @@ const fbm = (x, y) => vnoise(x, y) * 0.6 + vnoise(x * 2.1 + 5, y * 2.1) * 0.3 + 
 function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
   const keep = color === "keep" && g.attributes.color;
+  const ao = g.attributes.ao; // v60 Blender 石头形状：烘焙的 AO，乘到代码的颜色上
   for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && !(keep && k === "color")) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   const pos = g.attributes.position, nrm = g.attributes.normal, n = pos.count, col = keep ? g.attributes.color.array : new Float32Array(n * 3);
@@ -62,6 +63,7 @@ function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
       col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
     }
   }
+  if (ao && !keep) for (let i = 0; i < n; i++) { const k = ao.getX(i); col[i * 3] *= k; col[i * 3 + 1] *= k; col[i * 3 + 2] *= k; }
   if (!keep) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.setAttribute("glow", new THREE.BufferAttribute(gl, 1));
   const rr = typeof r === "number" ? [0, r, 0] : r;
@@ -117,7 +119,30 @@ function outlineInstanced(im, outlined, th) {
 }
 
 // 圆润的石头：球体按噪声鼓包、压扁
+// v60 Blender 模型（tools/blender/isles.py）：去这座岛时才下载，build 时塞进来；没有就用代码画的
+let SHAPES = null;
+const _shapeCache = {};
+// 石头形状（rk_* 圆润、lv_* 一面一面的火山石）：半径 ~1、中心在原点；顶点色只有 AO → 存成 ao 属性，part() 上色后乘上去
+function shapeRock(kind, r, seed, squash) {
+  const name = kind + "_" + "abc"[Math.abs(Math.round(seed * 7)) % 3];
+  let base = _shapeCache[name];
+  if (!base) {
+    const src = SHAPES[name];
+    if (!src) return null;
+    base = src.clone();
+    const c = base.attributes.color, a = new Float32Array(c.count);
+    for (let i = 0; i < c.count; i++) a[i] = c.getX(i);
+    base.deleteAttribute("color");
+    base.setAttribute("ao", new THREE.BufferAttribute(a, 1));
+    _shapeCache[name] = base;
+  }
+  const g = base.clone();
+  g.rotateY(seed * 2.399);
+  g.scale(r, r * squash, r);
+  return g;
+}
 function softRock(r, seed = 1, squash = 0.75, seg = 10) {
+  if (SHAPES) { const m = shapeRock("rk", r, seed, squash); if (m) return m; }
   const g = new THREE.SphereGeometry(1, seg, Math.max(6, seg - 3));
   const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -132,6 +157,7 @@ function softRock(r, seed = 1, squash = 0.75, seg = 10) {
 }
 // 棱角分明的火山石（低多边形，一面一面平的）
 function lavaRock(r, seed = 1, squash = 0.7) {
+  if (SHAPES) { const m = shapeRock("lv", r, seed, squash); if (m) return m; }
   const g = new THREE.IcosahedronGeometry(1, 0);
   const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -620,6 +646,11 @@ function springMat(U, cx, cz) {
 /* ================================================================ 小件（岛上用、主岛装饰也用） */
 // 提基火把：竹竿 + 编织的小杯；返回火苗的局部高度（火苗是单独的实例）
 function torchParts(P, list, h = 1.0) {
+  if (SHAPES && SHAPES.vo_torch) { // Blender 火把：竹节、编织杯、绑绳、脚下火山石；杯口烧红的油还是代码画（一直发光）
+    P(list, SHAPES.vo_torch, "keep", [0, 0, 0], 0, [1, h, 1]);
+    P(list, new THREE.CylinderGeometry(0.075, 0.075, 0.01, 10), 0xff8a2a, [0, h + 0.128, 0], 0, 1, 2.8);
+    return h + 0.14;
+  }
   for (let i = 0; i < 3; i++) { const a = i * 2.1 + 0.4; P(list, lavaRock(0.07, i + 3, 0.7), COL.basaltRock[i % 4], [Math.cos(a) * 0.07, 0.03, Math.sin(a) * 0.07], i); }
   P(list, new THREE.CylinderGeometry(0.028, 0.034, h, 6, 1, true), COL.bamboo, [0, h / 2, 0]);
   for (const y of [0.3, 0.62]) P(list, new THREE.CylinderGeometry(0.037, 0.037, 0.025, 6, 1, true), COL.bambooD, [0, y * h, 0]);
@@ -870,7 +901,8 @@ function skeletonParts(P, list, species, have) {
 }
 
 /* ================================================================ 主函数 */
-export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85 } = {}) {
+export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
+  if (models) SHAPES = models;
   const SY = SEA_Y;
   const T = makeTerrain(SY);
   const { heightAt, landH, waterAt } = T;

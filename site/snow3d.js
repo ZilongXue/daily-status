@@ -40,6 +40,7 @@ const fbm = (x, y) => vnoise(x, y) * 0.6 + vnoise(x * 2.1 + 5, y * 2.1) * 0.3 + 
 function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
   const keep = color === "keep" && g.attributes.color;
+  const ao = g.attributes.ao; // v60 Blender 石头形状：烘焙的 AO，乘到代码的颜色上
   for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && !(keep && k === "color")) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   const pos = g.attributes.position, nrm = g.attributes.normal, n = pos.count, col = keep ? g.attributes.color.array : new Float32Array(n * 3);
@@ -55,6 +56,7 @@ function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
       col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
     }
   }
+  if (ao && !keep) for (let i = 0; i < n; i++) { const k = ao.getX(i); col[i * 3] *= k; col[i * 3 + 1] *= k; col[i * 3 + 2] *= k; }
   if (!keep) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
   const rr = typeof r === "number" ? [0, r, 0] : r;
@@ -105,7 +107,30 @@ function outlineInstanced(im, outlined, th) {
 }
 
 // 圆润的石头：球体按噪声鼓包、压扁
+// v60 Blender 模型（tools/blender/isles.py）：去这座岛时才下载，build 时塞进来；没有就用代码画的
+let SHAPES = null;
+const _shapeCache = {};
+// 石头形状（rk_* 圆润、lv_* 一面一面的火山石）：半径 ~1、中心在原点；顶点色只有 AO → 存成 ao 属性，part() 上色后乘上去
+function shapeRock(kind, r, seed, squash) {
+  const name = kind + "_" + "abc"[Math.abs(Math.round(seed * 7)) % 3];
+  let base = _shapeCache[name];
+  if (!base) {
+    const src = SHAPES[name];
+    if (!src) return null;
+    base = src.clone();
+    const c = base.attributes.color, a = new Float32Array(c.count);
+    for (let i = 0; i < c.count; i++) a[i] = c.getX(i);
+    base.deleteAttribute("color");
+    base.setAttribute("ao", new THREE.BufferAttribute(a, 1));
+    _shapeCache[name] = base;
+  }
+  const g = base.clone();
+  g.rotateY(seed * 2.399);
+  g.scale(r, r * squash, r);
+  return g;
+}
 function softRock(r, seed = 1, squash = 0.75, seg = 10) {
+  if (SHAPES) { const m = shapeRock("rk", r, seed, squash); if (m) return m; }
   const g = new THREE.SphereGeometry(1, seg, Math.max(6, seg - 3));
   const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -649,7 +674,8 @@ function iglooParts(P, list, r = 0.78) {
 }
 
 /* ================================================================ 主函数 */
-export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85 } = {}) {
+export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
+  if (models) SHAPES = models;
   void textSprite;
   const SY = SEA_Y;
   const T = makeTerrain(SY);
@@ -1316,6 +1342,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   // 积雪的灌木（小红果）
   for (const [x, z, r] of [[-2.2, 3.9, 0.22], [1.55, 4.3, 0.2], [-1.3, -2.25, 0.22], [2.5, -2.4, 0.2], [-5.05, 2.0, 0.24], [3.85, 3.2, 0.2]]) {
     const y = gy(x, z);
+    if (SHAPES && SHAPES.sn_bush) { G0(L("big"), SHAPES.sn_bush, "keep", [x, y - 0.02, z], x * 4.3, r * 1.15); block(x, z, r * 0.9); continue; }
     G0(L("big"), new THREE.SphereGeometry(r, 10, 7), (x2, y2, z2, ny) => (ny > 0.45 + vnoise(x2 * 20 + x, z2 * 20) * 0.2 ? COL.snow : ny > -0.1 ? 0x4f8f68 : COL.firD), [x, y + r * 0.55, z], 0, [1, 0.75, 1]);
     for (let k = 0; k < 5; k++) { const a = k * 1.4 + x; G0(L("small"), new THREE.SphereGeometry(0.026, 6, 4), 0xd8333a, [x + Math.cos(a) * r * 0.8, y + r * 0.5, z + Math.sin(a) * r * 0.8]); }
     block(x, z, r * 0.9);

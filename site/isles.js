@@ -7,9 +7,9 @@
 //   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=60";
-import { buildNav } from "./navgrid.js?v=60";
-import { ISLES } from "./lifedata.js?v=60";
+import { buildFarIsland } from "./events3d.js?v=61";
+import { buildNav } from "./navgrid.js?v=61";
+import { ISLES } from "./lifedata.js?v=61";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
@@ -268,7 +268,7 @@ export function createIsle(kind, ctx) {
 
   /* ---------------- 樱花岛 2.0（v21）：神社、千本鸟居、茶屋、锦鲤池、太鼓桥、竹林、小卖部 */
   function sakuraLand() {
-    const sk = ctx.buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    const sk = ctx.buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
     let state = null, tied = 0;
     return moduleLand(sk, {
       nodes: (S2) => [["petal1", S2.picnic], ["petal2", S2.residents[0] || S2.photo || S2.koiFeed], ["matcha", S2.teaDoor]],
@@ -300,7 +300,7 @@ export function createIsle(kind, ctx) {
 
   /* ---------------- 雪岛 2.0（v25）：北欧小雪村 —— 冰湖冰钓、雪橇道、热可可屋 + 篝火、雪人、极光、冬日小铺 */
   function snowLand() {
-    const sn = ctx.buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    const sn = ctx.buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
     let L = null;
     const land = moduleLand(sn, {
       nodes: (S2) => [["berry1", S2.residents[1] || S2.shop], ["berry2", S2.aurora || S2.residents[0]], ["milk", S2.cabinDoor]],
@@ -330,7 +330,7 @@ export function createIsle(kind, ctx) {
 
   /* ---------------- 火山岛 2.0（v25）：热带火山岛 —— 化石挖掘 + 骨架展台、熔岩烧烤、温泉、提基小铺 */
   function volcLand() {
-    const vo = ctx.buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+    const vo = ctx.buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
     return moduleLand(vo, {
       nodes: (S2) => [["chili1", S2.grill], ["chili2", S2.residents[0] || S2.photo], ["cocoa", S2.spring]],
       natives: ["parrot", "capybara", "trike"],
