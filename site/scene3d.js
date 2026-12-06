@@ -10,7 +10,7 @@ import { createDecor, encodePos } from "./decor3d.js?v=50";
 import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=50";
 import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=50";
 import { setAmbient, ambientFx } from "./ambient.js?v=50";
-import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K } from "./island3d.js?v=50";
+import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K, V26 } from "./island3d.js?v=50";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
 import { buildNav } from "./navgrid.js?v=50";
 import { createBatcher } from "./batch3d.js?v=50";
@@ -130,7 +130,7 @@ const W = createWorld({ scene, world, toon, outlined, tag, models: ISLE_MODELS }
 { const sp = W.splash; W.splash = (p, big) => { sp(p, big); ambientFx("plop"); }; } // v32：浮漂落水 / 点海面时"咚"一声
 // 寻路网格（v19）：空闲时分批算好；算好之前角色还是老办法（中间那块平地上直线走）
 const LADDER_INFO = W.home && W.home.ladder ? { ...W.home.ladder, top: W.heightAt(W.home.ladder.x, W.home.ladder.zTop) } : null;
-const nav = buildNav({ heightAt: W.heightAt, waterAt, SEA_Y, DOCK, BRIDGE, bridgeRot: bridgeRot(), ladder: LADDER_INFO, blockers: [], bounds: { x0: -6.2 * K, z0: -7.0 * K, x1: 6.2 * K, z1: 6.8 * K } });
+const nav = buildNav({ heightAt: W.heightAt, waterAt, SEA_Y, DOCK, BRIDGE, bridgeRot: bridgeRot(), ladder: LADDER_INFO, blockers: [], bounds: { x0: -6.2 * K, z0: -7.9 * K, x1: 6.2 * K, z1: 6.8 * K } });
 // 风景里不动的小东西合批（?nobatch 关掉，排查用）；减少动态效果的设置下什么都不动，也就不用合
 const batcher = createBatcher(W.env, { enabled: !params.has("nobatch") && !REDUCED });
 // v37 会动的东西（角色、床、树、出货箱……）也合批：零件矩阵每帧写贴图，几百次 draw call → 几十次（?norigid 关掉对比）
@@ -988,7 +988,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 function navBlockers() {
   const list = [{ x: tree.position.x, z: tree.position.z, r: 0.5 }, { x: bed.position.x, z: bed.position.z, r: 0.8 }, { x: lamp.position.x, z: lamp.position.z, r: 0.16 }, { x: vase.position.x, z: vase.position.z, r: 0.2 },
     { x: 2.95 * K, z: 1.75 * K, r: 0.42 }, { x: HOME.x, z: HOME.z, r: 0.45 }, { x: FARM.x, z: FARM.z, r: 0.9 },
-    ...(W.grove || []).map(([x, z]) => ({ x, z, r: 0.32 })), { x: 4.05, z: -0.15, r: 0.2 }]; // v26：小树林的树和树桩 // 最后一个：菜地（站在边上照顾，别踩上去）
+    ...(W.grove || []).map(([x, z]) => ({ x, z, r: 0.32 })), { x: 4.05 * V26, z: -0.15 * V26, r: 0.2 }]; // v26：小树林的树和树桩 // 最后一个：菜地（站在边上照顾，别踩上去）
   for (const g of decor.groups()) if (g.visible && g.parent) list.push({ x: g.position.x, z: g.position.z, r: 0.26 });
   if (loop3d) list.push(...loop3d.blockers());
   return list;
@@ -1354,7 +1354,7 @@ if (quality) applyQuality(false); // 上次在这台设备上降过档（尺寸�
 
 // ?perf：右上角显示帧率 / 绘制次数 / 三角形数（?perf=max 不限 45fps，看极限）。平时不开，零开销。
 const PERF = params.has("perf"), PERF_MAX = params.get("perf") === "max";
-if (PERF) { window.__scene = scene; window.__renderer = renderer; window.__camera = camera; window.__controls = controls; window.__THREE = THREE; window.__isle = () => isleNow; window.__go = (id) => goToSpot(id); window.__spots = () => hotspots().map((h) => [h.id, +h.at.x.toFixed(2), +h.at.z.toFixed(2)]); window.__me = () => { const p = myLocal(); return p && [+p.x.toFixed(2), +p.z.toFixed(2)]; }; } // 只在 ?perf 下暴露，方便在控制台拆分开销
+if (PERF) { window.__scene = scene; window.__nav = nav; window.__renderer = renderer; window.__camera = camera; window.__controls = controls; window.__THREE = THREE; window.__isle = () => isleNow; window.__go = (id) => goToSpot(id); window.__spots = () => hotspots().map((h) => [h.id, +h.at.x.toFixed(2), +h.at.z.toFixed(2)]); window.__me = () => { const p = myLocal(); return p && [+p.x.toFixed(2), +p.z.toFixed(2)]; }; } // 只在 ?perf 下暴露，方便在控制台拆分开销
 let perfBox = null, perfAcc = { n: 0, gap: 0, js: 0, rd: 0 };
 function perfTick(gap, js, rd) {
   const a = perfAcc;
@@ -1802,7 +1802,7 @@ function hotspots() {
     { id: "gacha", at: new THREE.Vector3(2.95 * K, 0, 1.75 * K), r: 0.95, label: "🎰 扭蛋", use: () => tapEvt({ what: "gacha" }) },
     { id: "bed", at: bed.position.clone(), r: 0.95, label: "🛏 双人床", use: () => tapEvt({ what: "bed" }) },
     ...(W.field ? [{ id: "field", at: new THREE.Vector3(W.field.x, 0, W.field.z), r: 1.0, label: "🌷 闻闻花", use: () => tapEvt({ what: "field" }) }] : []),
-    ...(W.grove && W.grove.length ? [{ id: "grove", at: new THREE.Vector3(4.15, 0, -0.6), r: 1.1, label: "🌲 林间散步", use: () => tapEvt({ what: "grove" }) }] : []),
+    ...(W.grove && W.grove.length ? [{ id: "grove", at: new THREE.Vector3(4.15 * V26, 0, -0.6 * V26), r: 1.1, label: "🌲 林间散步", use: () => tapEvt({ what: "grove" }) }] : []),
     { id: "tree", at: tree.position.clone(), r: 0.95, label: "🌳 摇一摇", use: () => { tapEvt({ what: "tree" }); W.splash && 0; } },
   ];
   if (W.home && W.home.door) { const d = W.home.door.clone().add(new THREE.Vector3(Math.sin(HOME.rotY), 0, Math.cos(HOME.rotY)).multiplyScalar(0.3)); d.y = W.heightAt(d.x, d.z); L.push({ id: "door", at: d, r: 0.8, label: "🚪 进屋", use: () => tapEvt({ what: "house" }) }); }
@@ -1961,7 +1961,7 @@ function editMove(e) {
   if (!p) return;
   world.worldToLocal(p);
   // 只能放在草地平地上（不能放进河里、崖上、海里）
-  if (Math.abs(W.heightAt(p.x, p.z)) > 0.02 || Math.hypot(p.x, p.z) > 4.2) return;
+  if (Math.abs(W.heightAt(p.x, p.z)) > 0.02 || Math.hypot(p.x, p.z) > 4.2 * V26) return;
   edit.sel.position.set(p.x, 0, p.z);
   selRing.position.set(p.x, 0.03, p.z);
   edit.changed[edit.sel.userData.item] = true;

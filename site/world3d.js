@@ -2,7 +2,7 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP } from "./island3d.js?v=50";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=50";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
 import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=50";
 import { cloudGeometry } from "./weather3d.js?v=50";
@@ -35,7 +35,7 @@ export const DOCK = {
 };
 
 // v26 花田（正面偏左的一小块平地）
-export const FIELD = { x: -0.85, z: 3.9, w: 1.4, d: 0.8 };
+export const FIELD = { x: -0.85 * V26, z: 3.9 * V26, w: 1.4, d: 0.8 };
 
 const angDist = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
 const bump = (d, w) => Math.max(0, 1 - (d / w) ** 2);
@@ -524,8 +524,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     }
     return g;
   };
-  for (const [x, z, kind, s] of [[-2.45, -4.35, "r", 1.0], [-0.3, -5.7, "r", 1.05], [2.65, -4.85, "r", 0.85], [-3.0, -4.75, "p", 1.0],
-    [2.3, -5.55, "p", 1.1], [-1.1, -5.6, "p", 0.9], [-2.6, -5.4, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
+  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-1.05, -6.6, "r", 1.05], [3.0, -4.75, "r", 0.85], [-3.2, -5.25, "p", 1.0],
+    [2.4, -6.4, "p", 1.1], [3.05, -5.75, "p", 0.9], [-2.75, -6.1, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
     const t = models && !tint ? model(kind === "r" ? ["tree_a", "tree_b", "tree_c"][Math.abs(Math.round(x * 3 + z)) % 3] : "pine")
@@ -640,7 +640,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       transformed.x += sin(uWind*1.9 + ip.x*1.7 + ip.z*1.1) * hh*hh * 0.035;
       transformed.z += cos(uWind*1.5 + ip.z*1.9) * hh*hh * 0.02;`);
   };
-  const TUFTS = 1700; // v37：草密一点，一丛 5 片
+  const TUFTS = 2400; // v37：草密一点，一丛 5 片；v49 岛变大，按面积加到 2400
   // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
   const grass = new THREE.InstancedMesh(models && models.grass_tuft ? models.grass_tuft : tuftGeo, grassMat, TUFTS);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
@@ -648,7 +648,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   let n = 0, seed = 1;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   while (n < TUFTS) {
-    const x = (-4.3 + rnd() * 8.6) * K, z = (-6.2 + rnd() * 10.2) * K;
+    const x = (-4.5 + rnd() * 9.0) * K, z = (-7.1 + rnd() * 11.1) * K;
     const h = mainHeight(x, z);
     const onMeadow = Math.abs(h) < 0.004 && isl.meadowSD(x, z) < -0.15;
     const onUpper = h > 1.45 && isl.upperSD(x, z) < -0.25;
@@ -737,7 +737,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   }
   // 小树林：右边草地边上一排圆树 + 两棵松树，树下几朵蘑菇、一截树桩（不能走进去，见 scene3d navBlockers）
   const GROVE = [[4.45, -2.05, "r", 0.95], [4.85, -1.3, "p", 1.0], [4.4, -0.55, "r", 1.05], [4.85, 0.2, "r", 0.85], [4.5, 0.95, "p", 0.9], [3.95, -1.45, "r", 0.75]]
-    .filter(([x, z]) => Math.abs(mainHeight(x, z)) < 0.03);
+    .map(([x, z, k, s]) => [x * V26, z * V26, k, s]).filter(([x, z]) => Math.abs(mainHeight(x, z)) < 0.03);
   {
     const SEASON_TREE = { autumn: [0xe9a03b, 0xf2c14e], spring: [0xf7a8c4, 0xffc4d8] }[SEASON];
     const g = new THREE.Group();
@@ -754,13 +754,13 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     const stump = mk(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 10), 0x9a6a43, 0.02);
     const ring = mk(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 10), 0xe2b98a, 0.006);
     ring.position.y = 0.105; stump.add(ring);
-    stump.position.set(4.05, 0.1, -0.15);
+    stump.position.set(4.05 * V26, 0.1, -0.15 * V26);
     g.add(stump);
     for (const [x, z, c] of [[4.2, -1.75, 0xff6f6f], [4.6, 0.55, 0xffa36b], [4.15, -0.95, 0xff6f6f]]) {
       const cap = mk(new THREE.SphereGeometry(0.07, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), c, 0.012);
       const st2 = mk(new THREE.CylinderGeometry(0.025, 0.03, 0.07, 6), 0xfff4e6, 0.008);
       st2.position.y = 0.035; cap.position.y = 0.065; st2.add(cap);
-      st2.position.set(x, 0, z);
+      st2.position.set(x * V26, 0, z * V26);
       g.add(st2);
     }
     env.add(tag(g, "grove"));
