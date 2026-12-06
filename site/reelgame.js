@@ -2,7 +2,7 @@
 // 右手边一条竖着的水道：鱼在里面上下乱窜，按住屏幕任意地方让绿色的"网"往上浮，松开往下沉。
 // 鱼在网里时进度条涨，不在就掉；涨满 = 钓到，掉光 = 跑了。全程没脱网 = 完美（+1⭐）。
 // 用墙钟计时（手机掉帧时不会变慢）。返回 Promise<{ ok, perfect }>。
-import { skillLevel } from "./lifedata.js?v=53";
+import { skillLevel } from "./lifedata.js?v=54";
 
 const DIFF = { rare: 0.32, epic: 0.58, legend: 0.82 };
 const NAME = { rare: "稀有", epic: "史诗", legend: "传说" };
@@ -11,7 +11,10 @@ export function reelGame({ emoji = "🐟", name = "", rarity = "rare", who = "me
   const diff = DIFF[rarity] ?? 0.4;
   let lv = 0;
   try { const st = window.NEST_LIFE && window.NEST_LIFE.state(); lv = skillLevel(((st && st.skill && st.skill[who]) || {}).fish || 0); } catch (e) { /* 没有就 0 级 */ }
-  const zoneH = Math.min(0.38, 0.31 - 0.1 * diff + 0.012 * lv); // 网的高度（占水道的比例），钓鱼等级越高越宽
+  // v54 小猫（her）那边放宽：网更长、鱼游得慢一些、少乱窜，进度涨得快掉得慢、开局多给一截；恐龙（me）保持原样
+  const easy = who === "her";
+  const md = easy ? diff * 0.8 : diff; // 鱼的"难"：只影响游法
+  const zoneH = easy ? Math.min(0.44, 0.35 - 0.08 * diff + 0.012 * lv) : Math.min(0.38, 0.31 - 0.1 * diff + 0.012 * lv); // 网的高度（占水道的比例），钓鱼等级越高越宽
   const firstTime = !localStorage.getItem("nest.reelSeen");
   try { localStorage.setItem("nest.reelSeen", "1"); } catch (e) { /* 无痕模式 */ }
 
@@ -33,7 +36,7 @@ export function reelGame({ emoji = "🐟", name = "", rarity = "rare", who = "me
   addEventListener("keydown", key); addEventListener("keyup", key);
 
   // 状态：都在 0–1（水道底部 = 0）
-  let z = 0, v = 0, f = 0.5, ft = 0.5, fv = 0, nextT = 0, p = 0.3, perfect = true, inZone = false, lastTick = 0;
+  let z = 0, v = 0, f = 0.5, ft = 0.5, fv = 0, nextT = 0, p = easy ? 0.38 : 0.3, perfect = true, inZone = false, lastTick = 0;
   const t0 = performance.now();
   let last = t0;
   return new Promise((resolve) => {
@@ -58,17 +61,17 @@ export function reelGame({ emoji = "🐟", name = "", rarity = "rare", who = "me
       if (z > 1 - zoneH) { z = 1 - zoneH; v = Math.min(0, v); }
       // 鱼：隔一会儿换一个目标点游过去；越难的鱼换得越勤、游得越快，偶尔猛地窜一下
       if (t > nextT) {
-        const dart = Math.random() < diff * 0.45;
-        ft = dart ? (f > 0.5 ? Math.random() * 0.25 : 0.75 + Math.random() * 0.25) : Math.max(0.03, Math.min(0.97, f + (Math.random() - 0.5) * (0.4 + diff * 0.8)));
-        nextT = t + (dart ? 0.5 : 0.7 + Math.random() * (1.6 - diff * 1.1));
+        const dart = Math.random() < md * 0.45;
+        ft = dart ? (f > 0.5 ? Math.random() * 0.25 : 0.75 + Math.random() * 0.25) : Math.max(0.03, Math.min(0.97, f + (Math.random() - 0.5) * (0.4 + md * 0.8)));
+        nextT = t + (dart ? 0.5 : 0.7 + Math.random() * (1.6 - md * 1.1));
       }
-      const spd = 0.6 + diff * 1.9;
+      const spd = 0.6 + md * 1.9;
       fv += ((ft - f) * spd * 4 - fv * 2.2) * dt; // 弹簧 + 阻尼：游过去、晃一下停住
       f = Math.max(0.02, Math.min(0.98, f + fv * dt));
       // 进度
       inZone = f >= z && f <= z + zoneH;
       if (t > 0.4) {
-        p += inZone ? (0.3 - diff * 0.08) * dt : -(0.17 + diff * 0.12) * dt;
+        p += inZone ? (0.3 - diff * 0.08) * (easy ? 1.15 : 1) * dt : -(0.17 + diff * 0.12) * (easy ? 0.8 : 1) * dt;
         if (!inZone && t > 0.8) perfect = false;
       }
       // 画
