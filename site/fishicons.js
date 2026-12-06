@@ -1,7 +1,7 @@
 // 鱼的小图：发布前拍好的图集（fishatlas.webp，tools/fishatlas/build.js 生成），用 CSS 背景切出一格。
 // 不用现场 3D 渲染，打开图鉴、钓到鱼、翻背包都是零开销。剪影（还没钓到的）= 同一格 + CSS 滤镜压黑。
 // 普通脚本（social.js）没法 import，这里顺手挂到 window.NEST_FISHICON。
-import { ATLAS } from "./fishatlas.js?v=60";
+import { ATLAS } from "./fishatlas.js?v=61";
 
 const IDX = new Map(ATLAS.ids.map((id, i) => [id, i]));
 export const hasFishIcon = (id) => IDX.has(id);

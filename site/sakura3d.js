@@ -11,7 +11,7 @@
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createFoliage } from "./foliage3d.js?v=60";
+import { createFoliage } from "./foliage3d.js?v=61";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -40,6 +40,7 @@ const fbm = (x, y) => vnoise(x, y) * 0.6 + vnoise(x * 2.1 + 5, y * 2.1) * 0.3 + 
 function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
   const keep = color === "keep" && g.attributes.color; // 几何体自己已经带了顶点色（瓦垄等）
+  const ao = g.attributes.ao; // v60 Blender 石头形状：烘焙的 AO，乘到代码的颜色上
   for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && !(keep && k === "color")) g.deleteAttribute(k);
   if (!g.attributes.normal) g.computeVertexNormals();
   const pos = g.attributes.position, nrm = g.attributes.normal, n = pos.count, col = keep ? g.attributes.color.array : new Float32Array(n * 3);
@@ -55,6 +56,7 @@ function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
       col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
     }
   }
+  if (ao && !keep) for (let i = 0; i < n; i++) { const k = ao.getX(i); col[i * 3] *= k; col[i * 3 + 1] *= k; col[i * 3 + 2] *= k; }
   if (!keep) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(n).fill(glow), 1));
   const rr = typeof r === "number" ? [0, r, 0] : r;
@@ -99,7 +101,30 @@ function outlineInstanced(im, outlined, th) {
 function setInstCount(im, n) { im.count = n; if (im.userData.outline) im.userData.outline.count = n; }
 
 // 圆润的石头：球体按噪声鼓包、压扁（和主岛 softRock 一个风格）
+// v60 Blender 模型（tools/blender/isles.py）：去这座岛时才下载，build 时塞进来；没有就用代码画的
+let SHAPES = null;
+const _shapeCache = {};
+// 石头形状（rk_* 圆润、lv_* 一面一面的火山石）：半径 ~1、中心在原点；顶点色只有 AO → 存成 ao 属性，part() 上色后乘上去
+function shapeRock(kind, r, seed, squash) {
+  const name = kind + "_" + "abc"[Math.abs(Math.round(seed * 7)) % 3];
+  let base = _shapeCache[name];
+  if (!base) {
+    const src = SHAPES[name];
+    if (!src) return null;
+    base = src.clone();
+    const c = base.attributes.color, a = new Float32Array(c.count);
+    for (let i = 0; i < c.count; i++) a[i] = c.getX(i);
+    base.deleteAttribute("color");
+    base.setAttribute("ao", new THREE.BufferAttribute(a, 1));
+    _shapeCache[name] = base;
+  }
+  const g = base.clone();
+  g.rotateY(seed * 2.399);
+  g.scale(r, r * squash, r);
+  return g;
+}
 function softRock(r, seed = 1, squash = 0.75, seg = 10) {
+  if (SHAPES) { const m = shapeRock("rk", r, seed, squash); if (m) return m; }
   const g = new THREE.SphereGeometry(1, seg, Math.max(6, seg - 3));
   const p = g.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
@@ -421,6 +446,11 @@ function pondMat(U) {
 /* ================================================================ 小件（岛上用、主岛装饰也用） */
 // 石灯笼（春日式）：P(列表…) 局部坐标里画，原点在地面
 function toroParts(P, list, s = 1) {
+  if (SHAPES && SHAPES.sk_toro) { // Blender 石灯笼（蕨手笠、竿上中节、青苔）；火袋里发光的芯还是代码画
+    P(list, SHAPES.sk_toro, "keep", [0, 0, 0], 0, s);
+    P(list, new THREE.CylinderGeometry(0.082 * s, 0.082 * s, 0.13 * s, 6), 0xfff0c4, [0, 0.585 * s, 0], 0, 1, 1.15);
+    return 0.585 * s;
+  }
   const S = COL.stone, D = COL.stoneD;
   P(list, new THREE.CylinderGeometry(0.17 * s, 0.19 * s, 0.07 * s, 6), D, [0, 0.035 * s, 0]);
   P(list, new THREE.CylinderGeometry(0.12 * s, 0.15 * s, 0.06 * s, 6), S, [0, 0.1 * s, 0]);
@@ -434,6 +464,11 @@ function toroParts(P, list, s = 1) {
 }
 // 木头柱灯（行灯）
 function andonParts(P, list) {
+  if (SHAPES && SHAPES.sk_andon) { // Blender 木架 + 屋顶；纸罩（夜里亮）还是代码画
+    P(list, SHAPES.sk_andon, "keep");
+    P(list, new THREE.BoxGeometry(0.165, 0.2, 0.165), COL.paper, [0, 0.765, 0], 0, 1, 1);
+    return 0.76;
+  }
   P(list, new THREE.BoxGeometry(0.06, 0.62, 0.06), COL.woodD, [0, 0.31, 0]);
   P(list, new THREE.BoxGeometry(0.22, 0.03, 0.22), COL.woodD, [0, 0.635, 0]);
   P(list, new THREE.BoxGeometry(0.17, 0.21, 0.17), COL.paper, [0, 0.76, 0], 0, 1, 1);
@@ -481,7 +516,8 @@ function fenceParts(list, ax, az, bx, bz, yOf, { posts = true } = {}) {
 }
 
 /* ================================================================ 主函数 */
-export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85 } = {}) {
+export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
+  if (models) SHAPES = models;
   const SY = SEA_Y;
   const T = makeTerrain(SY);
   const { heightAt, landH, waterAt } = T;
@@ -1144,6 +1180,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   // 松树：弯弯的树干 + 一层层扁扁的松针团
   function pine(x, z, s, seed) {
     const P = at(x, heightAt(x, z), z, seed, s), B = L("big");
+    if (SHAPES && SHAPES.sk_pine) { P(B, SHAPES.sk_pine, "keep"); block(x, z, 0.18 * s); return; }
     P(B, new THREE.CylinderGeometry(0.08, 0.13, 0.8, 8), 0x7a5a48, [0.05, 0.4, 0], [0, 0, -0.18]);
     P(B, new THREE.CylinderGeometry(0.06, 0.08, 0.7, 8), 0x7a5a48, [0.25, 1.05, 0], [0, 0, 0.35]);
     P(B, new THREE.CylinderGeometry(0.03, 0.05, 0.6, 6), 0x7a5a48, [-0.12, 1.05, 0.1], [0.3, 0, 0.9]);
@@ -1155,6 +1192,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   // 杜鹃球（修剪成圆团的灌木，开着粉花）
   const azalea = (x, z, r) => {
     const y = heightAt(x, z);
+    if (SHAPES && SHAPES.sk_azalea) { G0(L("big"), SHAPES.sk_azalea, "keep", [x, y - 0.02, z], x * 5.1, r * 0.95); if (r > 0.2) block(x, z, r * 0.9); return; }
     G0(L("big"), new THREE.SphereGeometry(r, 10, 7), (x2, y2, z2, ny) => (vnoise(x2 * 22 + x * 3, z2 * 22 + y2 * 9) > 0.25 && ny > -0.2 ? 0xff9fc0 : ny > 0.3 ? 0x7dbd66 : 0x63a453), [x, y + r * 0.55, z], 0, [1, 0.72, 1]);
     if (r > 0.2) block(x, z, r * 0.9);
   };
