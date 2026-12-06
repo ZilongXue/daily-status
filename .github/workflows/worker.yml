@@ -30,4 +30,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "::error::还没在仓库 secrets 里加 CLOUDFLARE_API_TOKEN"; exit 1; fi
+          # 先检查 token 本身（不打印 token）：有效性 + 它能看到哪些账号
+          echo "token 长度: ${#CLOUDFLARE_API_TOKEN}（首尾空白会导致失败）"
+          curl -s https://api.cloudflare.com/client/v4/user/tokens/verify -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | jq -c '{success, status: .result.status, errors}'
+          curl -s https://api.cloudflare.com/client/v4/accounts -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" | jq -c '{success, accounts: [.result[]? | {name, id_matches: (.id == env.CLOUDFLARE_ACCOUNT_ID)}], errors}'
           npx wrangler deploy
