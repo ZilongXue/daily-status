@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft", "cliff_a", "cliff_b", "cliff_c", "pebble_a", "pebble_b", "pebble_c"];
+const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft", "cliff_a", "cliff_b", "cliff_c", "pebble_a", "pebble_b", "pebble_c", "bin_body", "bin_lid", "wishboard", "ws_sign", "m_jar", "m_smoker", "m_jam", "m_hive", "stump", "mush_red", "mush_orange", "ladder_rail", "ladder_rung", "step_stone"];
 export async function loadIsleModels(v = "") {
   const L = new GLTFLoader(), out = {};
   await Promise.all(NAMES.map(async (n) => {
