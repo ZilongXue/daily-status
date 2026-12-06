@@ -1,4 +1,4 @@
-// 参数化的"鱼生成器"（Three.js r170）：渔获的 Q 版模型。v48 起真实鱼类改用 fishv2.js + fishlooks.js（见 buildFish），这里剩虾蟹水母、杂物等。
+// 参数化的"鱼生成器"（Three.js r170）：渔获的 Q 版模型。v50 起真实鱼类改用 fishv2.js + fishlooks.js（见 buildFish），这里剩虾蟹水母、杂物等。
 // - 15 种老渔获直接交给 fish3d.js 的 buildCatch（手工模型）。
 // - 45 种新渔获 = 原型（archetype）+ 参数 + 小配件（extras），外观表 G 在本文件里（玩法数据在 fishdata.js）。
 // 约定和 buildCatch 一样：会游的鱼头朝 +x、侧面 +z；物件正面朝 +z；最长边约 0.5，包围盒居中。
@@ -6,10 +6,10 @@
 //       每条鱼 ≤ 8 个 draw call（含描边）。材质按 toon 函数缓存在模块里，多条鱼共用。
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildCatch, CATCH, swim, shine } from "./fish3d.js?v=48";
-import { FISH } from "./fishdata.js?v=48";
-import { buildFishV2 } from "./fishv2.js?v=48";
-import { LOOKS } from "./fishlooks.js?v=48";
+import { buildCatch, CATCH, swim, shine } from "./fish3d.js?v=50";
+import { FISH } from "./fishdata.js?v=50";
+import { buildFishV2 } from "./fishv2.js?v=50";
+import { LOOKS } from "./fishlooks.js?v=50";
 
 /* ================================================================ 小工具 */
 const TAU = Math.PI * 2;
@@ -1437,7 +1437,7 @@ function buildGen(id, F, { toon, outlined }) {
 // 和 fish3d.js 的 buildCatch 同一个返回约定：{ root, sway, body, tail, fins, eyes, sparkles, glowMats, swims, size, kind, id, ... }
 // 老的 15 种直接用 buildCatch；未知 id → 小鲫鱼。
 export function buildFish(id, deps) {
-  // v48：真实鱼类的新模型（外观表 fishlooks.js），虾蟹水母、杂物等还走下面的老模型
+  // v50：真实鱼类的新模型（外观表 fishlooks.js），虾蟹水母、杂物等还走下面的老模型
   if (LOOKS[id] && FISH[id]) {
     const o = buildFishV2(LOOKS[id], deps);
     o.id = id;
