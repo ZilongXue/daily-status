@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fish v2 preview</title>
+<link rel="icon" href="data:,">
+<style>
+  html, body { margin: 0; background: #d4f0fb; font: 14px system-ui, "PingFang SC", sans-serif; color: #345; }
+  h2 { margin: 14px 16px 4px; font-size: 18px; }
+  .grid { display: grid; grid-template-columns: 110px repeat(6, 1fr); gap: 8px; padding: 8px 16px 16px; align-items: center; }
+  .lab { font-weight: 600; text-align: right; padding-right: 6px; }
+  .card { background: rgba(255,255,255,.8); border-radius: 14px; text-align: center; padding: 6px 4px; }
+  .card img { width: 100%; max-width: 200px; aspect-ratio: 1; display: block; margin: 0 auto; }
+  .n { font-size: 14px; font-weight: 600; } .sub { font-size: 11px; color: #789; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js", "three/addons/": "./vendor/addons/" } }
+</script>
+</head>
+<body>
+<div id="out"></div>
+<script type="module">
+import * as THREE from "three";
+import { buildFish } from "./fishgen3d.js?v=43";
+import { swim } from "./fish3d.js?v=43";
+import { buildFishV2, V2_IDS } from "./fishv2.js";
+import { FISH } from "./fishdata.js?v=43";
+
+// 和 scene3d.js v41 一样的柔和 toon（不描边）
+const grad = new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = THREE.LinearFilter; grad.needsUpdate = true;
+const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
+const outlined = (m) => m;
+const deps = { toon, outlined };
+
+const S = +(new URLSearchParams(location.search).get("s") || 400);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setSize(S, S); renderer.setPixelRatio(1);
+const scene = new THREE.Scene();
+scene.add(new THREE.HemisphereLight(0xe3f4ff, 0x9ab08a, 1.9));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(3, 6, 5); scene.add(sun);
+const fill = new THREE.DirectionalLight(0xffffff, 0.5); fill.position.set(0.5, 0.3, 1); scene.add(fill);
+const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 20);
+
+function shot(o, dir) {
+  scene.add(o.root);
+  swim(o, 0.42, 1);
+  o.root.updateMatrixWorld(true);
+  const sp = new THREE.Box3().setFromObject(o.root).getBoundingSphere(new THREE.Sphere()); sp.radius *= 0.8;
+  const d = sp.radius / Math.sin(THREE.MathUtils.degToRad(14)) * 1.02;
+  cam.position.copy(sp.center).addScaledVector(dir.clone().normalize(), d);
+  cam.lookAt(sp.center);
+  renderer.render(scene, cam);
+  const url = renderer.domElement.toDataURL("image/png");
+  scene.remove(o.root);
+  return url;
+}
+const views = { "3/4": new THREE.Vector3(0.5, 0.32, 1), "正侧面": new THREE.Vector3(0, 0.08, 1) };
+const ids = new URLSearchParams(location.search).get("ids")?.split(",") || V2_IDS;
+const out = document.getElementById("out");
+for (const [vn, dir] of Object.entries(views)) {
+  const h = document.createElement("h2"); h.textContent = vn; out.appendChild(h);
+  const g = document.createElement("div"); g.className = "grid"; g.style.gridTemplateColumns = `110px repeat(${ids.length}, 1fr)`; out.appendChild(g);
+  for (const [rowName, make] of [["现在", (id) => buildFish(id, deps)], ["新设计", (id) => buildFishV2(id, deps)]]) {
+    const l = document.createElement("div"); l.className = "lab"; l.textContent = rowName; g.appendChild(l);
+    for (const id of ids) {
+      const c = document.createElement("div"); c.className = "card";
+      const img = new Image(); img.src = shot(make(id), dir);
+      c.appendChild(img);
+      c.insertAdjacentHTML("beforeend", `<div class="n">${FISH[id].name}</div>`);
+      g.appendChild(c);
+    }
+  }
+}
+window.__done = true;
+</script>
+</body>
+</html>
