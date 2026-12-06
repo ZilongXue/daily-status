@@ -2,10 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=36";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=37";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=36";
-import { cloudGeometry } from "./weather3d.js?v=36";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=37";
+import { cloudGeometry } from "./weather3d.js?v=37";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=37";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -441,25 +442,53 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   updaters.push((t) => water.update(t));
 
   /* ------------------------------------------------------------ 高台上的树 */
+  // v37 蓬松树：树干 + 两根枝杈，树冠是几团"芯" + 外面一层叶簇卡片（foliage3d，所有树一次绘制）
+  const foliage = createFoliage({ toon, parent: env, snowU });
+  updaters.push((t) => foliage.tick(t));
+  const dim = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex();
   const roundTree = (r, c1, c2) => {
     const g = new THREE.Group();
-    const tr = mk(new THREE.CylinderGeometry(0.07, 0.11, 0.6, 7), 0x8a5a3b, 0.02);
-    tr.position.y = 0.3;
+    const tr = mk(new THREE.CylinderGeometry(0.06, 0.12, 0.75, 8), 0x7d5236, 0.02);
+    tr.position.y = 0.37;
     g.add(tr);
-    for (const [dx, dy, dz, rr, c] of [[0, 0.85, 0, r, c1], [r * 0.55, 0.72, r * 0.2, r * 0.7, c2], [-r * 0.5, 0.75, r * 0.15, r * 0.68, c2], [0.05, 1.1, -r * 0.3, r * 0.65, c1]]) {
-      const m = mk(new THREE.SphereGeometry(rr, 14, 10), c, 0.03);
-      m.position.set(dx, dy, dz); m.scale.y = 0.88;
+    for (const [a, len] of [[0.7, 0.32], [-0.8, 0.28]]) {
+      const b = mk(new THREE.CylinderGeometry(0.025, 0.045, len, 6), 0x7d5236, 0.012);
+      b.position.set(Math.sin(a) * len * 0.45, 0.62 + len * 0.3, 0); b.rotation.z = -a; g.add(b);
+    }
+    g.userData.clusters = [];
+    for (const [dx, dy, dz, rr, c] of [[0, 0.95, 0, r, c1], [r * 0.62, 0.8, r * 0.2, r * 0.72, c2], [-r * 0.58, 0.82, r * 0.15, r * 0.7, c2], [0.05, 1.25, -r * 0.3, r * 0.66, c1], [-0.1, 0.85, r * 0.55, r * 0.6, c1]]) {
+      const m = canopyCore(toon, rr, c);
+      m.position.set(dx, dy, dz);
       g.add(m);
+      g.userData.clusters.push([new THREE.Vector3(dx, dy, dz), rr, leafCols(c)]);
     }
     return g;
+  };
+  // 树放好位置以后，把它的树冠团换算到 env 坐标，铺叶片
+  const leafify = (t) => {
+    if (!t.userData.clusters) return;
+    t.updateWorldMatrix(true, false); env.updateWorldMatrix(true, false);
+    const inv = new THREE.Matrix4().copy(env.matrixWorld).invert(), m = new THREE.Matrix4().multiplyMatrices(inv, t.matrixWorld);
+    const sc = new THREE.Vector3().setFromMatrixScale(m).x;
+    for (const [c, r, cols] of t.userData.clusters) foliage.cluster(c.clone().applyMatrix4(m), r * sc, cols);
   };
   const pine = (h, c) => {
     const g = new THREE.Group();
     const tr = mk(new THREE.CylinderGeometry(0.05, 0.08, 0.3, 6), 0x8a5a3b, 0.015);
     tr.position.y = 0.15; g.add(tr);
-    for (let i = 0; i < 3; i++) {
-      const cn = mk(new THREE.ConeGeometry(0.42 - i * 0.1, h * 0.45, 9), c, 0.025);
-      cn.position.y = 0.35 + i * h * 0.24; g.add(cn);
+    // v37：四层，每层下沿一圈锯齿往下垂，下面的层暗、上面亮
+    for (let i = 0; i < 4; i++) {
+      const r0 = 0.46 - i * 0.09, hh = h * (0.4 - i * 0.03);
+      const geo = new THREE.ConeGeometry(r0, hh, 14, 1);
+      const pos = geo.attributes.position;
+      for (let v = 0; v < pos.count; v++) {
+        if (pos.getY(v) > -hh / 2 + 1e-4) continue;
+        const a = Math.atan2(pos.getZ(v), pos.getX(v)), k = Math.round(((a + Math.PI) / (Math.PI * 2)) * 14) % 2 ? 0.8 : 1.05;
+        pos.setX(v, pos.getX(v) * k); pos.setZ(v, pos.getZ(v) * k); pos.setY(v, pos.getY(v) - (k > 1 ? 0.06 : 0));
+      }
+      geo.computeVertexNormals();
+      const cn = mk(geo, new THREE.Color(c).multiplyScalar(0.78 + i * 0.1).getHex(), 0.022);
+      cn.position.y = 0.32 + i * h * 0.2; cn.rotation.y = i * 0.7; g.add(cn);
     }
     return g;
   };
@@ -472,6 +501,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     t.scale.setScalar(s);
     t.rotation.y = x * 3;
     env.add(t);
+    leafify(t);
   }
 
   /* ------------------------------------------------------------ 高台上的小木屋 + 木梯 + 踏脚石（home3d.js） */
@@ -513,21 +543,33 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   env.add(tag(dock, "dock"));
 
   /* ------------------------------------------------------------ 草丛（实例化，跟着风摆） */
-  const blade = new THREE.ConeGeometry(0.035, 0.24, 3);
-  blade.translate(0, 0.12, 0);
-  const tuftGeo = mergeGeometries([0, 1, 2].map((i) => {
-    const g = blade.clone(); const a = (i / 3) * Math.PI * 2;
-    g.rotateZ(0.28); g.rotateY(a); g.scale(1, 0.8 + i * 0.15, 1);
+  // v37：草叶是一条弯弯的、越往上越细的叶片（4 段），一丛 5 片往外散开；根部暗、叶尖亮，和地面接得上
+  const blade = (() => {
+    const g = new THREE.BufferGeometry(), P = [], I = [], SEG = 4, H = 0.27, W0 = 0.05;
+    for (let i = 0; i <= SEG; i++) {
+      const k = i / SEG, w = W0 * (1 - k) * (1 - k * 0.15), y = H * k, bend = 0.09 * k * k;
+      P.push(-w / 2, y, bend, w / 2, y, bend);
+      if (i < SEG) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    }
+    g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+    // 法线统一朝上偏外，草丛整体受光更柔和，不会一片亮一片黑
+    const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 0.85, 0.5);
+    return g;
+  })();
+  const tuftGeo = mergeGeometries([0, 1, 2, 3, 4].map((i) => {
+    const g = blade.clone(); const a = (i / 5) * Math.PI * 2 + (i % 2) * 0.4;
+    g.rotateX(-0.12 - (i % 3) * 0.08); g.rotateY(a); g.scale(1, 0.75 + ((i * 37) % 5) * 0.1, 1);
     return g;
   }));
-  const grassMat = toon(0xffffff);
+  const grassMat = toon(0xffffff, { side: THREE.DoubleSide });
   const windU = { value: 0 };
   grassMat.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = windU;
     sh.uniforms.uSnow = snowU;
-    sh.fragmentShader = "uniform float uSnow;\n" + sh.fragmentShader.replace("#include <color_fragment>",
-      "#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow);");
-    sh.vertexShader = "uniform float uWind;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <color_fragment>",
+      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.68, 1.18, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
+    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+      vH = clamp(position.y / 0.3, 0., 1.);
       vec3 ip = vec3(0.);
       #ifdef USE_INSTANCING
         ip = instanceMatrix[3].xyz;
@@ -536,10 +578,10 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
       transformed.x += sin(uWind*1.9 + ip.x*1.7 + ip.z*1.1) * hh*hh * 0.035;
       transformed.z += cos(uWind*1.5 + ip.z*1.9) * hh*hh * 0.02;`);
   };
-  const TUFTS = 460; // v26：岛大了，草也多一点
+  const TUFTS = 1700; // v37：草密一点，一丛 5 片
   const grass = new THREE.InstancedMesh(tuftGeo, grassMat, TUFTS);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
-  const gc = [0x5aa955, 0x68b85e, 0x7bc56a, 0x4c9a4c].map((c) => new THREE.Color(c));
+  const gc = [0x63b45a, 0x72c264, 0x84cc6c, 0x58a852, 0x8fd073].map((c) => new THREE.Color(c));
   let n = 0, seed = 1;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   while (n < TUFTS) {
@@ -551,7 +593,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     if (isl.riverD(x, z) < 0.65 || Math.hypot(x - POOL.x, z - POOL.z) < 1.0) continue;
     // 成片地长：噪声低的地方空着（草坪），高的地方一丛挨一丛；小路、踏脚石、小木屋周围不长
     const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
-    if (clump < 0.5 || (clump < 0.6 && rnd() < 0.6)) continue;
+    if (clump < 0.33 || (clump < 0.46 && rnd() < 0.5)) continue;
     if (lineD(x, z, STONE_PATH) < 0.32 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
     if (Math.hypot(x - HOME.x, z - HOME.z) < 0.85) continue;
     const r = Math.hypot(x, z);
@@ -560,7 +602,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     if (Math.abs(x - FIELD.x) < FIELD.w / 2 + 0.25 && Math.abs(z - FIELD.z) < FIELD.d / 2 + 0.25) continue; // 花田
     ps.set(x, h, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
-    const s = 0.7 + rnd() * 0.7;
+    const s = 0.75 + rnd() * 0.6;
     sc.set(s, s * (0.8 + rnd() * 0.5), s);
     grass.setMatrixAt(n, m4.compose(ps, q, sc));
     grass.setColorAt(n, gc[n % gc.length]);
@@ -574,14 +616,17 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   /* ------------------------------------------------------------ 小灌木 */
   for (const [x, z, s] of [[-3.75, 0.35, 0.9], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-0.35, -4.0, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
     const b = new THREE.Group();
+    b.userData.clusters = [];
     for (const [dx, dy, dz, r, c] of [[0, 0.2, 0, 0.3, 0x5fae5f], [0.24, 0.14, 0.06, 0.22, 0x6fc06a], [-0.2, 0.13, 0.08, 0.2, 0x58a85a]]) {
-      const m = mk(new THREE.SphereGeometry(r, 12, 9), c, 0.025);
-      m.position.set(dx, dy, dz); m.scale.y = 0.85;
+      const m = canopyCore(toon, r, c);
+      m.position.set(dx, dy, dz);
       b.add(m);
+      b.userData.clusters.push([new THREE.Vector3(dx, dy, dz), r, leafCols(c)]);
     }
     b.position.set(x, mainHeight(x, z), z); b.scale.setScalar(s);
     b.rotation.y = Math.atan2(x, z);
     env.add(b);
+    leafify(b);
   }
 
   /* ------------------------------------------------------------ v26 扩岛新加：花田（正面偏左）+ 小树林（右边沿着草地边） */
@@ -637,6 +682,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
       t.rotation.y = i * 1.7;
       g.add(t);
     });
+    env.add(g); GROVE.length && g.children.forEach(leafify); g.removeFromParent();
     const stump = mk(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 10), 0x9a6a43, 0.02);
     const ring = mk(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 10), 0xe2b98a, 0.006);
     ring.position.y = 0.105; stump.add(ring);
@@ -1008,7 +1054,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     dip = Math.atan2(Math.max(0, camY - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); if (sunWant == null) aimSun();
     if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
   }
-  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE };
+  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU };
 }
 
 function makeGull(mk) {
