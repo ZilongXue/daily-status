@@ -2,8 +2,8 @@
 // 走过去就能做事（scene3d 的 hotspots + window.NEST_ACTIONS），机器做好了头上冒 ✨，出货箱里有东西时冒 🪙。
 // 状态来自 /life（setState），这里只负责摆出来、动起来。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=49";
-import { MACHINES } from "./lifedata.js?v=49";
+import { ISLE_K as K } from "./island3d.js?v=50";
+import { MACHINES } from "./lifedata.js?v=50";
 
 export function createLoop3D(ctx) {
   const { world, toon, outlined, W, DOCK, textSprite, decor, addTappable, walkable } = ctx;
@@ -17,7 +17,7 @@ export function createLoop3D(ctx) {
   let st = null;
 
   // ---------------------------------------------------------------- 出货箱：小屋门口右手边
-  const BIN = new THREE.Vector3(-0.12, 0, -5.28);
+  const BIN = new THREE.Vector3(-0.05 * K, 0, -4.3 * K); // v49：跟着小屋，乘 ISLE_K
   const bin = new THREE.Group();
   {
     const wood = 0xc98f5a, dark = 0x8a5a33;
@@ -40,7 +40,7 @@ export function createLoop3D(ctx) {
   const binMark = sprite("🪙", 0.28); binMark.position.set(0, 0.72, 0); bin.add(binMark);
 
   // ---------------------------------------------------------------- 工坊：菜地后面一排（从镜头看在菜地上方），每种机器一台模型（多台标 ×n）
-  const MZ = -7.3, SLOTS = [0.3, 0.8, 1.3, 1.8];
+  const MZ = -6.2 * K, SLOTS = [0.15, 0.6, 1.05, 1.5].map((x) => x * K); // v49：高台加深后往后挪、间距放宽
   const shed = new THREE.Group();
   {
     // 小木招牌
@@ -49,7 +49,7 @@ export function createLoop3D(ctx) {
     const icon = textSprite("🛠", "#fff", 64); icon.scale.setScalar(0.17); icon.position.set(0, 0.46, 0.06); shed.add(icon);
   }
   shed.scale.setScalar(1.4);
-  put(shed, -0.2, MZ - 0.05, 0.25);
+  put(shed, -0.35 * K, MZ - 0.05, 0.25);
   tagAll(shed, "workshop");
   const MODELS = { jar: buildJar, smoker: buildSmoker, jam: buildJam, hive: buildHive };
   const mach = {};
@@ -128,8 +128,8 @@ export function createLoop3D(ctx) {
       { id: "shipbin", at: standIn(bin, 0.62, 0.25), r: 0.75, label: "📦 出货箱", use: () => open("shipbin") },
       { id: "wishboard", at: standIn(board, 0.85, 0.35), r: 0.85, label: "📜 心愿告示板", use: () => open("wishboard") },
     ];
-    if (st && (st.machines || []).length) L.push({ id: "workshop", at: new THREE.Vector3(-0.55, W.heightAt(-0.55, -6.95), -6.95), r: 1.0, label: "🛠 工坊", use: () => open("workshop") });
-    else L.push({ id: "workshop", at: new THREE.Vector3(-0.55, W.heightAt(-0.55, -6.95), -6.95), r: 0.8, label: "🛠 工坊", use: () => open("workshop") });
+    if (st && (st.machines || []).length) L.push({ id: "workshop", at: new THREE.Vector3(shed.position.x, shed.position.y, MZ + 0.35), r: 1.0, label: "🛠 工坊", use: () => open("workshop") });
+    else L.push({ id: "workshop", at: new THREE.Vector3(shed.position.x, shed.position.y, MZ + 0.35), r: 0.8, label: "🛠 工坊", use: () => open("workshop") });
     const c = cafeAt();
     if (c && st && st.cafe && st.cafe.stage > 0) L.push({ id: "cafe", at: c.add(new THREE.Vector3(0, 0, 0.75)), r: 0.85, label: "☕ 咖啡馆", use: () => open("cafe") });
     return L;
