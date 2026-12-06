@@ -76,7 +76,7 @@
     layout();
   }
 
-  /* ---------------- v36 小手机：☰ 打开是一屏 App 图标，点进去是那一页，左上角 ‹ 回到桌面 */
+  /* ---------------- v36 小岛手机：📱 打开是手机桌面（壁纸、小组件、App、Dock），点进 App 是那一页，‹ / Home 条回桌面 */
   const tabs = $("#tabs");
   if (tabs) for (const b of tabs.querySelectorAll("button")) { // "🏡 小屋" → 图标 + 名字（红点等子元素保留）
     const tn = [...b.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
@@ -87,54 +87,74 @@
     const lb = document.createElement("span"); lb.className = "al"; lb.textContent = m[2];
     b.replaceChild(lb, tn); b.prepend(ic);
   }
-  const phTop = document.createElement("div");
-  phTop.className = "ph-top";
-  phTop.innerHTML = `<span class="ph-clock"></span><b class="ph-title">小岛手机</b><button type="button" class="ph-x" aria-label="关上">✕</button>`;
-  const phBack = document.createElement("div");
-  phBack.className = "ph-back";
-  phBack.innerHTML = `<button type="button" aria-label="返回">‹</button><b></b>`;
-  const phApps = document.createElement("div");
-  phApps.className = "ph-apps";
-  phApps.innerHTML = [["book", "📖", "图鉴"], ["diary", "📔", "日记"], ["map", "🗺", "地图"], ["photo", "📷", "拍照"], ["earn", "❓", "怎么玩"], ["exit", "🖥", "退出全屏"]]
-    .map(([k, i, l]) => `<button type="button" data-ph="${k}"><span class="ai">${i}</span><span class="al">${l}</span></button>`).join("");
-  const phSec = document.createElement("div");
-  phSec.className = "ph-sec"; phSec.textContent = "和对方";
+  const mk = (cls, html) => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; };
+  const app = (k, i, l) => `<button type="button" data-ph="${k}"><span class="ai">${i}</span><span class="al">${l}</span></button>`;
+  // 状态栏：时间 · 灵动岛 · 信号电量
+  const phTop = mk("ph-top", `<span class="ph-clock"></span><i class="ph-island"></i><span class="ph-sys"><i class="sig"><b></b><b></b><b></b><b></b></i><i class="bat"><b></b></i></span>`);
+  const phBack = mk("ph-back", `<button type="button" aria-label="返回">‹</button><b></b><span></span>`);
+  const phDate = mk("ph-date", "");
+  const phApps = mk("ph-apps", [["book", "📖", "图鉴"], ["map", "🗺", "地图"], ["photo", "📷", "拍照"], ["earn", "💡", "怎么玩"], ["exit", "↩️", "普通模式"]].map((a) => app(...a)).join(""));
+  const phDock = mk("ph-dock", [["tab:bag", "🎒", "背包"], ["tab:farm", "🌱", "农场"], ["tab:dock", "🏝", "小岛"], ["diary", "📔", "日记"]].map((a) => app(...a)).join(""));
+  const phHome = mk("ph-homebar", `<i></i>`);
   main.prepend(phTop);
   phTop.after(phBack);
+  phBack.after(phDate);
   if (tabs) { tabs.append(...phApps.children); tabs.after(phApps); } // 和 6 个大标签排在同一个格子里
   else main.append(phApps);
+  main.append(phDock, phHome);
   const phHost = tabs || phApps;
-  const act0 = $("#actions"); if (act0) act0.before(phSec);
-  const clock = () => { const d = new Date(); phTop.querySelector(".ph-clock").textContent = d.toTimeString().slice(0, 5); };
-  clock(); setInterval(clock, 20000);
+  function tick() {
+    const d = new Date();
+    phTop.querySelector(".ph-clock").textContent = d.toTimeString().slice(0, 5);
+    const wk = "日一二三四五六"[d.getDay()];
+    phDate.innerHTML = `<b>${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}</b><span>${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${wk}</span>`;
+    // Dock 上的小岛也跟着亮红点
+    const isl = tabs && tabs.querySelector("[data-top=dock]"), px = phDock.querySelector('[data-ph="tab:dock"]');
+    if (isl && px) px.classList.toggle("dot", !!isl.querySelector(".dot:not([hidden])"));
+  }
+  tick(); setInterval(tick, 15000);
+  let lastMode = "home";
   function syncPhone() {
     const pan = main.querySelector(".panel:not([hidden])");
     const mode = pan ? "app" : diary ? "diary" : "home";
-    body.dataset.phone = mode;
     const top = tabs && tabs.querySelector("button.on .al");
     phBack.querySelector("b").textContent = mode === "diary" ? "日记" : pan && pan.id === "earn" ? "怎么玩" : top ? top.textContent : "";
+    const key = mode + ":" + (pan ? pan.id : "");
+    if (key !== lastMode) { // 切页：进 App 从右边滑进来，回桌面从左边
+      main.dataset.slide = mode === "home" ? "back" : lastMode.startsWith("home") ? "in" : "swap";
+      main.classList.remove("ph-anim"); void main.offsetWidth; main.classList.add("ph-anim");
+      if (mode !== "home" || lastMode !== "home") main.scrollTop = 0;
+      lastMode = key;
+    }
+    body.dataset.phone = mode;
+    tick();
   }
-  phTop.querySelector(".ph-x").addEventListener("click", () => closeSheet());
-  phBack.querySelector("button").addEventListener("click", () => {
+  function goHome() {
     const S = window.NEST_SOCIAL;
     if (diary) diary = false;
     else if (S && S.panel && S.panel()) S.openPanel(S.panel()); // 再点一次当前面板 = 收起，回到桌面
     manual = "open"; layout();
-  });
-  phHost.addEventListener("click", (e) => {
+  }
+  phBack.querySelector("button").addEventListener("click", goHome);
+  phHome.addEventListener("click", () => (body.dataset.phone === "home" ? closeSheet() : goHome()));
+  const phClick = (e) => {
     const b = e.target.closest("[data-ph]"); if (!b) return;
     const S = window.NEST_SOCIAL, k = b.dataset.ph;
+    if (k.startsWith("tab:")) { const t = tabs && tabs.querySelector(`[data-top=${k.slice(4)}]`); if (t) t.click(); return; }
     if (k === "book" || k === "earn") { manual = null; if (S && S.panel() !== k) S.openPanel(k); return; }
-    if (k === "diary") { diary = true; manual = "open"; layout(); main.scrollTop = 0; social.scrollTop = 0; return; }
+    if (k === "diary") { diary = true; manual = "open"; layout(); return; }
     closeSheet();
     if (k === "map") { const v = document.querySelector(".view-chips [data-view=top]"); if (v) v.click(); }
     if (k === "photo") { const c = $("#l-cam"); if (c) c.click(); }
     if (k === "exit") setMode(false, true);
-  });
+  };
+  phHost.addEventListener("click", phClick);
+  phDock.addEventListener("click", phClick);
   const dim = document.createElement("div");
   dim.className = "phone-dim";
   document.body.appendChild(dim);
   dim.addEventListener("click", () => closeSheet());
+
 
   /* ---------------- 游戏模式的屏幕按钮：摇杆（左下）、情境按钮（右下）、背包 / 图鉴 / ☰ */
   const hud = document.createElement("div");
