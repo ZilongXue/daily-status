@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=46";
-import { FISH } from "./fishdata.js?v=46";
-import { POOL, ISLE_K as K } from "./island3d.js?v=46";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=46";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=46";
+import { buildFish } from "./fishgen3d.js?v=47";
+import { FISH } from "./fishdata.js?v=47";
+import { POOL, ISLE_K as K } from "./island3d.js?v=47";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=47";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=47";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -746,13 +746,13 @@ export function createCast(ctx) {
 
   /* ------------------------------------------------------------ 浅水区游泳的鱼（钓到过的鱼都会在这里） */
   const swimmers = [];
-  // v15：60 种鱼。海里的（码头 / 远洋）在浅水区绕岛游，水潭的在水潭里打转；传说级和物件不出来
+  // v15：60 种鱼（v47：137 种）。海里的（码头 / 远洋）在浅水区绕岛游，水潭的在水潭里打转；传说级和物件不出来
   const swimOk = (id) => FISH[id] && FISH[id].kind === "fish" && FISH[id].rarity !== "legend" && id !== "mermaid";
   function addSwimmer(id) {
     if (!swimOk(id) || swimmers.filter((s) => s.id === id).length >= 2) return;
     const inPool = FISH[id].spot === "pool";
     if (inPool ? swimmers.filter((s) => s.pool).length >= 4 : swimmers.filter((s) => !s.pool).length >= 14) return;
-    const it = buildFish(id, { toon, outlined });
+    const it = buildFish(id, { toon, outlined, lod: "low" }); // v47：海里游的鱼用低细节模型
     it.root.scale.setScalar(inPool ? 0.42 : id === "whale" ? 1.6 : 1.1);
     it.root.traverse((o) => { o.raycast = () => {}; });
     world.add(it.root);
