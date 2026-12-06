@@ -106,6 +106,7 @@ function glowToon(toon, U, extra = {}, terrain = false) {
 function outlineInstanced(im, outlined, th) {
   const tmp = outlined(new THREE.Mesh(im.geometry), th);
   const o = tmp.children[0];
+  if (!o) return im; // 柔和画风：outlined() 不加外壳，就不画描边
   const oi = new THREE.InstancedMesh(o.geometry, o.material, im.count);
   oi.instanceMatrix = im.instanceMatrix;
   oi.raycast = noRay;
@@ -1746,7 +1747,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   // 椰子树冠单独一个网格（角色走到树底下时变半透明）
   const canopyMat = glowToon(toon, U, { opacity: 1 });
   const canopyMesh = emit("canopy", 0.016, null, canopyMat);
-  const canopyLine = canopyMesh.children[0].material;
+  const canopyLine = canopyMesh.children[0] ? canopyMesh.children[0].material : {}; // 柔和画风（不描边）下没有外壳子网格，以前这里直接报错、整座岛进不去
   let fadeK = 1;
 
   /* ---------------- 恐龙骨架：setSkeleton 时重建一个合并网格（+ 展台前沿的奖杯化石） */

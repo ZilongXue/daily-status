@@ -11,7 +11,7 @@
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createFoliage } from "./foliage3d.js?v=58";
+import { createFoliage } from "./foliage3d.js?v=59";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -87,6 +87,7 @@ function glowToon(toon, uGlow, extra = {}) {
 function outlineInstanced(im, outlined, th) {
   const tmp = outlined(new THREE.Mesh(im.geometry), th);
   const o = tmp.children[0];
+  if (!o) return im; // 柔和画风：outlined() 不加外壳，就不画描边
   const oi = new THREE.InstancedMesh(o.geometry, o.material, im.count);
   oi.instanceMatrix = im.instanceMatrix;
   oi.raycast = noRay;
@@ -1332,7 +1333,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   // 树冠单独一个网格（材质能变半透明：角色走到树底下时看得见）
   const canopyMat = glowToon(toon, U.glow, { opacity: 1 });
   const canopyMesh = emit("canopy", 0.034, null, canopyMat);
-  const canopyLine = canopyMesh.children[0].material;
+  const canopyLine = canopyMesh.children[0] ? canopyMesh.children[0].material : {}; // 柔和画风（不描边）下没有外壳子网格，以前这里直接报错、整座岛进不去
   let fadeK = 1;
 
   /* ---------------- 绘马（InstancedMesh，0..12 块）+ 求签纸条（0..10 条） */
