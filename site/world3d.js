@@ -199,11 +199,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`
 }
 
 const SEASON = season();
-export function createWorld({ scene, world, toon, outlined, tag }) {
+export function createWorld({ scene, world, toon, outlined, tag, models = null }) {
   const env = new THREE.Group();
   world.add(env);
   const updaters = [];
   const mk = (geo, color, line = 0.03, extra) => outlined(new THREE.Mesh(geo, toon(color, extra)), line);
+  // v41：Blender 模型（顶点色里已经烘焙了暗部）。材质色 = 白，合批时和顶点色相乘
+  const modelMat = models ? toon(0xffffff, { vertexColors: true }) : null;
+  const model = (name, cast = true) => { const m = new THREE.Mesh(models[name], modelMat); m.castShadow = cast; m.receiveShadow = true; return m; };
+  const ROCKS = ["rock_a", "rock_b", "rock_c"];
+  // 石头：模型是半径 1、平底在 y = 0；r = 半径，squash = 压扁程度（和以前 softRock 一样）
+  const rockM = (r, seed, squash = 0.75) => { const m = model(ROCKS[Math.abs(Math.round(seed * 7)) % 3], r > 0.12); m.scale.set(r, r * squash * 1.3, r); return m; };
 
   /* ------------------------------------------------------------ 地形 */
   // decor3d 下雪时会把 top.material.color 往白色插值；这里用一个"代理"颜色接住它，反推出积雪比例
@@ -227,8 +233,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
       const p = onBeach(a0 + k * 0.07, 0.35 + k * 0.12);
       if (!p) continue;
       const r = (k === 0 ? 0.17 : 0.09) + hash1(gi * 5 + k) * 0.06;
-      const m = mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], ROCK_LINE, { vertexColors: true });
-      m.position.set(p.x, p.y + rockLift(r), p.z);
+      const m = models ? rockM(r, gi * 3 + k) : mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], ROCK_LINE, { vertexColors: true });
+      m.position.set(p.x, p.y + (models ? -0.01 : rockLift(r)), p.z);
       m.rotation.y = gi + k;
       env.add(m);
     }
@@ -268,8 +274,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   });
   // 海里几块大圆石（有的半露出水面），两块顶上长了苔藓
   for (const [x, z, s, moss] of [[-5.9, -2.2, 0.5, 1], [-5.4, -3.6, 0.32, 0], [4.9, -4.6, 0.45, 1], [5.8, -3.2, 0.3, 0], [-4.2, 3.9, 0.35, 0]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
-    const m = mk(softRock(s, x * 3, 0.72), 0xa9adb3, ROCK_LINE * 1.3, { vertexColors: true });
-    m.position.set(x, SEA_Y + s * 0.12, z);
+    const m = models ? rockM(s, x * 3, 0.9) : mk(softRock(s, x * 3, 0.72), 0xa9adb3, ROCK_LINE * 1.3, { vertexColors: true });
+    m.position.set(x, SEA_Y + (models ? -s * 0.25 : s * 0.12), z);
     m.rotation.y = x;
     env.add(m);
   }
@@ -337,7 +343,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     env.add(fringe);
     rocks.forEach(([x, y, z, nx, nz], i) => {
       const r = 0.14 + hash1(i + 0.5) * 0.12;
-      const m = mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], ROCK_LINE, { vertexColors: true });
+      const m = models ? rockM(r, i + 20, 0.6) : mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], ROCK_LINE, { vertexColors: true });
       m.position.set(x - nx * r * 0.3, y, z - nz * r * 0.3);
       m.rotation.y = Math.atan2(nx, nz);
       env.add(m);
@@ -492,7 +498,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     [2.3, -5.55, "p", 1.1], [-1.1, -5.6, "p", 0.9], [-2.6, -5.4, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
-    const t = kind === "r" ? roundTree(0.48, tint ? tint[0] : 0x5cb86d, tint ? tint[1] : 0x6fcf86) : pine(1.3, 0x4fa86a);
+    const t = models && !tint ? model(kind === "r" ? ["tree_a", "tree_b", "tree_c"][Math.abs(Math.round(x * 3 + z)) % 3] : "pine")
+      : kind === "r" ? roundTree(0.48, tint ? tint[0] : 0x5cb86d, tint ? tint[1] : 0x6fcf86) : pine(1.3, 0x4fa86a);
     t.position.set(x, mainHeight(x, z) - 0.03, z);
     t.scale.setScalar(s);
     t.rotation.y = x * 3;
@@ -640,7 +647,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   for (const [x, z, s] of [[-3.75, 0.35, 0.9], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-0.35, -4.0, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
     const b = new THREE.Group();
     b.userData.clusters = [];
-    for (const [dx, dy, dz, r, c] of [[0, 0.2, 0, 0.3, 0x5fae5f], [0.24, 0.14, 0.06, 0.22, 0x6fc06a], [-0.2, 0.13, 0.08, 0.2, 0x58a85a]]) {
+    if (models) b.add(model(Math.round(x * 5) % 2 ? "bush_a" : "bush_b"));
+    else for (const [dx, dy, dz, r, c] of [[0, 0.2, 0, 0.3, 0x5fae5f], [0.24, 0.14, 0.06, 0.22, 0x6fc06a], [-0.2, 0.13, 0.08, 0.2, 0x58a85a]]) {
       const m = canopyCore(toon, r, c);
       m.position.set(dx, dy, dz);
       b.add(m);
@@ -699,7 +707,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     const SEASON_TREE = { autumn: [0xe9a03b, 0xf2c14e], spring: [0xf7a8c4, 0xffc4d8] }[SEASON];
     const g = new THREE.Group();
     GROVE.forEach(([x, z, kind, s2], i) => {
-      const t = kind === "r" ? roundTree(0.5, SEASON_TREE && i % 2 ? SEASON_TREE[0] : 0x5cb86d, SEASON_TREE && i % 2 ? SEASON_TREE[1] : 0x6fcf86) : pine(1.35, 0x4fa86a);
+      const t = models && !(SEASON_TREE && i % 2) ? model(kind === "r" ? ["tree_b", "tree_a", "tree_c"][i % 3] : "pine")
+        : kind === "r" ? roundTree(0.5, SEASON_TREE && i % 2 ? SEASON_TREE[0] : 0x5cb86d, SEASON_TREE && i % 2 ? SEASON_TREE[1] : 0x6fcf86) : pine(1.35, 0x4fa86a);
       t.position.set(x, mainHeight(x, z) - 0.03, z);
       t.scale.setScalar(s2 * 1.1);
       t.rotation.y = i * 1.7;

@@ -14,6 +14,7 @@ import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K } from "./island3d.
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
 import { buildNav } from "./navgrid.js?v=41";
 import { createBatcher } from "./batch3d.js?v=41";
+import { loadIsleModels } from "./models3d.js?v=41";
 import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=41";
 import { glowSprite, season, HOME } from "./home3d.js?v=41";
 
@@ -123,7 +124,9 @@ const world = new THREE.Group();
 scene.add(world);
 const tappables = [];
 const tag = (obj, what) => { obj.traverse((o) => { o.userData.what = what; }); tappables.push(obj); return obj; };
-const W = createWorld({ scene, world, toon, outlined, tag });
+// v41：先加载 Blender 做的树 / 石头（?nomodels 用回代码拼的，方便对比）
+const ISLE_MODELS = params.has("nomodels") ? null : await loadIsleModels("?v=41").catch((e) => { console.warn("models", e); return null; });
+const W = createWorld({ scene, world, toon, outlined, tag, models: ISLE_MODELS });
 { const sp = W.splash; W.splash = (p, big) => { sp(p, big); ambientFx("plop"); }; } // v32：浮漂落水 / 点海面时"咚"一声
 // 寻路网格（v19）：空闲时分批算好；算好之前角色还是老办法（中间那块平地上直线走）
 const LADDER_INFO = W.home && W.home.ladder ? { ...W.home.ladder, top: W.heightAt(W.home.ladder.x, W.home.ladder.zTop) } : null;
@@ -160,7 +163,24 @@ const peaches = [[0.45, 1.0, 0.45], [-0.5, 1.05, 0.38], [0.2, 1.45, 0.55], [-0.1
   pch.position.set(x, y, z);
   return pch;
 });
-tree.add(trunk, branch, ...leaves, ...peaches);
+// v41：有 Blender 模型就用它（灰度顶点色 × 季节色），桃子沿着方向贴到新树冠表面上
+const PEACH_M = ISLE_MODELS && ISLE_MODELS.tree_peach;
+if (PEACH_M) {
+  const pm = new THREE.Mesh(PEACH_M, toon(new THREE.Color(LEAF[0]).lerp(new THREE.Color(LEAF[1]), 0.5).offsetHSL(-0.02, 0.22, 0.12).getHex(), { vertexColors: true }));
+  const pt = new THREE.Mesh(ISLE_MODELS.peach_trunk, toon(0xffffff, { vertexColors: true }));
+  for (const m of [pm, pt]) { m.castShadow = true; m.receiveShadow = true; }
+  tree.add(pm, pt);
+  treeFoliage.mesh.visible = false;
+  const rc = new THREE.Raycaster(), ctr = new THREE.Vector3(0, 1.45, 0), dir = new THREE.Vector3();
+  pm.updateMatrixWorld(true);
+  for (const pch of peaches) {
+    dir.copy(pch.position).sub(ctr).normalize();
+    rc.set(ctr.clone().addScaledVector(dir, 3), dir.clone().negate());
+    const hit = rc.intersectObject(pm, false)[0];
+    if (hit) pch.position.copy(hit.point).addScaledVector(dir, 0.03);
+  }
+  tree.add(...peaches);
+} else tree.add(trunk, branch, ...leaves, ...peaches);
 tree.position.set(1.95 * K, 0, -1.25 * K);
 world.add(tag(tree, "tree"));
 // 飘落的叶子 / 花瓣（一个 InstancedMesh）：从树冠里出来，左右飘着落到草地上，再从头来
