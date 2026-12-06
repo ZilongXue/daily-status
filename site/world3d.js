@@ -508,13 +508,38 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
 
   /* ------------------------------------------------------------ 码头 */
   const dock = new THREE.Group();
-  const plankMat = [0xc99a6b, 0xb88a5c];
   const len = DOCK.tip.length() - DOCK.base.length() + 0.5;
-  for (let i = 0; i < Math.round(len / 0.24); i++) {
-    const p = mk(new THREE.BoxGeometry(0.62, 0.07, 0.2), plankMat[i % 2], 0.015);
-    p.position.set(0, -0.02, 0.12 + i * 0.24);
-    p.rotation.z = (hash1(i) - 0.5) * 0.04;
-    dock.add(p);
+  // v41 木板：不描边以后木板之间分不清、显得平，所以给木板画一张木纹贴图（深色板边 + 几道木纹 + 钉子），
+  // 每块颜色略不同、高低略不齐；所有木板合成一个网格（一次绘制）
+  {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = "#d9b48a"; g.fillRect(0, 0, 256, 64);
+    let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 9; i++) { // 木纹：横向的波浪细线
+      const y0 = 6 + r() * 52, a = 1.5 + r() * 3, f = 0.02 + r() * 0.03, ph = r() * 6;
+      g.strokeStyle = `rgba(120,78,44,${0.18 + r() * 0.2})`; g.lineWidth = 1 + r() * 1.5;
+      g.beginPath(); for (let x = 0; x <= 256; x += 8) g.lineTo(x, y0 + Math.sin(x * f + ph) * a); g.stroke();
+    }
+    g.fillStyle = "rgba(110,70,40,.45)"; g.beginPath(); g.ellipse(70 + r() * 120, 20 + r() * 24, 7, 4, 0, 0, Math.PI * 2); g.fill(); // 木节
+    const eg = (x0, y0, x1, y1) => g.createLinearGradient(x0, y0, x1, y1);
+    let gr = eg(0, 0, 0, 64); gr.addColorStop(0, "rgba(255,240,215,.45)"); gr.addColorStop(0.12, "rgba(255,240,215,0)"); gr.addColorStop(0.82, "rgba(90,55,30,0)"); gr.addColorStop(1, "rgba(90,55,30,.75)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 64); // 上沿亮、下沿暗：木板之间有缝
+    gr = eg(0, 0, 256, 0); gr.addColorStop(0, "rgba(90,55,30,.55)"); gr.addColorStop(0.04, "rgba(90,55,30,0)"); gr.addColorStop(0.96, "rgba(90,55,30,0)"); gr.addColorStop(1, "rgba(90,55,30,.55)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 64);
+    g.fillStyle = "#6b5a4a"; for (const x of [14, 242]) for (const y of [22, 42]) { g.beginPath(); g.arc(x, y, 2.6, 0, Math.PI * 2); g.fill(); } // 钉子
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const geos = [], m4 = new THREE.Matrix4(), tint = [[1, 1, 1], [0.92, 0.88, 0.84], [1.04, 1.0, 0.95], [0.96, 0.93, 0.9]];
+    for (let i = 0; i < Math.round(len / 0.24); i++) {
+      const b = new THREE.BoxGeometry(0.62, 0.07, 0.21);
+      b.applyMatrix4(m4.makeRotationZ((hash1(i) - 0.5) * 0.04).setPosition(0, -0.02 + (hash1(i + 9) - 0.5) * 0.012, 0.12 + i * 0.24));
+      const t = tint[Math.floor(hash1(i * 3.3) * 4)], n = b.attributes.position.count;
+      b.setAttribute("color", new THREE.BufferAttribute(new Float32Array(Array.from({ length: n * 3 }, (_, k) => t[k % 3])), 3));
+      geos.push(b);
+    }
+    const planks = new THREE.Mesh(mergeGeometries(geos), toon(0xffffff, { map: tex, vertexColors: true }));
+    planks.receiveShadow = true;
+    dock.add(planks);
   }
   const postZ = []; for (let z = 0.5; z < len - 0.6; z += 1.1) postZ.push(z); postZ.push(len - 0.1); // v26：码头变长，柱子按间距排
   for (const s of [-1, 1]) for (const z of postZ) {
