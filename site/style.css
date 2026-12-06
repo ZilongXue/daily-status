@@ -880,7 +880,7 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
   body.immersive #social-main { position: absolute; inset: 9px; display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none;
     border-radius: 38px; box-shadow: 0 0 0 3px #2d2430; padding: 0 14px; background: #fffaf3; }
   body.immersive #social-main::-webkit-scrollbar { display: none; }
-  /* v50 手机里的东西一律不许被压扁：以前日记列表（自带 overflow:auto）在竖排 flex 里被压成一个 550px 的小滚动框，
+  /* v52 手机里的东西一律不许被压扁：以前日记列表（自带 overflow:auto）在竖排 flex 里被压成一个 550px 的小滚动框，
      套在手机这层滚动里面，手指一划划的是里面那层，翻到一半就"卡住"，外面这层也到不了底 */
   body.immersive #social-main > * { flex-shrink: 0; }
   body.immersive #social-main { contain: strict; -webkit-overflow-scrolling: touch; }
