@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#fde8da">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=27">
+<link rel="stylesheet" href="style.css?v=28">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three.module.min.js",
@@ -42,9 +42,8 @@
 <!-- 主页面 -->
 <main id="app" hidden>
   <header class="top">
-    <h1 class="title">Zilong 今天怎么样</h1>
+    <h1 class="title">我们的小岛</h1>
     <p class="clocks"><span id="clock-his"></span><span id="clock-you"></span></p>
-    <p class="muted small" id="synced"></p>
   </header>
 
   <section class="scene loading3d" id="scene">
@@ -125,49 +124,10 @@
     </div>
   </section>
 
-  <section class="tiles">
-    <article class="tile" id="t-recovery">
-      <h2><span class="emo" id="e-recovery">🔋</span>恢复</h2>
-      <div class="ring"><svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="50"/><circle class="bar" cx="60" cy="60" r="50"/></svg><div class="ring-label"><b class="num" data-k="recovery"></b><span class="unit">%</span></div></div>
-      <p class="tag" id="recovery-tag"></p>
-      <p class="muted small" id="bio"></p>
-    </article>
-    <article class="tile" id="t-sleep">
-      <h2><span class="emo" id="e-sleep">😴</span>昨晚睡眠</h2>
-      <p class="big"><b class="num" data-k="sleep"></b><span class="unit">小时</span></p>
-      <p class="muted small" id="sleep-times"></p>
-      <div class="stages" id="stages"></div>
-      <p class="legend small"><span><i class="sws"></i>深睡</span><span><i class="rem"></i>REM</span><span><i class="light"></i>浅睡</span><span><i class="awake"></i>醒着</span></p>
-    </article>
-    <article class="tile" id="t-strain">
-      <h2><span class="emo" id="e-strain">💪</span>今日活动</h2>
-      <div class="ring"><svg viewBox="0 0 120 120"><circle class="track" cx="60" cy="60" r="50"/><circle class="bar" cx="60" cy="60" r="50"/></svg><div class="ring-label"><b class="num" data-k="strain"></b><span class="unit">/21</span></div></div>
-      <p class="tag" id="strain-tag"></p>
-      <p class="muted small" id="steps"></p>
-    </article>
-    <article class="tile" id="t-regular">
-      <h2><span class="emo" id="e-regular">🌝</span>作息规律度</h2>
-      <p class="big"><b class="num" data-k="sri"></b><span class="unit">/100</span></p>
-      <p class="muted small">最近 7 天，越高越规律</p>
-      <p class="streak" id="streak"></p>
-    </article>
-  </section>
-
-  <section class="card">
-    <h2>这一周</h2>
-    <div class="week" id="week"></div>
-    <p class="muted small" id="week-note"></p>
-  </section>
-
-  <section class="card">
-    <h2>作息日历 <span class="muted small">每一格是一天，颜色越深越规律</span></h2>
-    <div class="heat-wrap"><div class="heat" id="heat"></div></div>
-    <p class="muted small" id="heat-tip">点一下格子看那天的数据</p>
-  </section>
 
 
   <!-- Credits: animated emoji = Google Noto Animated Emoji (CC BY 4.0, https://googlefonts.github.io/noto-emoji-animation/).
-       Island and pets are original Three.js models. Island decorations: CC0 / CC-BY 3.0 models, full attribution in vendor/decor/CREDITS.md. Data: the owner's wearable via the WHOOP API (unofficial). -->
+       Island and pets are original Three.js models. Island decorations: CC0 / CC-BY 3.0 models, full attribution in vendor/decor/CREDITS.md. -->
   <footer class="foot small muted">
     <p><a href="#" id="logout">退出这台设备</a></p>
   </footer>
@@ -175,17 +135,17 @@
 
 <canvas id="fx" aria-hidden="true"></canvas>
 <script src="vendor/lottie_light.min.js"></script>
-<script src="config.js?v=27"></script>
-<script src="app.js?v=27"></script>
-<script src="realtime.js?v=27"></script>
-<script src="social.js?v=27"></script>
-<script src="view.js?v=27"></script>
-<script src="reel.js?v=27"></script>
-<script src="whisk.js?v=27"></script>
-<script src="sled.js?v=27"></script>
-<script src="roast.js?v=27"></script>
-<script src="dig.js?v=27"></script>
-<script type="module" src="scene3d.js?v=27"></script>
-<script type="module" src="life-ui.js?v=27"></script>
+<script src="config.js?v=28"></script>
+<script src="app.js?v=28"></script>
+<script src="realtime.js?v=28"></script>
+<script src="social.js?v=28"></script>
+<script src="view.js?v=28"></script>
+<script src="reel.js?v=28"></script>
+<script src="whisk.js?v=28"></script>
+<script src="sled.js?v=28"></script>
+<script src="roast.js?v=28"></script>
+<script src="dig.js?v=28"></script>
+<script type="module" src="scene3d.js?v=28"></script>
+<script type="module" src="life-ui.js?v=28"></script>
 </body>
 </html>

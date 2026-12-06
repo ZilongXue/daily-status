@@ -142,24 +142,20 @@ function ago(iso) {
 }
 function inWindow(nowMin, a, b) { return a <= b ? nowMin >= a && nowMin < b : nowMin >= a || nowMin < b; }
 
+// v28：WHOOP 退订了，恐龙的作息改成游戏规则：他那边 0:30–8:00 在床上睡觉，其余时间按日期定一个心情
 function probablyAsleep(d) {
-  const w = d.week || {};
-  if (!w.usual_bed || !w.usual_wake) return false;
   const now = hisNow(d);
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
-  // 用平时作息窗口（前后各放宽 30 分钟），并且最近一次睡眠已经是 10 小时以前结束的（说明这一觉还没记录下来）
-  const bed = (toMin(w.usual_bed) - 30 + 1440) % 1440, wake = (toMin(w.usual_wake) + 30) % 1440;
-  const lastEnd = d.last_sleep && d.last_sleep.end ? new Date(d.last_sleep.end).getTime() : 0;
-  return inWindow(nowMin, bed, wake) && Date.now() - lastEnd > 10 * 3600 * 1000;
+  return inWindow(nowMin, 30, 480);
+}
+function dayMood(d) {
+  const day = hisNow(d).toISOString().slice(0, 10);
+  let h = 2166136261;
+  for (const c of day) h = Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0;
+  return h % 10 < 6 ? "happy" : "chill";
 }
 
 /* ---------------------------------------------------------------- render */
-const BAND = { green: ["var(--green)", "满电"], yellow: ["var(--yellow)", "还行"], red: ["var(--red)", "需要充电"] };
-const STRAIN = { light: "轻松的一天", moderate: "适度活动", high: "运动量挺大", all_out: "拼尽全力" };
-const SPORT = { badminton: "🏸", "tai-chi": "🥋", running: "🏃", walking: "🚶", cycling: "🚴", swimming: "🏊", basketball: "🏀",
-  tennis: "🎾", yoga: "🧘", weightlifting: "🏋️", "functional-fitness": "💪", hiking: "🥾", activity: "✨" };
-const SPORT_ZH = { badminton: "羽毛球", "tai-chi": "太极", running: "跑步", walking: "散步", cycling: "骑车", swimming: "游泳",
-  basketball: "篮球", tennis: "网球", yoga: "瑜伽", weightlifting: "力量训练", "functional-fitness": "体能训练", hiking: "徒步", activity: "活动" };
 const WD = ["日", "一", "二", "三", "四", "五", "六"];
 
 function show(d, quiet) {
@@ -169,9 +165,6 @@ function show(d, quiet) {
   $("#app").hidden = false;
   renderClocks(d);
   renderScene(d, quiet);
-  renderTiles(d);
-  renderWeek(d);
-  if (!quiet) renderHeat(d);
   window.NEST = { data: d, mood: moodOf(d) };
   dispatchEvent(new Event("nest:update"));
 }
@@ -182,7 +175,6 @@ function renderClocks(d) {
   const sameTz = -you.getTimezoneOffset() === offsetMin(d.tz);
   $("#clock-his").innerHTML = `他那边 <b>${hm(his)}</b>`;
   $("#clock-you").innerHTML = sameTz ? "" : `你那边 <b>${pad(you.getHours())}:${pad(you.getMinutes())}</b>`;
-  $("#synced").textContent = "数据更新于 " + ago(d.updated_at);
   paintSky(you.getHours() + you.getMinutes() / 60); // 天色跟着"正在看的人"自己的时间走（对方那边看对面的小岛）
 }
 
@@ -204,27 +196,16 @@ function paintSky(h) {
 }
 
 function moodOf(d) {
-  if (probablyAsleep(d)) return "sleep";
-  const b = d.today && d.today.band;
-  return b === "green" ? "happy" : b === "red" ? "tired" : "chill";
+  return probablyAsleep(d) ? "sleep" : dayMood(d);
 }
 
 function lines(d) {
-  const t = d.today || {}, s = d.last_sleep || {}, w = d.week || {}, st = d.streaks || {};
   const out = [];
   const mood = moodOf(d);
-  if (mood === "sleep") out.push("呼…呼…（按平时的作息，他这会儿大概在睡觉）", "嘘——小声点，他在充电中 🌙");
-  if (t.band === "green") out.push(`今天恢复 ${t.recovery}%，满电出发！✨`, "精神很好，适合约会 😎");
-  if (t.band === "yellow") out.push(`今天恢复 ${t.recovery}%，状态还行，慢慢来～`, "电量一半，可以再来点鼓励 💪");
-  if (t.band === "red") out.push(`今天电量只有 ${t.recovery}%…需要你的抱抱充电 🥺`, "今天有点累，提醒他早点休息吧");
-  if (s.hours != null && s.hours >= 8) out.push(`昨晚睡了 ${s.hours} 小时，美滋滋 😴`);
-  if (s.hours != null && s.hours < 6) out.push(`昨晚只睡了 ${s.hours} 小时…快催他早点睡！`);
-  const recent = null; // 运动记录不导出、不显示
-  if (recent) out.push(`最近一次运动：${SPORT_ZH[recent.sport] || recent.sport} ${SPORT[recent.sport] || "✨"}${recent.minutes ? "，" + fmtDur(recent.minutes) : ""}`);
-  if (t.steps) out.push(`今天走了 ${t.steps.toLocaleString()} 步 👣`);
-  if (st.regular_sleep >= 2) out.push(`已经连续 ${st.regular_sleep} 天作息规律，夸夸他！`);
-  if (w.sleep_regularity != null && w.sleep_regularity < 70) out.push("这周作息有点乱，监督他按时睡觉 ⏰");
-  out.push("戳我一下试试 👉", "按住我可以摸头哦", "点草地我会跑过去～", "今天也想你了 💌");
+  if (mood === "sleep") out.push("呼…呼…（他那边是半夜，恐龙在床上睡觉）", "嘘——小声点，它在做梦 🌙");
+  else if (mood === "happy") out.push("今天心情超好，想去钓鱼！🎣", "出货箱今晚会结算，记得把好东西放进去 📦");
+  else out.push("慢悠悠的一天，适合在小岛上逛逛 🌿", "菜地浇水了吗？🥕");
+  out.push("戳我一下试试 👉", "按住我可以摸头哦", "点草地我会跑过去～", "做成菜再卖比直接卖鱼值钱哦 🍳", "今天也想你了 💌");
   return out;
 }
 const fmtDur = (m) => m >= 60 ? `${Math.floor(m / 60)} 小时${m % 60 ? " " + (m % 60) + " 分" : ""}` : `${m} 分钟`;
@@ -292,19 +273,13 @@ addEventListener("nest:tap", (ev) => {
   if (what === "gift") { say("他送的花 🌹（会在花瓶里放两天）"); hearts(x, y, 8); return; }
   if (what === "pet-hold") { hearts(x, y, 10); say("被摸头了，好舒服～ 💕"); return; }
   if (what === "ground-sleep") { say("嘘——小声点，它在充电中 🌙"); return; }
-  const t = DATA.today || {}, s = DATA.last_sleep || {}, w = DATA.week || {}, b = DATA.bio || {}, st = DATA.streaks || {};
   let text = "";
   if (what === "crystal") {
-    text = `电量水晶：今天恢复 ${t.recovery ?? "—"}%（${(BAND[t.band] || [, "等待数据"])[1]}）`;
-    if (b.hrv != null) text += `\nHRV ${b.hrv}${b.hrv_avg7 ? `（前 7 天平均 ${b.hrv_avg7}）` : ""} · 静息心率 ${b.rhr ?? "—"}${b.rhr_avg7 ? `（平均 ${b.rhr_avg7}）` : ""}`;
+    text = "魔法水晶 💎：每天半夜出货箱结算的时候，它会悄悄亮一下";
   } else if (what === "flowers") {
-    if (t.strain == null) text = "小花们在晒太阳 🌼";
-    else {
-      const n = Math.max(0, Math.min(21, Math.round(t.strain || 0)));
-      text = `今天的活动开了 ${n} 朵花 🌸（负荷 ${t.strain ?? "—"}/21${t.steps ? `，${t.steps.toLocaleString()} 步` : ""}）`;
-    }
+    text = "小花们在晒太阳 🌼";
   } else if (what === "bed") {
-    text = s.hours != null ? `双人床：昨晚 ${clockOf(s.start)} 睡、${clockOf(s.end)} 醒，睡了 ${s.hours} 小时，睡眠表现 ${s.performance ?? "—"}%` : "双人床：还没有睡眠记录";
+    text = probablyAsleep(DATA) ? "双人床：恐龙正睡得香 💤" : "双人床：被子叠好啦，晚上一起睡 🛏️";
   } else if (what === "field") { // v26 花田
     const L = ["花田 🌷：郁金香开得正好，摘一朵放进花瓶？", "花田 🌷：粉的、黄的、白的、紫的，每排一个颜色", "花田 🌷：蜜蜂说今天的花蜜是甜的 🐝"];
     text = L[Math.floor(Math.random() * L.length)];
@@ -314,105 +289,9 @@ addEventListener("nest:tap", (ev) => {
   } else if (what === "house") {
     text = "我们的小木屋 🏡 晚上窗户会亮灯，烟囱一直冒着烟～";
   } else if (what === "tree") {
-    text = `规律树：这周作息规律度 ${w.sleep_regularity ?? "—"}/100${st.regular_sleep ? `，已经连续规律 ${st.regular_sleep} 天` : "，树会越长越好的"} 🌳`;
+    text = "大树 🌳：树荫下很凉快，坐下来歇一会儿吧";
   }
   if (text) { say(text); hearts(x, y, 6); }
-});
-
-function setRing(tile, frac, color) {
-  const bar = tile.querySelector(".bar");
-  tile.style.setProperty("--c", color);
-  requestAnimationFrame(() => requestAnimationFrame(() => { bar.style.strokeDashoffset = String(314.16 * (1 - Math.max(0, Math.min(1, frac)))); }));
-}
-function countUp(el, to, digits = 0) {
-  if (to == null) { el.textContent = "—"; return; }
-  const t0 = performance.now(), dur = 1100;
-  const step = (t) => {
-    const k = Math.min(1, (t - t0) / dur), e = 1 - Math.pow(1 - k, 3);
-    el.textContent = (to * e).toFixed(digits);
-    if (k < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
-
-function renderTiles(d) {
-  const t = d.today || {}, s = d.last_sleep || {}, w = d.week || {}, st = d.streaks || {};
-  const [rc, rl] = BAND[t.band] || ["var(--muted)", "等待数据"];
-  setRing($("#t-recovery"), (t.recovery || 0) / 100, rc);
-  countUp($('[data-k="recovery"]'), t.recovery);
-  $("#recovery-tag").textContent = rl + (t.calibrating ? "（还在校准）" : "");
-  const b = d.bio || {};
-  $("#bio").textContent = b.hrv != null ? `HRV ${b.hrv} · 静息心率 ${b.rhr ?? "—"}` : "";
-  $("#t-recovery").style.setProperty("--c", rc);
-  emo($("#e-recovery"), t.band === "red" ? "1faab" : "1f50b", t.band === "red" ? "🪫" : "🔋");
-  emo($("#e-sleep"), "1f634", "😴");
-  emo($("#e-strain"), "1f4aa", "💪");
-  emo($("#e-regular"), "1f31d", "🌝");
-
-  countUp($('[data-k="sleep"]'), s.hours, 1);
-  $("#sleep-times").textContent = s.start ? `${clockOf(s.start)} 睡 → ${clockOf(s.end)} 醒（他那边）` : "";
-  const sh = s.stages_h || {};
-  const total = ["sws", "rem", "light", "awake"].reduce((a, k) => a + (sh[k] || 0), 0) || 1;
-  $("#stages").innerHTML = ["sws", "rem", "light", "awake"].map((k) => `<i class="${k}" data-w="${(sh[k] || 0) / total * 100}"></i>`).join("");
-  requestAnimationFrame(() => requestAnimationFrame(() => $("#stages").querySelectorAll("i").forEach((i) => { i.style.width = i.dataset.w + "%"; })));
-
-  // 活动数据可能被导出端藏起来（export_status.py 的 HIDE），没有就整张卡片不显示
-  const act = t.strain != null;
-  $("#t-strain").hidden = !act;
-  $(".tiles").classList.toggle("three", !act);
-  const sc = { light: "#5bb8f5", moderate: "var(--green)", high: "var(--yellow)", all_out: "var(--red)" }[t.strain_band] || "var(--muted)";
-  setRing($("#t-strain"), (t.strain || 0) / 21, sc);
-  countUp($('[data-k="strain"]'), t.strain, 1);
-  $("#strain-tag").textContent = STRAIN[t.strain_band] || "—";
-  $("#t-strain").style.setProperty("--c", sc);
-  $("#steps").textContent = t.steps ? `👣 ${t.steps.toLocaleString()} 步` : "";
-
-  countUp($('[data-k="sri"]'), w.sleep_regularity);
-  const n = st.regular_sleep || 0;
-  $("#streak").innerHTML = n > 0 ? `<span class="emo flame" id="e-flame">🔥</span>连续规律 ${n} 天` : (st.wear ? `⌚ 连续佩戴 ${st.wear} 天` : "");
-  if (n > 0) emo($("#e-flame"), "1f525", "🔥");
-}
-
-function renderWeek(d) {
-  const days = (d.days || []).slice(-7);
-  const max = Math.max(9, ...days.map((x) => (x.sleep_h || 0) + (x.nap_h || 0)));
-  const todayIso = d.today && d.today.date;
-  $("#week").innerHTML = days.map((x) => {
-    const h = (x.sleep_h || 0) + (x.nap_h || 0);
-    const c = x.band ? `var(--${x.band})` : "var(--heat0)";
-    const wd = WD[new Date(x.d + "T12:00:00Z").getUTCDay()];
-    return `<div class="day${x.d === todayIso ? " today" : ""}"><span class="h">${h ? h.toFixed(1) : "—"}</span><div class="bar" style="--c:${c}" data-h="${h / max * 100}"></div><span class="lbl">${x.d === todayIso ? "今天" : "周" + wd}</span></div>`;
-  }).join("");
-  requestAnimationFrame(() => requestAnimationFrame(() => $("#week").querySelectorAll(".bar").forEach((b) => { b.style.height = `calc(${b.dataset.h}% - 40px)`; })));
-  const w = d.week || {}, mix = w.recovery_mix || {};
-  $("#week-note").textContent = `柱子高度是每天睡了几小时（含午睡），颜色是睡醒后的恢复：绿 ${mix.green || 0} 天 · 黄 ${mix.yellow || 0} 天 · 红 ${mix.red || 0} 天。平均每晚 ${w.avg_sleep_h ?? "—"} 小时。`;
-}
-
-function renderHeat(d) {
-  const byDay = Object.fromEntries((d.days || []).map((x) => [x.d, x]));
-  const end = new Date((d.today && d.today.date || new Date().toISOString().slice(0, 10)) + "T12:00:00Z");
-  const start = new Date(end); start.setUTCDate(start.getUTCDate() - 83 - end.getUTCDay()); // 对齐到周日开头
-  const cells = [];
-  for (let t = new Date(start), i = 0; t <= end; t.setUTCDate(t.getUTCDate() + 1), i++) {
-    const iso = t.toISOString().slice(0, 10), x = byDay[iso];
-    cells.push(`<i class="l${x ? x.lv : 0}" data-d="${iso}" style="animation-delay:${i * 8}ms"></i>`);
-  }
-  $("#heat").innerHTML = cells.join("");
-}
-$("#heat").addEventListener("click", (ev) => {
-  const c = ev.target.closest("i[data-d]");
-  if (!c || !DATA) return;
-  $("#heat").querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
-  c.classList.add("sel");
-  const x = (DATA.days || []).find((y) => y.d === c.dataset.d);
-  const date = c.dataset.d.slice(5).replace("-", "/");
-  if (!x) { $("#heat-tip").textContent = `${date}：没有数据`; return; }
-  const bits = [];
-  if (x.sri != null) bits.push(`规律度 ${Math.round(x.sri)}`);
-  if (x.sleep_h != null) bits.push(`睡了 ${x.sleep_h} 小时${x.nap_h ? "（+午睡 " + x.nap_h + "）" : ""}`);
-  if (x.rec != null) bits.push(`恢复 ${x.rec}%`);
-  if (x.steps) bits.push(`${x.steps.toLocaleString()} 步`);
-  $("#heat-tip").textContent = `${date}：${bits.join(" · ") || "数据不全"}`;
 });
 
 
