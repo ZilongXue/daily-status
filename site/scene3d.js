@@ -83,8 +83,8 @@ controls.addEventListener("start", () => { controls.autoRotate = false; clearTim
 controls.addEventListener("end", () => { resumeTimer = setTimeout(() => { if (userZoom > 0.98 && !viewTarget && !topDown) controls.autoRotate = !REDUCED; }, 6000); });
 
 /* ---------------------------------------------------------------- materials */
-// v41 试验：?style=soft = 不描边 + 柔和明暗（动森那种），用来和描边卡通画风对比
-const SOFT = new URLSearchParams(location.search).get("style") === "soft";
+// v41 画风：不描边 + 柔和明暗（用户选的，像动森；描边卡通近看像简笔画）。?style=outline 可以切回旧画风对比
+const SOFT = new URLSearchParams(location.search).get("style") !== "outline";
 const grad = SOFT
   ? new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat)
   : new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);

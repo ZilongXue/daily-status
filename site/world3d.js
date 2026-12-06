@@ -563,9 +563,10 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   grassMat.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = windU;
     sh.uniforms.uSnow = snowU;
-    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <color_fragment>",
-      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.68, 1.18, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
-    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal = normalize(vNormal); // 正反面都朝上受光").replace("#include <color_fragment>",
+      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.6, 1.12, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.15, 0.72), vH * vH * 0.55);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
+    // v41：草叶的法线一律朝上（和地面一样受光）。以前用叶片自己的弯曲法线，柔和光一照一条亮一条暗，像塑料片
+    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(1.0, 0.0, 0.0);\n#endif").replace("#include <begin_vertex>", `#include <begin_vertex>
       vH = clamp(position.y / 0.3, 0., 1.);
       vec3 ip = vec3(0.);
       #ifdef USE_INSTANCING
