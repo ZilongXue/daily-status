@@ -612,18 +612,27 @@
     const used = (wallet && wallet.casts && wallet.casts[me]) || 0, R = (wallet && wallet.fishRules) || { free: 3, price: 2, max: 10 };
     return { used, R, sub: R.free >= 999 ? "" : used < R.free ? `免费 ${R.free - used}` : used < R.max ? `⭐${R.price}` : "钓完啦" };
   }
+  // v33 右下角的钓鱼按钮：一个大圆按钮随状态变（甩竿 → 等鱼 → ❗拉！），上面一个小的"收竿"
+  let biteOn = false;
   function syncFishBar() {
     const R = window.NEST3D, bar = $("#fish-bar");
     if (!bar) return;
     const spot = R && R.fishSpot ? R.fishSpot() : null;
     bar.hidden = !spot;
     if (!spot) return;
-    const { used, R: rules, sub } = castsLeft(), busy = fishingNow || R.fishBusy();
-    const again = bar.querySelector("[data-fb=again]");
-    again.innerHTML = `🎣 ${busy ? "钓着呢…" : "再甩一竿"}<small>${sub}</small>`;
-    again.disabled = busy || used >= rules.max;
+    const { used, R: rules } = castsLeft(), busy = fishingNow || R.fishBusy();
+    const st = biteOn ? "bite" : busy ? "wait" : "idle";
+    if (bar.dataset.st !== st) {
+      bar.dataset.st = st;
+      bar.querySelector("[data-fb=again]").innerHTML = st === "bite" ? `<span class="fb-ico">❗</span><span class="fb-lbl">拉！</span>` : st === "wait" ? `<span class="fb-ico">🫧</span><span class="fb-lbl">等鱼…</span>` : `<span class="fb-ico">🎣</span><span class="fb-lbl">甩竿</span>`;
+    }
+    bar.querySelector("[data-fb=again]").disabled = st === "idle" && used >= rules.max;
     bar.querySelector("[data-fb=home]").disabled = busy;
   }
+  setInterval(() => { const b = $("#fish-bar"); if (b && (!b.hidden || (window.NEST3D && window.NEST3D.fishSpot && window.NEST3D.fishSpot()))) syncFishBar(); }, 250);
+  const pullNow = () => { if (!biteOn) return; biteOn = false; document.querySelectorAll(".bite").forEach((x) => x.remove()); window.NEST3D && window.NEST3D.pullFish(); syncFishBar(); };
+  // 咬钩时点屏幕任何地方（按钮除外）都算拉
+  document.addEventListener("pointerdown", (e) => { if (biteOn && !e.target.closest("button, a, input, .reel-ov")) { e.preventDefault(); pullNow(); } }, true);
   async function leaveFish() {
     clearTimeout(fishIdle); paidOk = false;
     const R = window.NEST3D;
@@ -651,41 +660,52 @@
     say(spot === "far:snow" ? "在冰洞里放下鱼线 🎣" : spot.startsWith("far:") ? "在小岛的码头甩一竿 🎣" : at === spot ? "再甩一竿～ 🎣" : spot === "pool" ? "去水潭边钓鱼啦 🎣" : "走去码头钓鱼啦 🎣");
     syncFishBar();
     const request = async () => {
-      const r = await fetch(API + "/fish", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, pay, spot }) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) return { error: j.error || "api " + r.status };
-      return { ...j, who: me };
+      const post = async (body) => {
+        const r = await fetch(API + "/fish", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, ...body }) });
+        const j = await r.json().catch(() => ({}));
+        return r.ok ? { ...j, who: me } : { error: j.error || "api " + r.status };
+      };
+      const j = await post({ pay, spot, mini: !spot.startsWith("far:") });
+      // v33 稀有以上：先玩拉竿小游戏，赢了再告诉后端入账
+      if (j.pending) j.land = (ok, perfect) => post({ land: j.pending, ok, perfect, spot });
+      return j;
     };
     try {
       const far = spot.startsWith("far:");
-      const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true }) : await request();
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=33").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
     } catch (e) { say("鱼跑了…网络好像不太好 😢"); }
+    biteOn = false;
+    fishingNow = false; // v33：不等网络，马上能甩下一竿（v27 起不限竿数，次数在后台刷新）
     syncFishBar();
-    await loadWallet().catch(() => {}); fishingNow = false; // 次数刷新完再放开下一竿（免费 / 付费要看最新的次数）
-    syncFishBar();
-    await poll(); render(); renderTimeline();
+    loadWallet().catch(() => {}).then(() => syncFishBar());
+    poll().then(() => { render(); renderTimeline(); }).catch(() => {});
     if (castsLeft().used >= rules.max) setTimeout(leaveFish, 2500);
     else fishIdle = setTimeout(leaveFish, 45000);
   }
   (() => {
     const bar = document.createElement("div");
     bar.className = "fish-bar"; bar.id = "fish-bar"; bar.hidden = true;
-    bar.innerHTML = `<button type="button" data-fb="again"></button><button type="button" data-fb="home">🏠 收竿</button>`;
+    bar.innerHTML = `<button type="button" data-fb="home">🏠 收竿</button><button type="button" data-fb="again" class="fb-main"></button>`;
     $("#scene").appendChild(bar);
     bar.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b || b.disabled) return;
-      if (b.dataset.fb === "again") goFish(window.NEST3D.fishSpot() || "sea"); else leaveFish();
+      if (b.dataset.fb === "again") { if (biteOn) pullNow(); else if (!fishingNow && !window.NEST3D.fishBusy()) goFish(window.NEST3D.fishSpot() || "sea"); }
+      else leaveFish();
     });
   })();
   addEventListener("nest:fish-again", (ev) => { if (!fishingNow && !(window.NEST3D && window.NEST3D.fishBusy())) goFish(ev.detail.spot); });
   addEventListener("nest:fish-leave", () => { if (!fishingNow) { say("收竿回家啦 🏠"); leaveFish(); } });
-  addEventListener("nest:fish-miss", (ev) => { document.querySelectorAll(".bite").forEach((x) => x.remove()); if (ev.detail.pts != null || ev.detail.derby) derbyToast({ catch: null, miss: ev.detail.miss }, ev.detail.who || me); });
+  addEventListener("nest:fish-miss", (ev) => { document.querySelectorAll(".bite").forEach((x) => x.remove()); biteOn = false;
+    if (ev.detail.escaped && ev.detail.local !== false) { const c = CATCH[ev.detail.escaped] || ["鱼"]; say(`${c[1] || ""} ${c[0]}挣脱跑掉了…下次再来 🎣`); } if (ev.detail.pts != null || ev.detail.derby) derbyToast({ catch: null, miss: ev.detail.miss }, ev.detail.who || me); });
   // 咬钩：在浮漂上冒一个"快拉！"
   addEventListener("nest:fish-bite", (ev) => {
     sfx("pop"); buzz([40, 40, 40]);
+    // v33：站在钓点连续钓时，"拉"就是右下角的大按钮（右手好按），不再在浮漂上冒小按钮
+    if (!ev.detail.derby && $("#fish-bar") && !$("#fish-bar").hidden) { biteOn = true; syncFishBar(); setTimeout(() => { if (biteOn) { biteOn = false; syncFishBar(); } }, 2300); return; }
     const el = document.createElement("button");
     el.className = "bite"; el.textContent = "快拉！🎣";
     el.style.left = ev.detail.x + "px"; el.style.top = ev.detail.y + "px";

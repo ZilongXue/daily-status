@@ -196,8 +196,17 @@ export default {
         if ((await whereOf(env, b.who)) !== b.spot.slice(4)) return json({ error: "not on that island" }, 409, cors);
         spot = b.spot;
       }
-      const r = await fish(env, b.who, b.pay === true, spot, ctx);
+      // v33 稀有以上的鱼要先赢一局拉竿小游戏：第一次请求（mini:true）只抽鱼、记成"待定"，
+      // 第二次 {land: token, ok} 赢了才真正入账，输了鱼就跑了（这一竿不算数）
+      if (b.land) {
+        const r = await landFish(env, b.who, String(b.land), b.ok === true, b.perfect === true, ctx);
+        if (r.error) return json(r, r.status || 409, cors);
+        if (r.catch) { ctx.waitUntil(push(env, { who: b.who, kind: "fish", item: r.catch }).catch(() => {})); ctx.waitUntil(notifyRoom(env, { who: b.who, kind: "fish", id: r.id })); }
+        return json(r, 201, cors);
+      }
+      const r = await fish(env, b.who, b.pay === true, spot, ctx, b.mini === true, env.DEV === "1" ? b.force : null);
       if (r.error) return json(r, r.status, cors);
+      if (r.pending) return json(r, 201, cors);
       ctx.waitUntil(push(env, { who: b.who, kind: "fish", item: r.catch }).catch(() => {}));
       ctx.waitUntil(notifyRoom(env, { who: b.who, kind: "fish", id: r.id }));
       return json(r, 201, cors);
@@ -373,7 +382,7 @@ async function wallet(env) {
 }
 
 // ---------------------------------------------------------------- 钓鱼
-async function fish(env, who, pay, spot, ctx) {
+async function fish(env, who, pay, spot, ctx, mini = false, force = null) {
   const dayStart = Date.parse(bjDay() + "T00:00:00+08:00");
   const { c } = await env.DB.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'fish' AND who = ? AND ts >= ?").bind(who, dayStart).first();
   if (c >= MAX_CASTS) return { error: "no more casts today", status: 429 };
@@ -399,9 +408,29 @@ async function fish(env, who, pay, spot, ctx) {
     const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM catches WHERE who = ? AND spot = 'pool' AND ts >= ?").bind(who, dayStart).first();
     if (!n) { const hi = ids.filter((id) => FISH[id].rarity !== "common"); if (hi.length) { ids = hi; poolBonus = true; } }
   }
-  const id = rollWeighted(ids, await fishMul(env, who).catch(() => 0));
+  const id = force && FISH[force] ? force : rollWeighted(ids, await fishMul(env, who).catch(() => 0)); // force：本地测试用（DEV）
   const rarity = FISH[id].rarity;
   const cm = sizeOf(id);
+  if (mini && rarity !== "common" && id !== "chest") {
+    const token = [...crypto.getRandomValues(new Uint8Array(8))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    await env.DB.prepare("INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)").bind("fishpend:" + who, JSON.stringify({ token, id, cm, spot, cost, c, pity, poolBonus, at: Date.now() })).run();
+    return { pending: token, catch: id, rarity, cm, spot };
+  }
+  return commitFish(env, who, { id, cm, spot, cost, c, pity, poolBonus, fe });
+}
+async function landFish(env, who, token, ok, perfect, ctx) {
+  const row = await env.DB.prepare("SELECT v FROM meta WHERE k = ?").bind("fishpend:" + who).first();
+  const p = row ? JSON.parse(row.v) : null;
+  if (!p || p.token !== token || Date.now() - p.at > 10 * 60000) return { error: "no pending fish", status: 409 };
+  await env.DB.prepare("DELETE FROM meta WHERE k = ?").bind("fishpend:" + who).run();
+  if (!ok) return { catch: null, escaped: p.id, rarity: FISH[p.id].rarity };
+  const fe = fishEnv(await world(env, ctx).catch(() => null), who);
+  const r = await commitFish(env, who, { ...p, fe });
+  if (perfect && !r.error) { await mint(env, `fishp:${r.id}`, 1); r.stars += 1; r.perfect = true; }
+  return r;
+}
+async function commitFish(env, who, { id, cm, spot, cost, c, pity, poolBonus, fe }) {
+  const rarity = FISH[id].rarity;
   const prev = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(cm) AS best FROM catches WHERE fish = ?").bind(id).first();
   const first = !prev || prev.n === 0;
   const record = !first && prev.best != null && cm > prev.best;

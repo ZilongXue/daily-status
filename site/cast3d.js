@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=32";
-import { FISH } from "./fishdata.js?v=32";
-import { POOL, ISLE_K as K } from "./island3d.js?v=32";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=32";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=32";
+import { buildFish } from "./fishgen3d.js?v=33";
+import { FISH } from "./fishdata.js?v=33";
+import { POOL, ISLE_K as K } from "./island3d.js?v=33";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=33";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=33";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -433,7 +433,8 @@ export function createCast(ctx) {
     const faceSea = () => (sl.atPool ? sl.bobTo.clone().setY(sl.stand.y) : sl.stand.clone().add(DOCK.dir));
     if (who === "her") her.face = null; else dino.face(null);
     const res = opts.derby ? null : request();
-    if (!sl.atDock) { if (!sl.atPool) await go(DOCK.base); await go(sl.stand); sl.atDock = true; }
+    // v33：有寻路网格就直接走到钓位（以前一律先去码头根部，人站在码头上点钓鱼会先往回走一大圈）
+    if (!sl.atDock) { if (!sl.atPool && !(nav && nav.ready())) await go(DOCK.base); await go(sl.stand); sl.atDock = true; }
     if (who === "her") her.face = faceSea; else dino.face(faceSea);
     holdRod(sl);
     await wait(0.3);
@@ -471,6 +472,13 @@ export function createCast(ctx) {
       // 等"拉"：最多 2.2 秒，不拉也会自己拉上来（差点跑了）
       pulled = await Promise.race([new Promise((r) => { sl.pull = () => r(true); }), wait(opts.local === false ? 0.4 : 2.2).then(() => false)]);
       sl.pull = null;
+      // v33 稀有以上：拉住以后进入拉竿小游戏，赢了才算钓到；没拉 = 跑了
+      if (result.pending && result.land) {
+        let g = { ok: false, perfect: false };
+        if (pulled && opts.mini) { sl.state = "fight"; sl.biteT = T; try { g = await opts.mini(result); } catch (e) { g = { ok: false }; } }
+        try { result = await result.land(g.ok, g.perfect); } catch (e) { result = { error: e.message || "失败" }; }
+        if (result.catch) pulled = true;
+      }
     }
     if (result.error || !result.catch) { // 鱼跑了 / 出错
       W.splash(sl.bobTo, 1.4);
@@ -497,11 +505,11 @@ export function createCast(ctx) {
     if (result.rarity === "epic" || result.rarity === "legend") burst(stars, it.root.position.clone(), 10, 1.4);
     const at = screenOf(world.localToWorld(it.root.position.clone()));
     dispatchEvent(new CustomEvent("nest:fish-reveal", { detail: { ...result, quick: result.quick ?? pulled, derby: !!opts.derby, local: sl.local, ...at } }));
-    await wait(opts.derby ? 1.9 : result.rarity === "legend" ? 3.4 : 2.6);
+    await wait(opts.derby ? 1.9 : result.rarity === "legend" ? 3.0 : result.rarity === "common" ? 1.5 : 2.2); // v33：快一点，钓完马上能再甩
     // 鱼放回海里（以后在浅水区游）；其他东西"噗"一下收进背包
     sl.state = "release";
     sl.relT = T;
-    await wait(0.9);
+    await wait(0.5);
     world.remove(it.root);
     sl.caught = null;
     addSwimmer(result.catch);
@@ -513,6 +521,14 @@ export function createCast(ctx) {
     sl.glow.intensity = 0; sl.beam.visible = false;
     if (stay) { sl.state = "idle"; return; } // 比赛：竿还拿着，人留在码头
     dropRod(sl);
+    // v33 游戏模式里自己收竿：人就停在原地（自己用摇杆走），不再自动走回家
+    if (sl.local && document.body.classList.contains("immersive")) {
+      sl.atDock = false; sl.session = false;
+      if (sl.actor === "her") her.face = null; else dino.face(null);
+      if (sl.atPool) { sl.stand = sl.dockStand; sl.bobTo = sl.dockBob; sl.dockStand = sl.dockBob = null; sl.atPool = false; }
+      sl.state = "idle";
+      return;
+    }
     sl.state = "walking";
     sl.atDock = false;
     sl.session = false;
@@ -573,6 +589,11 @@ export function createCast(ctx) {
       bob.root.position.y = lerp(bobFrom.y, SEA_Y, k) + Math.sin(k * Math.PI) * 1.4;
     } else if (sl.state === "waiting") { bob.root.position.copy(bobTo); bobberIdle(bob, t); rod.root.rotation.x = ROD_REST + Math.sin(t * 1.3) * 0.03; }
     else if (sl.state === "bite") { bob.root.position.copy(bobTo); bobberBite(bob, t - sl.biteT); rod.root.rotation.x = ROD_REST + 0.15 + Math.sin(t * 25) * 0.08; }
+    else if (sl.state === "fight") { // v33 拉竿小游戏中：竿压弯、浮漂被鱼拖着左右乱窜
+      bob.root.position.copy(bobTo).addScaledVector(PERP, Math.sin(t * 2.3) * 0.35 + Math.sin(t * 5.1) * 0.1).addScaledVector(DOCK.dir, Math.sin(t * 1.7) * 0.2);
+      bobberBite(bob, t - sl.biteT);
+      rod.root.rotation.x = ROD_REST + 0.45 + Math.sin(t * 9) * 0.06;
+    }
     else if (sl.state === "reeling" && sl.caught) {
       const k = Math.min(1, (t - sl.reelT) / 1.0);
       rod.root.rotation.x = ROD_REST - Math.sin(k * Math.PI * 0.5) * 0.9;

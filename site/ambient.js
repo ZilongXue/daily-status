@@ -96,54 +96,98 @@ function critters() {
   setTimeout(tick, 4000);
 }
 
-/* ------------------------------------------------------------ 音乐：慢慢换的和弦 + 稀疏的八音盒旋律（C 大调五声音阶），晚上更慢更低 */
+/* ------------------------------------------------------------ 音乐：四首写好的小曲子，按时段换
+   每首 = 和弦走向 + 一段写死的旋律（八音盒音色）+ 低音。旋律分乐句，一句一句接着放，放完从头来。
+   音符写成 [音高(MIDI，null = 休止), 拍数]，一拍 = 60/bpm 秒。 */
 const NOTE = (m) => 440 * Math.pow(2, (m - 69) / 12);
-const PROG = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]]; // Fmaj7 Em7 Dm7 Cmaj7
-const PENTA = [60, 62, 64, 67, 69, 72, 74, 76, 79];
-let chordI = 0, melI = 4;
-function pad(notes, t, dur) {
-  for (const m of notes) for (const det of [-4, 4]) {
+const TUNES = {
+  // 早上：轻快，像推开门看见太阳（F – C – Dm – B♭）
+  dawn: { bpm: 96, bars: [[53, 57, 60, 65], [48, 52, 55, 60], [50, 53, 57, 62], [46, 50, 53, 58]], bass: [41, 36, 38, 34],
+    mel: [[[72, 1], [74, .5], [76, 1.5], [72, 1], [69, 1], [72, 2], [null, 1]],
+      [[76, 1], [77, .5], [79, 1.5], [76, 1], [72, 1], [74, 2], [null, 1]],
+      [[74, .5], [76, .5], [77, 1], [76, 1], [74, 1], [72, 1.5], [69, .5], [71, 2]],
+      [[72, 1], [69, 1], [65, 1], [67, 1], [69, 2], [null, 2]]] },
+  // 白天：悠闲，走来走去的背景（C – Am – F – G）
+  day: { bpm: 84, bars: [[48, 52, 55, 59], [45, 48, 52, 55], [41, 45, 48, 52], [43, 47, 50, 55]], bass: [36, 33, 29, 31],
+    mel: [[[76, 1.5], [74, .5], [72, 1], [74, 1], [76, 2], [null, 2]],
+      [[72, 1], [69, 1], [72, 1], [76, 1], [74, 3], [null, 1]],
+      [[77, 1.5], [76, .5], [74, 1], [72, 1], [69, 2], [null, 2]],
+      [[71, 1], [74, 1], [79, 2], [76, 2], [null, 2]]] },
+  // 傍晚：慢一点、带点想家的味道（Am – F – C – G）
+  dusk: { bpm: 68, bars: [[45, 48, 52, 55], [41, 45, 48, 52], [48, 52, 55, 59], [43, 47, 50, 54]], bass: [33, 29, 36, 31],
+    mel: [[[69, 2], [72, 1], [71, 1], [69, 2], [67, 2]],
+      [[65, 2], [69, 1], [72, 1], [71, 3], [null, 1]],
+      [[76, 1.5], [74, .5], [72, 2], [69, 2], [67, 2]],
+      [[71, 1], [72, 1], [74, 2], [72, 4]]] },
+  // 夜里：很轻的摇篮曲（Dm – B♭ – F – C）
+  night: { bpm: 56, bars: [[50, 53, 57, 60], [46, 50, 53, 57], [41, 45, 48, 53], [48, 52, 55, 59]], bass: [26, 22, 29, 24],
+    mel: [[[62, 2], [65, 1], [69, 1], [67, 3], [null, 1]],
+      [[65, 2], [62, 2], [60, 3], [null, 1]],
+      [[57, 1], [60, 1], [65, 2], [64, 2], [62, 2]],
+      [[60, 2], [59, 2], [60, 4]]] },
+};
+const tuneOf = () => TUNES[st.sky] || TUNES.day;
+function pad(notes, t, dur, low) {
+  for (const m of notes) for (const det of [-5, 5]) {
     const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
-    o.type = "triangle"; o.frequency.value = NOTE(m - (st.sky === "night" ? 12 : 0)); o.detune.value = det;
-    f.type = "lowpass"; f.frequency.value = 900;
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.022, t + 2.2); g.gain.setValueAtTime(0.022, t + dur - 2.5); g.gain.linearRampToValueAtTime(0, t + dur + 0.5);
-    o.connect(f).connect(g).connect(musicBus); o.start(t); o.stop(t + dur + 0.6);
+    o.type = "triangle"; o.frequency.value = NOTE(m); o.detune.value = det;
+    f.type = "lowpass"; f.frequency.value = low ? 700 : 1100;
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.02, t + dur * 0.3); g.gain.setValueAtTime(0.02, t + dur * 0.75); g.gain.linearRampToValueAtTime(0, t + dur + 0.4);
+    o.connect(f).connect(g).connect(musicBus); o.start(t); o.stop(t + dur + 0.5);
   }
 }
-function bell(m, t, v = 1) {
+function bassNote(m, t, dur) {
+  const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
+  o.type = "sine"; o.frequency.value = NOTE(m);
+  f.type = "lowpass"; f.frequency.value = 400;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.06); g.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.9);
+  o.connect(f).connect(g).connect(musicBus); o.start(t); o.stop(t + dur);
+}
+function bell(m, t, v = 1, len = 1.8) {
   const o = ac.createOscillator(), o2 = ac.createOscillator(), g = ac.createGain();
   o.type = "sine"; o2.type = "sine"; o.frequency.value = NOTE(m); o2.frequency.value = NOTE(m) * 3.01; // 一点泛音，像八音盒
-  const g2 = ac.createGain(); g2.gain.value = 0.18;
-  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.06 * v, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0008, t + 1.8);
+  const g2 = ac.createGain(); g2.gain.value = 0.16;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.055 * v, t + 0.012); g.gain.exponentialRampToValueAtTime(0.0008, t + len);
   o.connect(g); o2.connect(g2).connect(g); g.connect(musicBus);
-  o.start(t); o2.start(t); o.stop(t + 1.9); o2.stop(t + 1.9);
+  o.start(t); o2.start(t); o.stop(t + len + 0.1); o2.stop(t + len + 0.1);
 }
+let phrase = 0;
 function startMusic() {
-  const bar = () => {
+  const next = () => {
     if (!ac) return;
-    const slow = st.sky === "night" ? 1.35 : 1, dur = 8 * slow, t = ac.currentTime + 0.1;
+    const T = tuneOf(), beat = 60 / T.bpm, barLen = 4 * beat;
+    let wait = barLen;
     if (st.game && !muted() && !document.hidden) {
-      const ch = PROG[chordI % PROG.length]; chordI++;
-      pad(ch, t, dur);
-      // 一小节里 4–7 个音，随机走几步，偶尔停一下；音尽量落在和弦音附近
-      let tt = t + 0.6;
-      while (tt < t + dur - 1) {
-        if (Math.random() < 0.72) {
-          melI = Math.max(0, Math.min(PENTA.length - 1, melI + [-2, -1, -1, 1, 1, 2][Math.floor(Math.random() * 6)]));
-          bell(PENTA[melI] + (st.sky === "night" ? -12 : 0), tt, 0.7 + Math.random() * 0.3);
-        }
-        tt += (0.9 + Math.random() * 0.9) * slow;
-      }
+      const i = phrase % T.mel.length, t = ac.currentTime + 0.1;
+      pad(T.bars[i % T.bars.length], t, barLen, st.sky === "night");
+      bassNote(T.bass[i % T.bass.length], t, barLen);
+      let tt = t;
+      for (const [m, len] of T.mel[i]) { if (m != null) bell(m, tt, 0.75 + Math.random() * 0.25, Math.min(2.4, len * beat + 1.1)); tt += len * beat; }
+      wait = Math.max(barLen, tt - t);
+      phrase++;
+      if (phrase % T.mel.length === 0) wait += beat * 2; // 一轮之间喘口气
     }
-    setTimeout(bar, dur * 1000);
+    setTimeout(next, wait * 1000);
   };
-  setTimeout(bar, 1500);
+  setTimeout(next, 1500);
 }
 
 /* ------------------------------------------------------------ 一下一下的音效 */
 export function ambientFx(k) {
   if (!ac || muted()) return;
   const t = ac.currentTime + 0.01;
+  if (k === "tick") { // 拉竿小游戏里鱼在网里：轻轻的"咔哒"（像收线轮）
+    const o = ac.createOscillator(), g = ac.createGain();
+    o.type = "square"; o.frequency.value = 1800 + Math.random() * 200;
+    g.gain.setValueAtTime(0.025, t); g.gain.exponentialRampToValueAtTime(0.0005, t + 0.03);
+    o.connect(g).connect(natureBus); o.start(t); o.stop(t + 0.04);
+    return;
+  }
+  if (k === "win" || k === "lose") {
+    const notes = k === "win" ? [72, 76, 79, 84] : [64, 60];
+    notes.forEach((m, i) => bell(m, t + i * (k === "win" ? 0.09 : 0.18), 1.4));
+    return;
+  }
   if (k === "plop") { // 浮漂落水：一声闷闷的"咚"，再带一点水花噪声
     const o = ac.createOscillator(), g = ac.createGain();
     o.type = "sine"; o.frequency.setValueAtTime(520, t); o.frequency.exponentialRampToValueAtTime(140, t + 0.16);
@@ -174,6 +218,7 @@ export function setAmbient(s) {
   if (prev.game !== st.game || prev.fishing !== st.fishing || prev.sky !== st.sky) apply();
 }
 
+window.NEST_AMBIENT = { fx: (k) => ambientFx(k) };
 const first = () => { if (st.game && !muted()) { boot(); removeEventListener("pointerdown", first, true); } };
 addEventListener("pointerdown", first, true);
 document.addEventListener("visibilitychange", apply);
