@@ -143,7 +143,14 @@ function ago(iso) {
 function inWindow(nowMin, a, b) { return a <= b ? nowMin >= a && nowMin < b : nowMin >= a || nowMin < b; }
 
 // v28：WHOOP 退订了，恐龙的作息改成游戏规则：他那边 0:30–8:00 在床上睡觉，其余时间按日期定一个心情
+// v42：恐龙本人正在玩（自己这台设备是恐龙，或者他在线）就不按时间把他摁上床
+function dinoAwake() {
+  let who = window.NEST_WHO;
+  try { who = who || localStorage.getItem("nest.who"); } catch (e) {}
+  return who === "me" || !!window.NEST_DINO_ONLINE;
+}
 function probablyAsleep(d) {
+  if (dinoAwake()) return false;
   const now = hisNow(d);
   const nowMin = now.getUTCHours() * 60 + now.getUTCMinutes();
   return inWindow(nowMin, 30, 480);

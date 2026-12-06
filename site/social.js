@@ -197,6 +197,13 @@
     const herOnline = me === "her" || isOnline("her");
     window.NEST3D && window.NEST3D.setHer && window.NEST3D.setHer({ online: !!herOnline, asleep: s.asleep, mood: s.mood });
     window.NEST3D && window.NEST3D.setPresence && window.NEST3D.setPresence({ me: me === "me" || isOnline("me"), her: !!herOnline });
+    // v42：恐龙在线（或者这台就是恐龙）时不睡觉；状态一变就重新算心情，恐龙马上起床/回床上
+    const dinoUp = me === "me" || isOnline("me");
+    if (dinoUp !== !!window.NEST_DINO_ONLINE) {
+      window.NEST_DINO_ONLINE = dinoUp;
+      const N = window.NEST;
+      if (N && N.data && typeof moodOf === "function") { const m = moodOf(N.data); if (m !== N.mood) { N.mood = m; dispatchEvent(new Event("nest:update")); } }
+    }
     $("#her-status").innerHTML = herStatus(s, herOnline);
     syncWorld();
 
@@ -672,7 +679,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=41").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=42").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
