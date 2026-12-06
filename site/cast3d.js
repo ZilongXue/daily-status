@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=34";
-import { FISH } from "./fishdata.js?v=34";
-import { POOL, ISLE_K as K } from "./island3d.js?v=34";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=34";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=34";
+import { buildFish } from "./fishgen3d.js?v=35";
+import { FISH } from "./fishdata.js?v=35";
+import { POOL, ISLE_K as K } from "./island3d.js?v=35";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=35";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=35";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -658,9 +658,17 @@ export function createCast(ctx) {
       rod.root.rotation.x = ROD_REST + Math.sin(t * 1.3) * 0.03 + (nb >= 0 ? 0.05 * Math.sin(nb * Math.PI) : 0);
     }
     else if (sl.state === "bite") {
-      bob.root.position.copy(bobTo); bobberBite(bob, t - sl.biteT); bob.float.position.y -= 0.03; rod.root.rotation.x = ROD_REST + 0.2 + Math.sin(t * 25) * 0.1;
-      const bt = t - sl.biteT, per = 0.62;
-      if (Math.floor(bt / per) !== sl.biteN) { sl.biteN = Math.floor(bt / per); W.splash(bobTo, 0.7); }
+      // v35 咬钩：不变色，靠动作——浮漂被一下一下猛拽到水下、被鱼往外拖着走，每拽一下溅水、鱼线绷直、竿尖往下点
+      const bt = t - sl.biteT, per = 0.7, n = Math.floor(bt / per), p = (bt % per) / per;
+      if (n !== sl.biteN) { sl.biteN = n; W.splash(bob.root.position, n === 0 ? 1.1 : 0.6); if (!sl.dragDir || n === 0) sl.dragDir = DOCK.dir.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 1.6); }
+      const drag = Math.min(1, bt / 1.6), dk = drag * drag * (3 - 2 * drag);
+      bob.root.position.copy(bobTo).addScaledVector(sl.dragDir, 0.35 * dk).addScaledVector(PERP, Math.sin(bt * 7) * 0.03);
+      bobberBite(bob, bt);
+      const under = p < 0.15 ? p / 0.15 : p < 0.35 ? 1 : Math.max(0, 1 - (p - 0.35) / 0.15); // 猛地沉下去 → 在水下顿一下 → 弹回来
+      const pop = p > 0.5 && p < 0.9 ? Math.sin(((p - 0.5) / 0.4) * Math.PI) * 0.03 : 0;
+      bob.float.position.y = 0.012 - 0.19 * Math.pow(under, 0.7) + pop;
+      bob.float.rotation.x = -0.5 * under + Math.sin(t * 21) * 0.08; bob.float.rotation.z = Math.sin(t * 17) * 0.15 * (1 - under);
+      rod.root.rotation.x = ROD_REST + 0.12 + 0.22 * under + Math.sin(t * 25) * 0.04;
     }
     else if (sl.state === "fight") { // v33 拉竿小游戏中：竿压弯、浮漂被鱼拖着左右乱窜
       bob.root.position.copy(bobTo).addScaledVector(PERP, Math.sin(t * 2.3) * 0.35 + Math.sin(t * 5.1) * 0.1).addScaledVector(DOCK.dir, Math.sin(t * 1.7) * 0.2);
@@ -703,14 +711,14 @@ export function createCast(ctx) {
     const flying = sl.state === "casting";
     halo.visible = !flying;
     if (!flying) {
+      // 柔光只是让人找得到浮漂（夜里尤其），不拿它报信号：咬钩时被搅散一点，不变色
       const biting = sl.state === "bite" || sl.state === "fight";
-      halo.material.color.setHex(biting ? 0xff6b6b : 0xfff1b8);
-      const pulse = biting ? 0.5 + 0.5 * Math.sin(t * 18) : 0.5 + 0.5 * Math.sin(t * 2.2);
-      halo.material.opacity = biting ? 0.55 + 0.4 * pulse : 0.32 + 0.18 * pulse;
-      halo.scale.setScalar(biting ? 1.25 + 0.35 * pulse : 1 + 0.1 * pulse);
+      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
+      halo.material.opacity = biting ? 0.22 : 0.32 + 0.18 * pulse;
+      halo.scale.setScalar(biting ? 1.3 : 1 + 0.1 * pulse);
     }
     lamp.material.opacity = 0.75 + 0.25 * Math.sin(t * 3);
-    const showAlert = sl.state === "bite";
+    const showAlert = false; // v35：浮漂上不再冒红色❗，咬钩靠浮漂动作 + 右下角按钮变红
     alert.visible = showAlert;
     if (showAlert) {
       const k = Math.min(1, (t - sl.biteT) / 0.25), s = (sl.atPool ? 0.42 : 0.75) * (k < 1 ? 0.3 + 0.95 * Math.sin(k * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1 + 0.06 * Math.sin(t * 16));
