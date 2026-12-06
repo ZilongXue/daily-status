@@ -18,7 +18,7 @@
   let manual = null, raf = 0;
   const on = () => body.classList.contains("immersive");
   // 有面板 / 表情托盘 / 写纸条打开时抽屉自动拉起来；用户自己拉过就听用户的，直到面板开关又变了
-  let diary = false;
+  let diary = false, wasOpen = false;
   const wantOpen = () => (manual ? manual === "open" : diary || !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
   // v19 游戏模式：抽屉平时完全收起（只留屏幕上的摇杆和按钮），☰ 或者打开面板时才拉起来
   function layout() {
@@ -28,12 +28,13 @@
     body.classList.toggle("sheet-closed", !open);
     hud.querySelector("[data-hud=menu]").classList.toggle("on", open);
     if (open) body.classList.remove("tools-open");
+    const opening = open && !wasOpen; wasOpen = open;
     if (land.matches) { body.classList.remove("sheet-peek"); body.style.removeProperty("--sheet"); return; }
     body.classList.remove("sheet-peek");
-    handle.querySelector("span").textContent = "收起 ▾";
+    const hs = handle.querySelector("span"); if (hs.textContent !== "收起 ▾") hs.textContent = "收起 ▾"; // 不变就别写（写了会触发下面的 MutationObserver → 又 layout，一帧一帧循环下去）
     // v36 竖屏：面板不再从下面把小岛挤上去，而是一部"小手机"浮在游戏上面（岛不缩、镜头不动）
-    body.style.setProperty("--sheet", "0px");
-    syncPhone();
+    if (body.style.getPropertyValue("--sheet") !== "0px") body.style.setProperty("--sheet", "0px");
+    syncPhone(opening || !open);
   }
   const relayout = () => { if (!raf) raf = requestAnimationFrame(layout); };
 
@@ -103,30 +104,40 @@
   else main.append(phApps);
   main.append(phDock, phHome);
   const phHost = tabs || phApps;
+  // v48：只在文字真的变了才写。以前每次都重写 → 触发下面的 MutationObserver → 又排一次 layout → 又重写……
+  // 等于手机（哪怕收着）每一帧都在改 DOM、重算样式，和 3D 抢主线程
+  const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+  let dateHtml = "";
   function tick() {
     const d = new Date();
-    phTop.querySelector(".ph-clock").textContent = d.toTimeString().slice(0, 5);
+    setText(phTop.querySelector(".ph-clock"), d.toTimeString().slice(0, 5));
     const wk = "日一二三四五六"[d.getDay()];
-    phDate.innerHTML = `<b>${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}</b><span>${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${wk}</span>`;
+    const dh = `<b>${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}</b><span>${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${wk}</span>`;
+    if (dh !== dateHtml) { dateHtml = dh; phDate.innerHTML = dh; }
     // Dock 上的小岛也跟着亮红点
     const isl = tabs && tabs.querySelector("[data-top=dock]"), px = phDock.querySelector('[data-ph="tab:dock"]');
     if (isl && px) px.classList.toggle("dot", !!isl.querySelector(".dot:not([hidden])"));
   }
   tick(); setInterval(tick, 15000);
-  let lastMode = "home";
-  function syncPhone() {
+  let lastMode = "home:";
+  // v48：手机正在弹出 / 收着的时候不做切页动画、不强制重排——以前第一次打开会同时跑机身弹出 + 整页滑入 + 图标逐个蹦，
+  // 再加上一次同步重排，正好卡在动画第一帧
+  function syncPhone(quiet) {
     const pan = main.querySelector(".panel:not([hidden])");
     const mode = pan ? "app" : diary ? "diary" : "home";
     const top = tabs && tabs.querySelector("button.on .al");
-    phBack.querySelector("b").textContent = mode === "diary" ? "日记" : pan && pan.id === "earn" ? "怎么玩" : top ? top.textContent : "";
+    setText(phBack.querySelector("b"), mode === "diary" ? "日记" : pan && pan.id === "earn" ? "怎么玩" : top ? top.textContent : "");
     const key = mode + ":" + (pan ? pan.id : "");
-    if (key !== lastMode) { // 切页：进 App 从右边滑进来，回桌面从左边
+    if (quiet) {
+      if (main.dataset.slide) { delete main.dataset.slide; main.classList.remove("ph-anim"); }
+      if (key !== lastMode) { main.scrollTop = 0; lastMode = key; }
+    } else if (key !== lastMode) { // 切页：进 App 从右边滑进来，回桌面从左边
       main.dataset.slide = mode === "home" ? "back" : lastMode.startsWith("home") ? "in" : "swap";
       main.classList.remove("ph-anim"); void main.offsetWidth; main.classList.add("ph-anim");
-      if (mode !== "home" || lastMode !== "home") main.scrollTop = 0;
+      if (mode !== "home" || lastMode !== "home:") main.scrollTop = 0;
       lastMode = key;
     }
-    body.dataset.phone = mode;
+    if (body.dataset.phone !== mode) body.dataset.phone = mode;
     tick();
   }
   function goHome() {
@@ -150,6 +161,8 @@
   };
   phHost.addEventListener("click", phClick);
   phDock.addEventListener("click", phClick);
+  // v48：寻宝 / 摆放这两条底栏是 position:fixed，可放在手机里面就被机身的 transform 框住了（手机收起时跟着缩没了）——挪到 body 下
+  for (const id of ["edit-bar", "game-bar"]) { const el = $("#" + id); if (el) document.body.appendChild(el); }
   const dim = document.createElement("div");
   dim.className = "phone-dim";
   document.body.appendChild(dim);
@@ -254,7 +267,10 @@
   });
   addEventListener("keyup", (e) => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; keys.delete(k); if (!keys.size) { const R = window.NEST3D; if (R && R.steer) R.steer(0, 0); } });
 
+  const own = (n) => n && n.closest && n.closest(".ph-top, .ph-back, .ph-date, .ph-dock, .ph-homebar, .sheet-handle");
   new MutationObserver((recs) => {
+    recs = recs.filter((r) => !own(r.target.nodeType === 1 ? r.target : r.target.parentElement));
+    if (!recs.length) return;
     if (recs.some((r) => r.type === "attributes" && r.target.matches(".panel, #tray, #note-form, #who-pick"))) manual = null;
     relayout();
   }).observe(social, { attributes: true, attributeFilter: ["hidden"], subtree: true, childList: true });
