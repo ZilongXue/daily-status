@@ -15,7 +15,7 @@
     if (running) return Promise.resolve({ ok: false, q: 0, perfect: false });
     running = true;
     const P = R[o.diff] || R.common;
-    const zone = R.zone + (o.sweet ? R.sweetZone : 0) - (o.king ? 0.04 : 0);
+    const zone = R.zone + (o.sweet ? R.sweetZone : 0) - (o.king ? 0.04 : 0) + (o.rod || 0); // v27：鱼竿等级加宽绿条
     const el = document.createElement("div");
     el.className = "reel" + (o.king ? " king" : "");
     el.innerHTML = `<div class="reel-box">

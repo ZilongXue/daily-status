@@ -862,18 +862,17 @@
   function renderWallet() {
     if (!wallet) return;
     $("#stars").textContent = wallet.balance;
+    if ($("#coins")) $("#coins").textContent = (window.NEST_LIFE && window.NEST_LIFE.state() && window.NEST_LIFE.state().coins != null ? window.NEST_LIFE.state().coins : wallet.coins ?? 0).toLocaleString();
     const L = level(wallet.earned);
     $("#level").textContent = `Lv.${L.lv} ${L.name}` + (L.next ? ` · 再攒 ${L.next - wallet.earned} 颗升级` : " · 满级");
-    $("#earn").innerHTML = `<p>星星是你们俩共用的，全部用来装扮小岛：</p><ul>
-      <li>🛏 他在约定时间前睡着 <b>+3</b> · 😴 睡够 7 小时 <b>+2</b> · 💚 恢复满格 <b>+1</b> · 📅 作息规律 <b>+1</b></li>
-      <li>🏸 今天动起来了 <b>+1</b> · 🔥 连续 3 晚按时睡 <b>+5</b></li>
-      <li>🔔 ${HER()}点"该睡觉啦"，他 30 分钟内睡着 <b>+3</b></li>
+    $("#earn").innerHTML = `<p><b>🪙 金币</b>：靠出货箱赚。钓到的鱼、菜地收成、做好的菜，放进小屋门口的 📦 出货箱，北京时间零点一起卖掉，第二天打开时看结算。金币用来买种子、菜地升级、鱼竿。</p>
+      <p><b>⭐ 星星</b>：你们俩共用，用来买装饰、衣服、扭蛋：</p><ul>
       <li>🍙 每天第一次喂食 <b>+1</b> · 💌 同一天互相留言 <b>+1</b> · 🌈 吵架后和好 <b>+1</b> · 💭 ${HER()}每天报一次心情 <b>+1</b></li>
-      <li>🎣 钓鱼：每人每天免费 5 竿（码头或瀑布下的水潭），稀有以上有星星，第一次钓到新品种 / 破尺寸纪录各 <b>+1</b>（连续 14 竿没出史诗，第 15 竿保底）</li>
+      <li>🎣 钓鱼不限竿数：史诗 <b>+1</b>、传说 <b>+3</b>，第一次钓到新品种 / 破尺寸纪录各 <b>+1</b>，今日幸运鱼 <b>+2</b></li>
       <li>🏡 小屋：第一次做出新菜 <b>+2</b> · 🥚 孵出宠物 <b>+3</b> · 🦊 满足岛民的请求 <b>+2～9</b> · ⛵ 出海回来 <b>+2</b> · 🌀 突发事件 <b>+1～8</b> · 📷 每天第一张照片 <b>+1</b></li>
-      <li>📝 每日一问两个人都答了 <b>+2</b> · 🛏 给对方盖被子 <b>+1</b> · 🧺 菜地收获 <b>+4～9</b> · 🎰 扭蛋偶尔出星星袋</li>
-      <li>🎮 一起玩：✊ 每天第一局猜拳 <b>+1</b> · 🗺 藏宝挖到 <b>+1～8</b>（铲数越少越多）· 🎣 钓鱼大赛比完 <b>+3</b> · 💞 默契考验 <b>+1～5</b> · 🍀 平时钓到今日幸运鱼 <b>+2</b></li></ul>
-      <p class="muted">手环的星星每 10 分钟结算一次。最近入账：${(wallet.recent || []).slice(0, 5).map((x) => `${REASONS[x.item.split(":")[0]] || x.item} +${x.n}`).join(" · ") || "还没有"}</p>`;
+      <li>📝 每日一问两个人都答了 <b>+2</b> · 🛏 给对方盖被子 <b>+1</b> · 🎰 扭蛋偶尔出星星袋</li>
+      <li>🎮 一起玩：🗺 藏宝挖到 <b>+1～8</b> · 🎣 钓鱼大赛比完 <b>+3</b> · 💞 默契考验 <b>+1～5</b></li></ul>
+      <p class="muted">最近入账：${(wallet.recent || []).slice(0, 5).map((x) => `${REASONS[x.item.split(":")[0]] || x.item} +${x.n}`).join(" · ") || "还没有"}</p>`;
     renderPanels();
   }
   function renderPanels() {
@@ -974,6 +973,7 @@
   addEventListener("nest:gacha-reveal", (ev) => gachaCard(ev.detail));
 
   /* ------------------------------------------------------------ 菜地 */
+  const coinsNow = () => { const L = window.NEST_LIFE && window.NEST_LIFE.state(); return L && L.coins != null ? L.coins : (wallet && wallet.coins) || 0; };
   function renderFarm() {
     const F = wallet.farm;
     if (!F) { $("#farm").innerHTML = `<p class="sub">菜地还没开张</p>`; return; }
@@ -988,31 +988,32 @@
     if (seedPickFor != null) {
       pick = `<p class="sub">在第 ${seedPickFor + 1} 块地种：</p><div class="seed-pick">` + Object.entries(F.crops).filter(([k, c]) => !c.season || F.xmas).map(([k, c]) => {
         const have = (F.seeds || {})[k] || 0, [n, e] = CROP_INFO[k] || [k, "🌱"];
-        return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}">${e}<small>${n}</small><small>${have ? `种子 ×${have}` : `⭐${c.seed}`} · ${c.days} 天</small></button>`;
+        return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}">${e}<small>${n}</small><small>${have ? `种子 ×${have}` : `🪙${c.seed * (F.seedCoin || 10)}`} · ${c.days} 天</small></button>`;
       }).join("") + `</div>`;
     }
     const nReady = F.plots.filter((p) => p && p.ready).length, nDry = F.plots.filter((p) => p && !p.ready && !p.wateredToday).length;
     const bulk = `<div class="row farm-bulk">${nReady ? `<button class="bigbtn" data-farm="harvestall">🧺 全部收获 ×${nReady}</button>` : ""}${nDry ? `<button class="bigbtn alt" data-farm="waterall">💧 全部浇水 ×${nDry}</button>` : ""}</div>`;
     const U = F.ups || {}, P = F.upPrices || {};
     const ups = `<h4>🛠 菜地升级</h4><div class="farm-ups">
-      ${U.plots ? `<span class="done">✅ 已经扩成 9 块地</span>` : `<button data-farm="upgrade" data-what="plots" class="${wallet.balance >= P.plots ? "" : "poor"}">🟫 扩地：再开 3 块<small>⭐ ${P.plots}</small></button>`}
-      ${U.sprinkler ? `<span class="done">✅ 洒水器在工作：每天自动浇水</span>` : `<button data-farm="upgrade" data-what="sprinkler" class="${wallet.balance >= P.sprinkler ? "" : "poor"}">💦 洒水器：每天自动浇水<small>⭐ ${P.sprinkler}</small></button>`}</div>`;
-    $("#farm").innerHTML = `<p class="sub">菜地在高台上（瀑布旁边）。每块地每天浇一次水，浇够天数就能收获，收获进背包、还有星星。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
+      ${U.plots ? `<span class="done">✅ 已经扩成 9 块地</span>` : `<button data-farm="upgrade" data-what="plots" class="${coinsNow() >= P.plots ? "" : "poor"}">🟫 扩地：再开 3 块<small>🪙 ${P.plots}</small></button>`}
+      ${U.sprinkler ? `<span class="done">✅ 洒水器在工作：每天自动浇水</span>` : `<button data-farm="upgrade" data-what="sprinkler" class="${coinsNow() >= P.sprinkler ? "" : "poor"}">💦 洒水器：每天自动浇水<small>🪙 ${P.sprinkler}</small></button>`}</div>`;
+    $("#farm").innerHTML = `<p class="sub">菜地在高台上（瀑布旁边）。每块地每天浇一次水，浇够天数就能收获，收获进背包（每块 ${F.harvestN || 3} 份），吃不完的放进小屋门口的出货箱换金币。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
   }
   async function farmAct(act, plot, crop, what) {
     try {
       const r = await fetch(API + "/farm", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, act, plot, crop, what }) });
       const j = await r.json();
-      if (!r.ok) { say({ "not enough stars": "星星不够哦", "already watered today": "今天已经浇过啦", "not ready": "还没长好呢", "nothing to water": "今天都浇过啦", "already bought": "已经买过啦" }[j.error] || "没成功：" + j.error); return; }
+      if (!r.ok) { say({ "not enough stars": "星星不够哦", "not enough coins": `金币不够哦${j.need ? `，要 🪙${j.need}` : ""}`, "already watered today": "今天已经浇过啦", "not ready": "还没长好呢", "nothing to water": "今天都浇过啦", "already bought": "已经买过啦" }[j.error] || "没成功：" + j.error); return; }
       const R = window.NEST3D;
+      if (window.NEST_LIFE) window.NEST_LIFE.refresh(); // v27：种子 / 升级花的是金币（在 life 里）
       // v22：一次照顾所有地 / 升级
       if (act === "waterall") { R && R.farmWater && R.farmWater(j.plots[0]); say(`给 ${j.plots.length} 块地浇好水啦 💧`); sfx("chime"); }
-      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}`).join(" ")} 放进背包 🎒 +${j.stars} ⭐`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
-      if (act === "plantall") { seedPickFor = null; say(`种下了 ${j.plots.length} 块${(CROP_INFO[crop] || ["种子"])[0]} 🌱${j.paid ? `（花了 ⭐${j.paid}）` : ""}`); sfx("pop"); }
+      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}`).join(" ")} 放进背包 🎒`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      if (act === "plantall") { seedPickFor = null; say(`种下了 ${j.plots.length} 块${(CROP_INFO[crop] || ["种子"])[0]} 🌱${j.paid ? `（花了 🪙${j.paid}）` : ""}`); sfx("pop"); }
       if (act === "upgrade") { say(what === "plots" ? "菜地扩成 9 块啦 🟫" : "洒水器装好啦，以后每天自动浇水 💦"); sfx("chime"); burst(); }
       if (act === "plant") { seedPickFor = null; say(`种下了${(CROP_INFO[crop] || ["种子"])[0]} 🌱`); sfx("pop"); }
       if (act === "water") { R && R.farmWater && R.farmWater(plot); say(`浇好水啦 💧（${j.watered}/${j.need}）`); sfx("chime"); }
-      if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got} 放进背包 🎒 ` : ""}+${j.stars} ⭐`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got} 放进背包 🎒` : ""}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
       await loadWallet(); await poll();
     } catch { say("没成功，网络好像不太好 😢"); }
   }
@@ -1079,7 +1080,7 @@
       const plot = +b.dataset.plot;
       if (b.dataset.farm === "pick") { seedPickFor = seedPickFor === plot ? null : plot; renderFarm(); return; }
       if (["waterall", "harvestall"].includes(b.dataset.farm)) { await farmAct(b.dataset.farm); return; }
-      if (b.dataset.farm === "upgrade") { const P = (wallet.farm && wallet.farm.upPrices) || {}; if (!confirm(`花 ${P[b.dataset.what]} 颗星星买${b.dataset.what === "plots" ? "扩地（再开 3 块）" : "洒水器（每天自动浇水）"}？`)) return; await farmAct("upgrade", undefined, undefined, b.dataset.what); return; }
+      if (b.dataset.farm === "upgrade") { const P = (wallet.farm && wallet.farm.upPrices) || {}; if (!confirm(`花 🪙${P[b.dataset.what]} 金币买${b.dataset.what === "plots" ? "扩地（再开 3 块）" : "洒水器（每天自动浇水）"}？`)) return; await farmAct("upgrade", undefined, undefined, b.dataset.what); return; }
       farmAct(b.dataset.farm, plot, b.dataset.crop);
       return;
     }
@@ -1544,7 +1545,7 @@
       return { bite: c.bite, king: c.king, reel: async (react) => {
         const h = await gamesApi({ game: "derby", op: "hook", cid: c.cid, react });
         if (h.miss) { if (h.derby) games.derby = h.derby; return { catch: null, miss: h.miss, king: h.king, derby: true, who: me }; }
-        const g = window.NEST_REEL ? await window.NEST_REEL.play({ diff: h.diff, sweet: h.sweet, quick: h.quick, n: h.n, king: h.king }) : { ok: true, q: 0.6, perfect: false };
+        const g = window.NEST_REEL ? await window.NEST_REEL.play({ diff: h.diff, sweet: h.sweet, quick: h.quick, n: h.n, king: h.king, rod: (() => { const t = (window.NEST_LIFE && window.NEST_LIFE.state() || {}).tools || {}; return t.rod2 ? 0.1 : t.rod1 ? 0.05 : 0; })() }) : { ok: true, q: 0.6, perfect: false };
         const r = await gamesApi({ game: "derby", op: "land", cid: c.cid, ok: g.ok, q: g.q, perfect: g.perfect });
         games.derby = r.derby;
         if (r.king) return r.escaped ? { catch: null, miss: "king", king: true, derby: true, who: me } : { catch: r.landed.f, rarity: "legend", pts: r.landed.pts, cm: r.landed.cm, king: true, derby: true, who: me };

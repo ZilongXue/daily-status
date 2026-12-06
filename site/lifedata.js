@@ -318,3 +318,37 @@ export const ISLE_SHOPS = {
   volcano: { title: "🏝 提基小铺", keeper: "parrot", items: VOLC_SHOP, hi: "阿罗哈！热带好货，样样都有！" },
 };
 
+
+// ---------------------------------------------------------------- v27 金币经济：出货箱 + 每晚结算（第一期）
+// 金币是两个人共用的钱包（存在 life 状态里），靠出货赚，买种子、工具、菜地升级；星星继续用来买装饰和衣服。
+export const COIN_START = 300; // 第一次打开就有的启动资金
+const GOOD_PRICE = { pumpkin: 36, watermelon: 48, corn: 24, poinsettia: 30, pearl: 150, starbit: 90, honey: 30, milk: 22, cocoa: 28, matcha: 26, sakura: 20, snowberry: 26, chili: 24 };
+const TAG_PRICE = { veg: 14, fruit: 20, grain: 12, flower: 16, sea: 12, sweet: 24, dairy: 20, spice: 14, magic: 80 };
+const FISH_PRICE = { common: 18, rare: 45, epic: 130, legend: 420 };
+const DISH_PRICE = { 0: 6, 1: 55, 2: 95, 3: 170 };
+// 背包里一样东西卖多少金币：鱼按稀有度，菜按好吃程度（水潭鱼做的菜贵两成），食材按种类
+export function sellPrice(key, FISH) {
+  if (key.startsWith("f:")) { const f = FISH[key.slice(2)]; return f ? FISH_PRICE[f.rarity] || 18 : 0; }
+  if (key.startsWith("d:")) {
+    const [, id, pond] = key.split(":");
+    const r = id === "dark" ? DARK_DISH : RECIPES[id];
+    const base = r ? DISH_PRICE[r.q] ?? 55 : 0;
+    return pond ? Math.round(base * 1.2) : base;
+  }
+  const g = GOODS[key];
+  return g ? GOOD_PRICE[key] ?? TAG_PRICE[g[2]] ?? 12 : 0;
+}
+// 结算时的小惊喜（按日期固定，两个人看到的一样）
+export const SETTLE_LUCK = [
+  { id: "tip", w: 3, name: "收购商心情好", line: "今天的货多给一成小费", mul: 1.1 },
+  { id: "rush", w: 1, name: "镇上在办市集", line: "今天的货多卖两成", mul: 1.2 },
+  { id: "plain", w: 6, name: "", line: "", mul: 1 },
+];
+// 金币商店（第一期：工具）。rod = 鱼竿：每级稀有以上的鱼权重 +30%，钓鱼大赛收线绿条宽一点
+export const COIN_SHOP = {
+  rod1: { name: "竹鱼竿", emoji: "🎋", price: 800, desc: "稀有以上的鱼更容易上钩（+30%），比赛收线绿条宽一点", needs: null },
+  rod2: { name: "碳素鱼竿", emoji: "🎣", price: 2500, desc: "稀有以上再多 30%，比赛收线绿条再宽一点", needs: "rod1" },
+};
+export const ROD_ZONE = [0, 0.05, 0.1]; // 鱼竿等级 → 收线绿条加宽
+// 菜地在 v27 起用金币：种子价 = 原来星星价 × 10，升级见 worker 的 FARM_UPS
+export const SEED_COIN = 10;

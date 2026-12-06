@@ -752,3 +752,17 @@ body.immersive #subtabs { order: 2; }
 .fossil-row { display: flex; gap: 6px; flex-wrap: wrap; justify-content: center; margin: 6px 0; }
 .fossil-row span { padding: 3px 8px; border-radius: 99px; background: #eee3cf; font-size: 12px; color: #7a6a55; }
 .fossil-row span.have { background: #f6d77a; color: #5a3e10; font-weight: 700; }
+
+/* v27 金币：出货箱、结算、工具店 */
+.wallet-head .coin-count { margin-left: 10px; }
+.coin-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 12px; margin: 4px 0 10px; border-radius: 14px; background: #fff6dc; }
+.coin-bar b { font: 800 18px ui-rounded, system-ui, sans-serif; }
+.coin-bar .small { flex: 1; min-width: 140px; }
+.ship-sum { margin: 8px 0; font-size: 15px; }
+.ship-list { display: flex; flex-direction: column; gap: 4px; max-height: 38vh; overflow: auto; margin: 6px 0 10px; text-align: left; }
+.ship-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.035); font-size: 14px; }
+.ship-row > span:first-child { flex: 1; }
+.ship-row .mini { padding: 4px 10px; font-size: 13px; }
+.catch-card .ship-list { max-height: 30vh; min-width: 240px; }
+.shop .item.done { opacity: .75; }
+.coin-bar button { margin-left: auto; }

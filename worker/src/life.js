@@ -21,6 +21,7 @@ import {
   itemTags as itemTagsFor, matchRecipe as matchRecipeFor, ISLES,
   OMIKUJI, KOI_GOLD_DAYS, KOI, PICNIC, EMA_KEEP, TEA_CEREMONY, NATIVES, NATIVE_REWARD, RESIDENT_HI, feedTag, specialFor, SPECIAL_STARS, COOK_MAX_TIMES,
   SLED, ROAST, AURORA, FOSSILS, FOSSIL_PARTS, DIG, GRILL,
+  COIN_START, sellPrice, SETTLE_LUCK, COIN_SHOP,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -30,10 +31,11 @@ const randInt = (lo, hi) => lo + Math.floor(rand01() * (hi - lo + 1));
 const now = () => Date.now();
 const RW = { common: 10, rare: 5, epic: 1.6, legend: 0.35 };
 export const fishWeight = (id) => (RW[FISH[id].rarity] || 1) * (FISH[id].w ?? 1);
-function weighted(ids) {
-  const total = ids.reduce((a, id) => a + fishWeight(id), 0);
+function weighted(ids, rod = 0) { // v27：rod = 鱼竿等级，稀有以上的权重每级 +30%
+  const w = (id) => fishWeight(id) * (rod && FISH[id].rarity !== "common" ? 1 + 0.3 * rod : 1);
+  const total = ids.reduce((a, id) => a + w(id), 0);
   let x = rand01() * total;
-  for (const id of ids) if ((x -= fishWeight(id)) < 0) return id;
+  for (const id of ids) if ((x -= w(id)) < 0) return id;
   return ids[0];
 }
 function fnv(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
@@ -41,7 +43,7 @@ function fnv(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= 
 // ---------------------------------------------------------------- 状态读写
 function init() {
   return { v: 1, seq: 1, bag: { ...STARTER.bag }, recipes: {}, eggs: STARTER.eggs.map((p, i) => ({ id: i + 1, pattern: p, at: now(), feeds: [], inc: true })), pets: [],
-    visitors: null, affinity: {}, residents: [], mailDay: null, voyage: null, miles: 0, islands: ["near"], event: null, knocked: [], claims: [], aquarium: false, bedpet: null };
+    visitors: null, affinity: {}, residents: [], mailDay: null, voyage: null, miles: 0, islands: ["near"], event: null, knocked: [], claims: [], aquarium: false, bedpet: null, coins: COIN_START, ship: null, report: null, reportSeen: {}, tools: {} };
 }
 async function load(env) {
   const r = await env.DB.prepare("SELECT v FROM meta WHERE k = 'life'").first();
@@ -76,6 +78,61 @@ export async function bagTake(env, key) {
 }
 export async function bagAdd(env, items) {
   return mutate(env, (s) => { for (const [k, n] of Object.entries(items)) if (k) addBag(s, k, n); return { ok: true }; });
+}
+
+// ---------------------------------------------------------------- v27 金币：出货箱 + 每晚结算
+// 出货箱里放的东西在北京时间过了零点之后的第一次读写时结算（谁先打开谁触发，两个人看到同一份报告）。
+const luckOf = (day) => {
+  const total = SETTLE_LUCK.reduce((a, x) => a + x.w, 0);
+  let x = ((fnv(day + "luck") % 10000) / 10000) * total;
+  for (const l of SETTLE_LUCK) if ((x -= l.w) < 0) return l;
+  return SETTLE_LUCK[SETTLE_LUCK.length - 1];
+};
+function econ(s) {
+  if (s.coins == null) s.coins = COIN_START; // v27 以前的老存档：第一次进来送启动资金
+  s.tools ||= {};
+  s.reportSeen ||= {};
+}
+function settleShip(s, today, fx, deps, env) {
+  econ(s);
+  const sh = s.ship;
+  if (!sh || sh.day >= today) return;
+  s.ship = null;
+  const keys = Object.keys(sh.items).filter((k) => sh.items[k] > 0);
+  if (!keys.length) return;
+  const lines = keys.map((k) => ({ key: k, n: sh.items[k], each: sellPrice(k, FISH), sum: sellPrice(k, FISH) * sh.items[k] })).sort((a, b) => b.sum - a.sum);
+  const base = lines.reduce((a, x) => a + x.sum, 0);
+  const luck = luckOf(sh.day);
+  const total = Math.round(base * luck.mul);
+  const by = {};
+  for (const w of ["me", "her"]) by[w] = Object.entries(sh.by[w] || {}).reduce((a, [k, n]) => a + sellPrice(k, FISH) * n, 0);
+  s.coins += total;
+  s.earned = (s.earned || 0) + total;
+  s.report = { day: sh.day, lines, base, total, luck: luck.id === "plain" ? null : { name: luck.name, line: luck.line }, by };
+  s.reportSeen = {};
+}
+function shipView(s) {
+  const sh = s.ship;
+  if (!sh) return { items: {}, value: 0, by: { me: {}, her: {} } };
+  return { items: sh.items, value: Object.entries(sh.items).reduce((a, [k, n]) => a + sellPrice(k, FISH) * n, 0), by: sh.by };
+}
+// 给 index.js 用：菜地买种子 / 升级花金币
+export async function coinSpend(env, n, today) {
+  return mutate(env, (s) => {
+    settleShip(s, today);
+    if (s.coins < n) return { error: "not enough coins", status: 402, coins: s.coins, need: n };
+    s.coins -= n;
+    return { ok: true, coins: s.coins };
+  });
+}
+export async function rodLevel(env) {
+  const { s } = await load(env);
+  const t = s.tools || {};
+  return t.rod2 ? 2 : t.rod1 ? 1 : 0;
+}
+export async function coinsNow(env) {
+  const { s } = await load(env);
+  return s.coins == null ? COIN_START : s.coins;
 }
 
 // ---------------------------------------------------------------- 料理
@@ -259,6 +316,8 @@ function view(s, who, extra) {
   const today = extra.today;
   return {
     bag: s.bag, recipes: s.recipes, eggs: s.eggs, pets: s.pets,
+    coins: s.coins, ship: shipView(s), tools: s.tools, earned: s.earned || 0,
+    report: s.report && !s.reportSeen[who] ? s.report : null,
     visitors: s.visitors && s.visitors.day === today ? s.visitors.list : [], affinity: s.affinity, residents: s.residents,
     mailReady: s.residents.length > 0 && s.mailDay !== today,
     voyage: s.voyage, miles: s.miles, islands: s.islands, event: eventView(s, who), knocked: s.knocked,
@@ -287,8 +346,9 @@ async function knockDecor(s, deps, env) {
 export async function lifeGet(env, who, deps) {
   const today = deps.bjDay();
   const book = await bookMap(env);
-  const out = await mutate(env, async (s) => {
+  const out = await mutate(env, async (s, fx) => {
     settleEvent(s, deps);
+    settleShip(s, today, fx, deps, env);
     await knockDecor(s, deps, env);
     if (!s.visitors || s.visitors.day !== today) makeVisitors(s, today, book);
     return view(s, who, { today, book: Object.keys(book).length });
@@ -307,6 +367,7 @@ export async function lifePost(env, b, deps) {
   const log = (fx, kind, item, n = null) => fx.push(() => deps.addEvent(env, who, kind, item, n));
   const res = await mutate(env, async (s, fx) => {
     settleEvent(s, deps, fx);
+    settleShip(s, today, fx, deps, env);
     await knockDecor(s, deps, env);
     const T = now();
     switch (b.op) {
@@ -754,6 +815,43 @@ export async function lifePost(env, b, deps) {
           log(fx, "life", "duo:" + isle + ":done");
         } else log(fx, "life", "duo:" + isle);
         return { isle, both, stars: both ? I.duo.stars : 0, gift: both ? I.duo.gift : null };
+      }
+      case "ship": { // v27：放进出货箱（今晚结算）
+        const n = Number.isInteger(b.n) && b.n > 0 && b.n <= 999 ? b.n : 1;
+        if (typeof b.item !== "string" || !sellPrice(b.item, FISH)) return { error: "can't sell" };
+        if (!take(s, b.item, n)) return { error: "not in bag", status: 409 };
+        if (!s.ship || s.ship.day !== today) s.ship = { day: today, items: {}, by: { me: {}, her: {} } };
+        s.ship.items[b.item] = (s.ship.items[b.item] || 0) + n;
+        s.ship.by[who][b.item] = (s.ship.by[who][b.item] || 0) + n;
+        return { item: b.item, n, each: sellPrice(b.item, FISH), ship: shipView(s) };
+      }
+      case "unship": { // 今天放进去的还能拿回来（只拿自己放的）
+        const mine = s.ship && s.ship.by[who] ? s.ship.by[who][b.item] || 0 : 0;
+        if (!mine) return { error: "not in bin", status: 409 };
+        const n = Number.isInteger(b.n) && b.n > 0 ? Math.min(b.n, mine) : mine;
+        s.ship.by[who][b.item] -= n; if (!s.ship.by[who][b.item]) delete s.ship.by[who][b.item];
+        s.ship.items[b.item] -= n; if (!s.ship.items[b.item]) delete s.ship.items[b.item];
+        addBag(s, b.item, n);
+        return { item: b.item, n, ship: shipView(s) };
+      }
+      case "report_seen": { s.reportSeen[who] = s.report ? s.report.day : true; return { ok: true }; }
+      case "coinbuy": { // 金币商店：工具
+        const it = COIN_SHOP[b.what];
+        if (!it) return { error: "bad item" };
+        if (s.tools[b.what]) return { error: "already bought", status: 409 };
+        if (it.needs && !s.tools[it.needs]) return { error: "need previous", status: 409 };
+        if (s.coins < it.price) return { error: "not enough coins", status: 402, coins: s.coins };
+        s.coins -= it.price;
+        s.tools[b.what] = T;
+        log(fx, "life", "coinbuy:" + b.what, it.price);
+        return { what: b.what, coins: s.coins };
+      }
+      case "debug_settle": { // 本地测试：把出货箱当成昨天的，立刻结算
+        if (env.DEV !== "1") return { error: "nope", status: 403 };
+        if (s.ship) s.ship.day = "2000-01-01";
+        settleShip(s, today, fx, deps, env);
+        if (b.coins) s.coins += b.coins;
+        return { ok: true, report: s.report };
       }
       case "bedpet": {
         if (typeof b.kind !== "string" || !/^[a-z]{2,12}$/.test(b.kind)) return { error: "bad kind" };

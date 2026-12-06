@@ -31,9 +31,9 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
-import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf } from "./life.js";
+import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf, coinSpend, coinsNow, rodLevel } from "./life.js";
 import { FISH } from "../../site/fishdata.js";
-import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP } from "../../site/lifedata.js";
+import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP, SEED_COIN } from "../../site/lifedata.js";
 
 const KINDS = new Set(["feed", "angry", "hit", "calm", "sorry", "flower", "note", "nudge", "buy", "place", "mood", "sleep", "wake", "act", "answer", "night", "tuck", "wear", "move", "wish", "wishdone"]);
 const MOODS = new Set(["happy", "tired", "miss", "angry", "sleepy"]);
@@ -47,9 +47,10 @@ const POOL = [
 ];
 const RARITY = Object.fromEntries(Object.entries(FISH).map(([id, f]) => [id, f.rarity]));
 // v15：60 种鱼（site/fishdata.js），有钓点和出现条件。POOL 只剩钓鱼大赛在用。
-const FISH_STARS = { common: 0, rare: 1, epic: 3, legend: 10 };
+// v27：钓鱼不限竿数，鱼拿去出货箱换金币；星星只剩史诗 / 传说 + 第一次 / 破纪录 / 幸运鱼的奖励
+const FISH_STARS = { common: 0, rare: 0, epic: 1, legend: 3 };
 const LEGACY_STARS = Object.fromEntries(POOL.map(([id, , , st]) => [id, st]));
-const FREE_CASTS = 5, CAST_PRICE = 2, MAX_CASTS = 12, PITY = 15;
+const FREE_CASTS = 9999, CAST_PRICE = 0, MAX_CASTS = 9999, PITY = 15; // v27：不限竿数
 // 装饰的价格（星星）。"snow" 是天气：买了以后可以开关下雪。
 const SHOP = {
   flowers_bed: 5, mushrooms: 6, fence: 6, mailbox: 8, bench: 8, lamppost: 10, lights: 12, gifts: 12,
@@ -87,7 +88,9 @@ const CROPS = {
   poinsettia: { days: 3, seed: 3, reward: 7, season: "xmas" },
 };
 // v22 菜地升级（星星买，一次性）：扩地 6 → 9 块；洒水器 = 买了以后每天自动浇水
-const FARM_UPS = { plots: { price: 40, name: "扩地（再开 3 块）" }, sprinkler: { price: 60, name: "洒水器（每天自动浇水）" } };
+// v27 起用金币买（以前是星星）
+const FARM_UPS = { plots: { price: 800, name: "扩地（再开 3 块）" }, sprinkler: { price: 1500, name: "洒水器（每天自动浇水）" } };
+const HARVEST_N = 3; // v27：收成进背包 3 份，不再发星星
 const isXmas = (ts = Date.now()) => { const d = bjDay(ts).slice(5); return d >= "11-20" || d <= "01-02"; };
 // 每日一问（按北京日期轮换）
 const QUESTIONS = [
@@ -362,7 +365,8 @@ async function wallet(env) {
   const { results: gToday } = await env.DB.prepare("SELECT who, COUNT(*) AS c FROM events WHERE kind = 'gacha' AND ts >= ? GROUP BY who").bind(gStart).all();
   const spins = { me: 0, her: 0 };
   for (const x of gToday) spins[x.who] = x.c;
-  return { balance: earned - spent, earned, owned: buys.map((b) => b.item), shown, recent, prices: SHOP, outfits: OUTFITS, worn, pos, spins,
+  const coins = await coinsNow(env);
+  return { balance: earned - spent, coins, earned, owned: buys.map((b) => b.item), shown, recent, prices: SHOP, outfits: OUTFITS, worn, pos, spins,
     gachaRules: { free: 1, price: GACHA_PRICE, max: GACHA_MAX, xmas: isXmas() }, farm: await farmState(env),
     fishbook: Object.fromEntries(book.map((x) => [x.item, x.c])),
     fishrec: Object.fromEntries(book.map((x) => [x.item, { cm: x.cm, by: fmap[x.fid] && fmap[x.fid].who, ts: fmap[x.fid] && fmap[x.fid].ts }])), casts, fishRules: { free: FREE_CASTS, price: CAST_PRICE, max: MAX_CASTS } };
@@ -395,7 +399,7 @@ async function fish(env, who, pay, spot, ctx) {
     const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM catches WHERE who = ? AND spot = 'pool' AND ts >= ?").bind(who, dayStart).first();
     if (!n) { const hi = ids.filter((id) => FISH[id].rarity !== "common"); if (hi.length) { ids = hi; poolBonus = true; } }
   }
-  const id = rollWeighted(ids);
+  const id = rollWeighted(ids, await rodLevel(env).catch(() => 0));
   const rarity = FISH[id].rarity;
   const cm = sizeOf(id);
   const prev = await env.DB.prepare("SELECT COUNT(*) AS n, MAX(cm) AS best FROM catches WHERE fish = ?").bind(id).first();
@@ -407,7 +411,7 @@ async function fish(env, who, pay, spot, ctx) {
   await env.DB.prepare("INSERT INTO catches (ts, who, fish, cm, spot) VALUES (?, ?, ?, ?, ?)").bind(ts, who, id, cm, spot).run();
   const bk = bagKeyForFish(id);
   if (bk) await bagAdd(env, { [bk]: 1 });
-  let stars = id in LEGACY_STARS ? LEGACY_STARS[id] : FISH_STARS[rarity];
+  let stars = id === "chest" ? -1 : FISH_STARS[rarity];
   if (stars < 0) stars = 5 + (crypto.getRandomValues(new Uint8Array(1))[0] % 6); // 宝箱
   if (first) stars += 1;
   if (record) stars += 1;
@@ -556,7 +560,7 @@ async function farmState(env) {
     crops: CROPS,
     xmas: isXmas(),
     ups: { plots: !!ups.plots, sprinkler: !!ups.sprinkler },
-    upPrices: Object.fromEntries(Object.entries(FARM_UPS).map(([k, v]) => [k, v.price])),
+    upPrices: Object.fromEntries(Object.entries(FARM_UPS).map(([k, v]) => [k, v.price])), seedCoin: SEED_COIN, harvestN: HARVEST_N,
   };
 }
 async function farm(env, b) {
@@ -567,9 +571,9 @@ async function farm(env, b) {
     const u = FARM_UPS[b.what];
     if (!u) return { error: "bad upgrade" };
     if (st.ups[b.what]) return { error: "already bought", status: 409 };
-    const w = await wallet(env);
-    if (w.balance < u.price) return { error: "not enough stars", status: 402, balance: w.balance };
-    await add(`farmup:${b.what}`, u.price, "spend");
+    const pay = await coinSpend(env, u.price, bjDay());
+    if (pay.error) return pay;
+    await add(`farmup:${b.what}`, 0, "spend");
     return { act: "upgrade", what: b.what, paid: u.price };
   }
   // 一次照顾所有地（v22）：全浇 / 全收 / 空地全种同一种
@@ -585,10 +589,8 @@ async function farm(env, b) {
     let stars = 0; const got = {};
     for (const i of list) {
       const crop = st.plots[i].crop;
-      const r = await add(`harvest:${crop}`, i);
-      const s1 = Math.ceil(CROPS[crop].reward / 2);
-      await mint(env, `harvest:${r.meta.last_row_id}`, s1);
-      stars += s1; got[crop] = (got[crop] || 0) + 2;
+      await add(`harvest:${crop}`, i);
+      got[crop] = (got[crop] || 0) + HARVEST_N;
     }
     await bagAdd(env, got);
     return { act: "harvestall", plots: list, stars, got };
@@ -599,11 +601,11 @@ async function farm(env, b) {
     const list = st.plots.map((p, i) => (p ? -1 : i)).filter((i) => i >= 0);
     if (!list.length) return { error: "plot taken", status: 409 };
     let have = st.seeds[b.crop] || 0, paid = 0;
-    const cost = Math.max(0, list.length - have) * c.seed;
-    if (cost) { const w = await wallet(env); if (w.balance < cost) return { error: "not enough stars", status: 402, balance: w.balance, need: cost }; }
+    const cost = Math.max(0, list.length - have) * c.seed * SEED_COIN;
+    if (cost) { const pay = await coinSpend(env, cost, bjDay()); if (pay.error) return pay; }
     for (const i of list) {
       if (have > 0) { await add(`useseed:${b.crop}`, i); have--; }
-      else { await add(`seed:${b.crop}`, c.seed, "spend"); paid += c.seed; }
+      else { await add(`seed:${b.crop}`, 0, "spend"); paid += c.seed * SEED_COIN; }
       await add(`plant:${b.crop}`, i);
     }
     return { act: "plantall", crop: b.crop, plots: list, paid };
@@ -618,10 +620,10 @@ async function farm(env, b) {
     let paid = 0;
     if (st.seeds[b.crop] > 0) await add(`useseed:${b.crop}`, p);
     else {
-      const w = await wallet(env);
-      if (w.balance < c.seed) return { error: "not enough stars", status: 402, balance: w.balance };
-      await add(`seed:${b.crop}`, c.seed, "spend");
-      paid = c.seed;
+      const pay = await coinSpend(env, c.seed * SEED_COIN, bjDay());
+      if (pay.error) return pay;
+      await add(`seed:${b.crop}`, 0, "spend");
+      paid = c.seed * SEED_COIN;
     }
     await add(`plant:${b.crop}`, p);
     return { act: "plant", plot: p, crop: b.crop, paid };
@@ -635,11 +637,9 @@ async function farm(env, b) {
   }
   if (b.act === "harvest") {
     if (!cur || !cur.ready) return { error: "not ready", status: 409 };
-    const r = await add(`harvest:${cur.crop}`, p);
-    const stars = Math.ceil(CROPS[cur.crop].reward / 2); // v15：收成进背包（2 份），星星减半
-    await mint(env, `harvest:${r.meta.last_row_id}`, stars);
-    await bagAdd(env, { [cur.crop]: 2 });
-    return { act: "harvest", plot: p, crop: cur.crop, stars, got: 2 };
+    await add(`harvest:${cur.crop}`, p);
+    await bagAdd(env, { [cur.crop]: HARVEST_N }); // v27：收成 3 份进背包，拿去出货箱换金币
+    return { act: "harvest", plot: p, crop: cur.crop, stars: 0, got: HARVEST_N };
   }
   return { error: "bad act" };
 }
