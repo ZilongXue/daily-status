@@ -838,3 +838,10 @@ body.immersive .fish-bar { bottom: calc(86px + env(safe-area-inset-bottom)); }
 .reel-ov.won .reel-track { box-shadow: 0 0 0 6px #7ee07e, 0 8px 26px rgba(0,0,0,.25); }
 .reel-ov.lost .reel-track { opacity: .5; }
 .reel-ov.won .reel-hold, .reel-ov.lost .reel-hold { visibility: hidden; }
+
+/* v34：手机上点按钮会冒一个绿色/蓝色的底框（WebView 的点按高亮 + 按下后的焦点框），全部去掉；按钮自己的按下动画就够了 */
+html, body, * { -webkit-tap-highlight-color: transparent; }
+button, [role=button], a, .scene, canvas { -webkit-touch-callout: none; }
+button:focus, button:focus-visible, [role=button]:focus, a:focus, canvas:focus, .scene:focus { outline: none; }
+.fish-bar, .fish-bar *, .derby-bar, .derby-bar *, .act-col, .act-col * { -webkit-user-select: none; user-select: none; }
+.fish-bar button::-moz-focus-inner { border: 0; }
