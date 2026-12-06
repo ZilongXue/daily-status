@@ -2,7 +2,7 @@
 // 右手边一条竖着的水道：鱼在里面上下乱窜，按住屏幕任意地方让绿色的"网"往上浮，松开往下沉。
 // 鱼在网里时进度条涨，不在就掉；涨满 = 钓到，掉光 = 跑了。全程没脱网 = 完美（+1⭐）。
 // 用墙钟计时（手机掉帧时不会变慢）。返回 Promise<{ ok, perfect }>。
-import { skillLevel } from "./lifedata.js?v=52";
+import { skillLevel } from "./lifedata.js?v=53";
 
 const DIFF = { rare: 0.32, epic: 0.58, legend: 0.82 };
 const NAME = { rare: "稀有", epic: "史诗", legend: "传说" };

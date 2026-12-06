@@ -679,7 +679,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=52").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=53").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -705,6 +705,13 @@
     });
   })();
   addEventListener("nest:fish-again", (ev) => { if (!fishingNow && !(window.NEST3D && window.NEST3D.fishBusy())) goFish(ev.detail.spot); });
+  // v53 自己走离钓位：竿自动收起，等鱼的 45 秒计时也作废，岛上的互动按钮回来
+  addEventListener("nest:fish-walkaway", (ev) => {
+    clearTimeout(fishIdle); paidOk = false; biteOn = false;
+    document.querySelectorAll(".bite").forEach((x) => x.remove());
+    say(ev.detail.mid ? "走开啦，先把线收回来 🎣" : "走远啦，鱼竿收起来了 🎒");
+    syncFishBar();
+  });
   addEventListener("nest:fish-leave", () => { if (!fishingNow) { say("收竿回家啦 🏠"); leaveFish(); } });
   addEventListener("nest:fish-miss", (ev) => { document.querySelectorAll(".bite").forEach((x) => x.remove()); biteOn = false;
     if (ev.detail.escaped && ev.detail.local !== false) { const c = CATCH[ev.detail.escaped] || ["鱼"]; say(`${c[1] || ""} ${c[0]}挣脱跑掉了…下次再来 🎣`); } if (ev.detail.pts != null || ev.detail.derby) derbyToast({ catch: null, miss: ev.detail.miss }, ev.detail.who || me); });
