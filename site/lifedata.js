@@ -75,6 +75,7 @@ export function itemTags(k, FISH) {
     return { tags: [k.slice(2), f.food === "shell" ? "#shell" : f.food === "fish" ? "#fish" : "#inedible"], pond: f.spot === "pool" };
   }
   if (k.startsWith("d:")) return { tags: ["#dish"] };
+  if (k.startsWith("p:")) return { tags: ["#product"] };
   const g = GOODS[k];
   return g ? { tags: [k, "#" + g[2]] } : null;
 }
@@ -328,6 +329,7 @@ const FISH_PRICE = { common: 18, rare: 45, epic: 130, legend: 420 };
 const DISH_PRICE = { 0: 6, 1: 55, 2: 95, 3: 170 };
 // 背包里一样东西卖多少金币：鱼按稀有度，菜按好吃程度（水潭鱼做的菜贵两成），食材按种类
 export function sellPrice(key, FISH) {
+  if (key.startsWith("p:")) { const p = productOf(key); const M = p && MACHINES[p.kind]; return M && M.mul ? Math.round(sellPrice(p.input, FISH) * M.mul) : 0; }
   if (key.startsWith("f:")) { const f = FISH[key.slice(2)]; return f ? FISH_PRICE[f.rarity] || 18 : 0; }
   if (key.startsWith("d:")) {
     const [, id, pond] = key.split(":");
@@ -352,3 +354,161 @@ export const COIN_SHOP = {
 export const ROD_ZONE = [0, 0.05, 0.1]; // 鱼竿等级 → 收线绿条加宽
 // 菜地在 v27 起用金币：种子价 = 原来星星价 × 10，升级见 worker 的 FARM_UPS
 export const SEED_COIN = 10;
+
+// ================================================================ v29 核心循环（第二～四期）
+// 品质 → 加工升值 → 出货箱换金币 → 买工具 / 机器 → 交心愿清单修好小岛 → 一起盖海边咖啡馆。
+// ---------------------------------------------------------------- 品质：普通 / 银星 / 金星（背包里另记每样东西有几个银星、金星）
+export const QMUL = [1, 1.25, 1.5];
+export const QNAME = ["普通", "银星", "金星"];
+export const QICON = ["", "🥈", "🥇"];
+// 技能等级 lv、额外加成 bonus（加在金星率上）→ 这一份是什么品质。r = 0–1 的随机数
+export function qualRoll(lv, r, bonus = 0, goldPerk = false) {
+  let gold = 0.02 + 0.015 * lv + bonus;
+  if (goldPerk) gold *= 2;
+  const silver = 0.12 + 0.03 * lv;
+  return r < gold ? 2 : r < gold + silver ? 1 : 0;
+}
+
+// ---------------------------------------------------------------- 技能：钓鱼 / 种植 / 料理，每人各自的，每条 10 级
+export const SKILLS = { fish: { name: "钓鱼", emoji: "🎣" }, farm: { name: "种植", emoji: "🌱" }, cook: { name: "料理", emoji: "🍳" } };
+export const SKILL_XP = [0, 20, 60, 120, 200, 320, 480, 700, 1000, 1400, 2000]; // 到第 n 级要的累计经验
+export function skillLevel(xp) { let lv = 0; while (lv < 10 && (xp || 0) >= SKILL_XP[lv + 1]) lv++; return lv; }
+export const SKILL_PERKS = {
+  fish: { 2: "银星鱼更常见", 3: "钓鱼大赛收线绿条更宽", 5: "稀有以上的鱼 +20%", 7: "金星鱼翻倍", 8: "一成的机会一竿两条", 10: "传说鱼 ×2" },
+  farm: { 2: "银星菜更常见", 3: "每块地多收 1 份", 5: "金星菜翻倍", 7: "种子 8 折", 10: "每块地再多收 1 份" },
+  cook: { 2: "菜更容易升一档品质", 3: "菜卖价 +10%", 4: "两成半的机会多做一份", 6: "菜卖价 +20%", 8: "加工机器快 25%", 10: "做的菜至少银星" },
+};
+export const XP = { fish: { common: 3, rare: 6, epic: 12, legend: 25 }, harvest: 4, cook: [2, 4, 6, 9], process: 3 };
+export const perk = (lv, n) => lv >= n;
+
+// ---------------------------------------------------------------- 加工机器（金币买，放进原料，真实时间出货）
+export const MACHINES = {
+  jar: { name: "腌菜坛", emoji: "🫙", price: 1200, hours: 8, mul: 2.5, takes: "蔬菜", desc: "蔬菜放进去，8 小时后变成腌菜（卖价约 2.5 倍）" },
+  smoker: { name: "熏鱼架", emoji: "🔥", price: 1500, hours: 4, mul: 2.2, takes: "鱼、虾蟹贝", desc: "鱼放上去，4 小时后变成熏鱼（卖价约 2.2 倍）" },
+  jam: { name: "果酱锅", emoji: "🍯", price: 2000, hours: 12, mul: 2.8, takes: "水果、花", desc: "水果或花放进去，12 小时后熬成果酱（卖价约 2.8 倍）" },
+  hive: { name: "蜂箱", emoji: "🐝", price: 3000, hours: 36, takes: "不用放东西", desc: "放在花田边，每 36 小时自己产 3 罐蜂蜜", auto: { honey: 3 } },
+};
+export const MACHINE_MAX = 3, MACHINE_MAX_BIG = 5; // 每种最多几台（修好仓库以后 5 台）
+// 这样东西能不能放进这台机器
+export function canProcess(kind, key, FISH) {
+  if (kind === "smoker") { const f = key.startsWith("f:") && FISH[key.slice(2)]; return !!(f && f.food); }
+  const g = GOODS[key];
+  if (!g) return false;
+  if (kind === "jar") return g[2] === "veg";
+  if (kind === "jam") return g[2] === "fruit" || g[2] === "flower";
+  return false;
+}
+// 加工品的 key："p:jar:carrot"、"p:smoker:f:koi"
+export function productOf(key) {
+  if (!key.startsWith("p:")) return null;
+  const i = key.indexOf(":", 2);
+  return { kind: key.slice(2, i), input: key.slice(i + 1) };
+}
+export function productInfo(key, FISH) {
+  const p = productOf(key);
+  if (!p) return null;
+  const nm = p.input.startsWith("f:") ? (FISH[p.input.slice(2)] || {}).name || "鱼" : (GOODS[p.input] || [p.input])[0];
+  const cat = (GOODS[p.input] || [])[2];
+  const name = p.kind === "jar" ? "腌" + nm : p.kind === "smoker" ? "熏" + nm : p.kind === "jam" ? nm + (cat === "flower" ? "花酱" : "果酱") : nm;
+  return { name, emoji: (MACHINES[p.kind] || {}).emoji || "📦", kind: p.kind, input: p.input };
+}
+
+// ---------------------------------------------------------------- 清单里的一格：{ k, n, q }
+// k：具体 id（"carrot"、"d:sushi"、"f:koi"）/ "#veg" 等分类 / "f@rare" 某稀有度以上的鱼 / "d@2" 好吃程度 ≥2 的菜 /
+//    "p:jar" 某种加工品 / "p:*" 任意加工品 / "coins" 金币。q：最低品质
+const RANK = { common: 0, rare: 1, epic: 2, legend: 3 };
+export function specMatch(k, key, FISH) {
+  if (k === key) return true;
+  if (k === "coins") return false;
+  if (k.startsWith("d:")) return key === k || key.startsWith(k + ":");
+  if (k.startsWith("f@")) { const f = key.startsWith("f:") && FISH[key.slice(2)]; return !!(f && f.food && RANK[f.rarity] >= RANK[k.slice(2)]); }
+  if (k.startsWith("d@")) { if (!key.startsWith("d:")) return false; const r = RECIPES[key.split(":")[1]]; return !!(r && r.q >= Number(k.slice(2))); }
+  if (k === "p:*") return key.startsWith("p:");
+  if (k.startsWith("p:")) return key.startsWith(k + ":");
+  if (k[0] === "#") {
+    if (k === "#fish" || k === "#shell") { const f = key.startsWith("f:") && FISH[key.slice(2)]; return !!(f && f.food === k.slice(1)); }
+    const g = GOODS[key]; return !!(g && "#" + g[2] === k);
+  }
+  return false;
+}
+export function specName(sp, FISH) {
+  const k = sp.k;
+  const NAMES = { "#veg": ["任意蔬菜", "🥬"], "#fruit": ["任意水果", "🍓"], "#flower": ["任意花", "🌷"], "#fish": ["任意鱼", "🐟"], "#shell": ["任意虾蟹贝", "🦐"],
+    "f@rare": ["稀有以上的鱼", "🐠"], "f@epic": ["史诗以上的鱼", "🐬"], "f@legend": ["传说鱼", "🐉"], "d@2": ["好吃的菜（★★ 以上）", "🍱"], "d@3": ["大餐（★★★）", "🍱"],
+    "p:jar": ["任意腌菜", "🫙"], "p:smoker": ["任意熏鱼", "🔥"], "p:jam": ["任意果酱", "🍯"], "p:*": ["任意加工品", "📦"], coins: ["金币", "🪙"] };
+  let [name, emoji] = NAMES[k] || [];
+  if (!name) {
+    if (k.startsWith("d:")) { const r = RECIPES[k.slice(2)]; [name, emoji] = r ? [r.name, r.emoji] : [k, "🍽"]; }
+    else if (k.startsWith("f:")) { const f = FISH[k.slice(2)]; [name, emoji] = f ? [f.name, f.emoji] : [k, "🐟"]; }
+    else { const g = GOODS[k]; [name, emoji] = g ? [g[0], g[1]] : [k, "❔"]; }
+  }
+  return { name: (sp.q ? QNAME[sp.q] + " " : "") + name, emoji };
+}
+
+// ---------------------------------------------------------------- 小岛复兴：四处坏掉的地方，每处三张清单，按顺序修
+export const SITES = {
+  greenhouse: { name: "温室", emoji: "🌿", broken: "玻璃碎了一地、藤蔓爬满的旧温室", perk: "作物少浇一天就能收，不当季的作物也照常长，金星菜更常见", decor: "greenhouse",
+    boards: [
+      { name: "菜园清单", reward: { coins: 400, stars: 3 }, need: [{ k: "carrot", n: 5 }, { k: "tomato", n: 5 }, { k: "strawberry", n: 3 }, { k: "sunflower", n: 3 }] },
+      { name: "花匠清单", reward: { coins: 600, stars: 3 }, need: [{ k: "tulip", n: 5 }, { k: "pumpkin", n: 2 }, { k: "corn", n: 3 }, { k: "#veg", n: 3, q: 1 }] },
+      { name: "厨房清单", reward: { coins: 1000, stars: 5 }, need: [{ k: "d:salad", n: 2 }, { k: "d:veg_stew", n: 1 }, { k: "p:jar", n: 2 }, { k: "#fruit", n: 1, q: 2 }] },
+    ] },
+  warehouse: { name: "码头仓库", emoji: "🏚", broken: "屋顶漏雨、门板歪掉的码头仓库", perk: "每种机器能买到 5 台，加工快 25%", decor: "workshop",
+    boards: [
+      { name: "腌货清单", reward: { coins: 800, stars: 3 }, need: [{ k: "p:jar", n: 3 }, { k: "p:smoker", n: 3 }, { k: "rice", n: 5 }, { k: "salt", n: 5 }] },
+      { name: "甜货清单", reward: { coins: 1000, stars: 3 }, need: [{ k: "p:jam", n: 3 }, { k: "honey", n: 5 }, { k: "milk", n: 3 }, { k: "kelp", n: 3 }] },
+      { name: "好货清单", reward: { coins: 1500, stars: 5 }, need: [{ k: "p:*", n: 3, q: 1 }, { k: "p:smoker", n: 1, q: 2 }, { k: "pearl", n: 1 }, { k: "coins", n: 3000 }] },
+    ] },
+  lighthouse: { name: "灯塔", emoji: "🗼", broken: "灯罩碎了、好多年没亮过的老灯塔", perk: "稀有以上的鱼 +25%，金星鱼更常见", decor: "lighthouse",
+    boards: [
+      { name: "渔获清单", reward: { coins: 1000, stars: 3 }, need: [{ k: "#fish", n: 8 }, { k: "#shell", n: 3 }, { k: "f@rare", n: 2 }, { k: "d:sushi", n: 1 }] },
+      { name: "守夜清单", reward: { coins: 1500, stars: 4 }, need: [{ k: "f@rare", n: 2, q: 1 }, { k: "f@epic", n: 1 }, { k: "p:smoker", n: 3 }, { k: "d:fish_soup", n: 2 }] },
+      { name: "灯火清单", reward: { coins: 2500, stars: 6 }, need: [{ k: "f@epic", n: 1, q: 1 }, { k: "f@legend", n: 1 }, { k: "starbit", n: 2 }, { k: "d@3", n: 2 }] },
+    ] },
+  bridge: { name: "旧桥", emoji: "🌉", broken: "断成两截、通往小树林深处的旧木桥", perk: "每人每天能去桥那头采一次东西（偶尔有珍珠、星星碎片）", decor: "stone_bridge",
+    boards: [
+      { name: "木料清单", reward: { coins: 1500, stars: 3 }, need: [{ k: "d@2", n: 3 }, { k: "p:jam", n: 2 }, { k: "pumpkin", n: 3, q: 1 }, { k: "sakura", n: 3 }] },
+      { name: "远方清单", reward: { coins: 2000, stars: 4 }, need: [{ k: "snowberry", n: 3 }, { k: "chili", n: 3 }, { k: "cocoa", n: 3 }, { k: "matcha", n: 2 }] },
+      { name: "通桥清单", reward: { coins: 3000, stars: 8 }, need: [{ k: "d@3", n: 2, q: 1 }, { k: "p:*", n: 2, q: 2 }, { k: "pearl", n: 2 }, { k: "coins", n: 5000 }] },
+    ] },
+};
+export const SITE_ORDER = ["greenhouse", "warehouse", "lighthouse", "bridge"];
+export const FORAGE = { n: 3, pool: ["honey", "milk", "rice", "kelp", "clam", "strawberry", "sakura", "snowberry", "cocoa", "chili", "matcha"], rare: ["pearl", "starbit"], rareP: 0.15 };
+
+// ---------------------------------------------------------------- 梦想工程：两个人一起盖的海边咖啡馆（分 5 期，每期要金币 + 物资）
+export const CAFE = {
+  name: "海边咖啡馆", emoji: "☕",
+  stages: [
+    { name: "打地基", need: [{ k: "coins", n: 3000 }, { k: "#veg", n: 10 }, { k: "#fish", n: 10 }], income: 0 },
+    { name: "搭木屋", need: [{ k: "coins", n: 6000 }, { k: "p:jar", n: 5 }, { k: "honey", n: 5 }], income: 100 },
+    { name: "摆桌椅", need: [{ k: "coins", n: 10000 }, { k: "p:jam", n: 5 }, { k: "d@2", n: 5 }], income: 220 },
+    { name: "装厨房", need: [{ k: "coins", n: 16000 }, { k: "p:smoker", n: 5 }, { k: "d@3", n: 3 }, { k: "milk", n: 5 }], income: 380 },
+    { name: "开张！", need: [{ k: "coins", n: 25000 }, { k: "d@3", n: 5, q: 1 }, { k: "p:*", n: 5, q: 1 }, { k: "pearl", n: 2 }], income: 600 },
+  ],
+};
+
+// ---------------------------------------------------------------- 季节（北京时间的月份）和节日
+export const SEASONS = {
+  spring: { name: "春", emoji: "🌸", crops: ["strawberry", "tulip", "carrot", "tomato"] },
+  summer: { name: "夏", emoji: "☀️", crops: ["watermelon", "corn", "sunflower", "tomato"] },
+  autumn: { name: "秋", emoji: "🍁", crops: ["pumpkin", "corn", "carrot", "sunflower"] },
+  winter: { name: "冬", emoji: "❄️", crops: ["carrot", "pumpkin", "poinsettia", "tulip"] },
+};
+export function seasonOf(day) { const m = Number(day.slice(5, 7)); return m >= 3 && m <= 5 ? "spring" : m >= 6 && m <= 8 ? "summer" : m >= 9 && m <= 11 ? "autumn" : "winter"; }
+export const OFF_SEASON_DAYS = 1; // 不当季：多浇 1 天（修好温室就没有这个限制）
+// 节日：days 是 "MM-DD"（每年），dates 是具体日期（农历节日）。mul = 当天出货的加成；gift = 每人领一次
+export const FESTIVALS = [
+  { id: "solstice", name: "冬至", emoji: "🥟", days: ["12-21", "12-22"], mul: 1.2, gift: { stars: 5, items: { rice: 3, salt: 2 } } },
+  { id: "xmas", name: "圣诞节", emoji: "🎄", days: ["12-24", "12-25", "12-26"], mul: 1.3, gift: { stars: 8, items: { poinsettia: 3, milk: 2 } } },
+  { id: "newyear", name: "新年", emoji: "🎆", days: ["12-31", "01-01"], mul: 1.3, gift: { stars: 8, items: { honey: 3, starbit: 1 } } },
+  { id: "spring", name: "春节", emoji: "🧧", dates: ["2027-02-05", "2027-02-06", "2027-02-07", "2027-02-08", "2028-01-25", "2028-01-26", "2028-01-27", "2028-01-28"], mul: 1.5, gift: { stars: 12, items: { rice: 5, pearl: 1 } } },
+  { id: "valentine", name: "情人节", emoji: "💝", days: ["02-14"], mul: 1.2, gift: { stars: 10, items: { strawberry: 3, cocoa: 3 } } },
+  { id: "sakura", name: "樱花祭", emoji: "🌸", days: ["04-01", "04-02", "04-03", "04-04", "04-05"], mul: 1.2, gift: { stars: 6, items: { sakura: 5, matcha: 2 } } },
+  { id: "summer", name: "夏日祭", emoji: "🎐", days: ["08-01", "08-02", "08-03", "08-04", "08-05"], mul: 1.2, gift: { stars: 6, items: { watermelon: 3, honey: 2 } } },
+  { id: "harvest", name: "丰收节", emoji: "🎃", days: ["10-01", "10-02", "10-03", "10-04", "10-05", "10-06", "10-07"], mul: 1.3, gift: { stars: 6, items: { pumpkin: 3, corn: 3 } } },
+];
+export function festivalOn(day) { return FESTIVALS.find((f) => (f.days && f.days.includes(day.slice(5))) || (f.dates && f.dates.includes(day))) || null; }
+export function nextFestival(day) {
+  for (let i = 1; i <= 120; i++) { const d = new Date(Date.parse(day + "T12:00:00Z") + i * 86400000).toISOString().slice(0, 10); const f = festivalOn(d); if (f) return { ...f, day: d, in: i }; }
+  return null;
+}

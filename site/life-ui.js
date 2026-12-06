@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=28";
-import * as L from "./lifedata.js?v=28";
-import * as DB from "./derbydata.js?v=28";
+import { FISH, FISH_IDS } from "./fishdata.js?v=29";
+import * as L from "./lifedata.js?v=29";
+import * as DB from "./derbydata.js?v=29";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -25,7 +25,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const RAR = { common: ["普通", "#8d99a6"], rare: ["稀有", "#2f8fd8"], epic: ["史诗", "#9b59d0"], legend: ["传说", "#e0a000"] };
 const SPOT = { sea: "码头", pool: "瀑布水潭", "far:sakura": "樱花岛（出海）", "far:snow": "雪岛（出海）", "far:volcano": "火山岛（出海）" };
 const TIME = { dawn: "清晨", day: "白天", dusk: "傍晚", night: "夜里" }, SEASON = { spring: "春", summer: "夏", autumn: "秋", winter: "冬" }, WEATHER = { rain: "下雨", snow: "下雪", clear: "晴天" };
-const LIFE_KINDS = new Set(["cook", "hatch", "visit", "sail", "voyage", "evt", "claim", "photo", "fish", "dfish", "farm"]);
+const LIFE_KINDS = new Set(["cook", "hatch", "visit", "sail", "voyage", "evt", "claim", "photo", "fish", "dfish", "farm", "life"]);
 
 let life = null, homeSub = "cook", pot = [], inside = false, bookTab = "all", voyPick = [], visitFocus = null, busy = false;
 const thumbs = new Map(), sils = new Map();
@@ -63,7 +63,8 @@ function boot() {
     if (!e.target.closest("[data-species]")) return;
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
-  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life };
+  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, modal, card, closeModal, chip, qtag, fmt, esc, errText };
+  import("./loop-ui.js?v=29").catch((e) => console.warn("loop-ui", e));
   refresh();
 }
 async function token() { return S.token(); }
@@ -79,7 +80,7 @@ async function refresh() {
   loading = (async () => {
     try {
       const r = await fetch(S.API + "/life?who=" + S.me(), { headers: { authorization: "Bearer " + (await token()) } });
-      if (r.ok) { life = await r.json(); push3d(); renderAll(); syncBed(); showCoins(); maybeReport(); }
+      if (r.ok) { life = await r.json(); push3d(); renderAll(); syncBed(); showCoins(); maybeReport(); dispatchEvent(new Event("nest:life")); }
     } catch {}
   })().finally(() => { loading = null; });
   return loading;
@@ -102,7 +103,7 @@ function push3d() {
   if (life && R().setGathered) for (const k of Object.keys(L.ISLES)) R().setGathered(k, life.gathered || [], life.duo && life.duo[k]);
   if (life && life.sakura && R().setIsleState) for (const k of Object.keys(L.ISLES)) R().setIsleState(k, k === "sakura" ? life.sakura : { ...(life[k] || {}), away: life.sakura.away, hi: life.sakura.hi });
 }
-const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次", "already gathered": "今天已经捡过这里了", "already brewed": "今天你已经做过了，等对方也来一次", "not here": "不在这座岛上", "bad isle": "还没发现这座岛", "already drawn": "今天已经求过签了", "already fed": "今天已经喂过锦鲤了", "already picnicked": "今天已经野餐过了", "already wrote": "今天已经写过绘马了", "need matcha and sakura": "要 抹茶 + 樱花瓣 各一份", "nothing to tie": "没有要系的签", "roasted enough": "今天已经烤了 2 串啦，明天再来", "already watched": "今天已经看过极光啦", "already dug": "今天已经挖过啦，明天再来", "bad fish": "要一条能吃的鱼", "not enough coins": "金币不够哦", "not in bin": "出货箱里没有你放的这个", "can't sell": "这个卖不了", "already bought": "已经买过啦", "need previous": "先买上一级" };
+const ERR = { "not in bag": "背包里没有这个", "not what they want": "它想要的不是这个", "boat is out": "小船还在海上", "not back yet": "小船还没回来", "not ready": "还没准备好", "egg is full": "这颗蛋已经吃饱了", "pocket full": "口袋装满啦", "already braced": "这里已经加固好了", "no event": "事件已经结束了", "already": "已经摸过啦", "already done": "已经帮过它了", "already collected": "今天的信已经收过了", "busy, try again": "人有点多，再点一次", "already gathered": "今天已经捡过这里了", "already brewed": "今天你已经做过了，等对方也来一次", "not here": "不在这座岛上", "bad isle": "还没发现这座岛", "already drawn": "今天已经求过签了", "already fed": "今天已经喂过锦鲤了", "already picnicked": "今天已经野餐过了", "already wrote": "今天已经写过绘马了", "need matcha and sakura": "要 抹茶 + 樱花瓣 各一份", "nothing to tie": "没有要系的签", "roasted enough": "今天已经烤了 2 串啦，明天再来", "already watched": "今天已经看过极光啦", "already dug": "今天已经挖过啦，明天再来", "bad fish": "要一条能吃的鱼", "not enough coins": "金币不够哦", "not in bin": "出货箱里没有你放的这个", "can't sell": "这个卖不了", "already bought": "已经买过啦", "need previous": "先买上一级", "too many machines": "这种机器已经摆满啦", "machine busy": "机器还在忙", "can't process": "这台机器做不了这个", "site locked": "先把前面的地方修好", "no festival": "今天不是节日", "auto machine": "蜂箱不用放东西" };
 const errText = (e) => ERR[e.message] || e.message;
 async function act(op, body, ok) {
   if (busy) return null;
@@ -126,6 +127,8 @@ Object.assign(window.NEST_ACTIONS, {
   },
   door: () => {
     const A = [{ label: "🚪 进屋", use: () => enterHome() }, { label: "📦 出货箱", use: () => shipModal() }];
+    const ready = life && (life.machines || []).filter((m) => m.done && Date.now() >= m.done && (m.item || (L.MACHINES[m.kind] || {}).auto)).length;
+    if (ready) A.push({ label: `🛠 收工坊 ×${ready}`, use: () => act("mcollect", {}, (j) => { S.sfx("chime"); S.say(`收了 ${Object.entries(j.got).map(([k, n]) => chip(k, n)).join("、")} 🎒`); }) });
     if (life && life.mailReady) A.push({ label: "📮 收信", use: () => handle("mail", {}) });
     const egg = life && life.eggs.find((e) => e.inc && e.feeds.length < L.EGG_FEEDS);
     if (egg) A.push({ label: "🥚 喂蛋", use: () => handle("feed", { egg: egg.id }) });
@@ -307,6 +310,7 @@ async function onIsle(ev) {
 
 /* ------------------------------------------------------------ 名字 / 图标 */
 export function itemInfo(k) {
+  if (k.startsWith("p:")) { const p = L.productInfo(k, FISH); return { name: p.name, emoji: p.emoji, kind: "prod" }; }
   if (k.startsWith("f:")) { const f = FISH[k.slice(2)]; return f ? { name: f.name, emoji: f.emoji, kind: "fish", fish: k.slice(2) } : { name: k, emoji: "🐟", kind: "fish" }; }
   if (k.startsWith("d:")) {
     const [, id, pond] = k.split(":");
@@ -342,6 +346,15 @@ function line(e, w) {
     return { typhoon: e.n ? `台风被挡住了！${w}加固了最后一处 🌀` : `${w}加固了一处 🔨`, parrot: `${w}把偷东西的鹦鹉赶跑了 🦜`, meteor: `${w}捡完了流星碎片 🌠`, lowtide: `${w}在退潮的沙滩捡了一兜贝壳 🐚`, whale: `${w}摸了摸路过的鲸鱼 🐋` }[e.item] || "";
   }
   if (e.kind === "claim") return `图鉴集到 ${e.item} 种，领到了奖励 🎁`;
+  if (e.kind === "life") { // v29
+    const [k, x, y] = String(e.item || "").split(":");
+    if (k === "repair" && L.SITES[x]) return `${w}把${L.SITES[x].name}修好了 ${L.SITES[x].emoji}🔨`;
+    if (k === "wish" && L.SITES[x]) return `${w}交齐了${L.SITES[x].name}的「${L.SITES[x].boards[Number(y)].name}」📜`;
+    if (k === "cafe") { const st = L.CAFE.stages[Number(x) - 1]; return st ? `海边咖啡馆第 ${x} 期「${st.name}」完工 ☕` : ""; }
+    if (k === "mbuy" && L.MACHINES[x]) return `${w}买了一台${L.MACHINES[x].name} ${L.MACHINES[x].emoji}`;
+    if (k === "fest") { const f = L.FESTIVALS.find((z) => z.id === x); return f ? `${w}领了${f.name}礼物 ${f.emoji}` : ""; }
+    return "";
+  }
   if (e.kind === "photo") return `${w}拍了一张照片 📷`;
   return "";
 }
@@ -370,7 +383,7 @@ async function handle(k, d, el) {
   switch (k) {
     case "shipopen": shipModal(); break;
     case "closem": closeModal(); break;
-    case "ship": await act("ship", { item: d.v, n: Number(d.n) || 1 }, (j) => { S.sfx("pop"); S.say(`放进出货箱：${itemInfo(j.item).emoji}×${j.n}，今晚结算 🪙${fmt(j.each * j.n)}`); }); shipModal(); break;
+    case "ship": await act("ship", { item: d.v, n: Number(d.n) || 1, q: d.q != null ? Number(d.q) : undefined }, (j) => { S.sfx("pop"); S.say(`放进出货箱：${itemInfo(j.item).emoji}×${j.n}，今晚结算 🪙${fmt(j.each * j.n)}`); }); shipModal(); break;
     case "unship": await act("unship", { item: d.v }, (j) => { S.say(`拿回来了 ${itemInfo(j.item).emoji}×${j.n}`); }); shipModal(); break;
     case "coinbuy": { const it = L.COIN_SHOP[d.v]; if (!it) break; if (life.coins < it.price) { S.say(`金币不够哦，还差 🪙${fmt(it.price - life.coins)}`); break; } if (!confirm(`花 🪙${fmt(it.price)} 买${it.name}？`)) break; await act("coinbuy", { what: d.v }, () => { S.sfx("chime"); card(it.emoji, it.name, `<p>${esc(it.desc)}</p>`); }); break; }
     case "sub": homeSub = d.v; renderHome(); if (R().homeFocus) R().homeFocus(d.v); break;
@@ -388,7 +401,7 @@ async function handle(k, d, el) {
         const i = itemInfo(j.dish);
         await new Promise((r) => setTimeout(r, 900));
         card(j.recipe === "dark" ? "🌑" : i.emoji, j.recipe === "dark" ? "黑暗料理……" : i.name,
-          j.recipe === "dark" ? `<p class="muted">好像哪里不对……但宠物蛋不挑食（可能会孵出小黄鸭）</p>` : `${j.times > 1 ? `<p><b>×${j.times} 份</b></p>` : ""}${j.first ? `<p class="first">新菜谱！收进菜谱本 📖</p>` : ""}${j.special ? `<p class="first">⭐ 今日特餐！</p>` : ""}${j.stars ? `<p class="gain">+${j.stars} ⭐</p>` : ""}<p class="muted">放进背包了，可以喂蛋、送岛民、当出海的补给</p>`);
+          j.recipe === "dark" ? `<p class="muted">好像哪里不对……但宠物蛋不挑食（可能会孵出小黄鸭）</p>` : `${j.times > 1 || j.extra ? `<p><b>×${j.times + (j.extra || 0)} 份</b>${j.extra ? `（手艺好，多做了 ${j.extra} 份）` : ""}</p>` : ""}${j.q && (j.q[1] || j.q[2]) ? `<p>${j.q[1] ? "🥈 银星 ×" + j.q[1] + " " : ""}${j.q[2] ? "🥇 金星 ×" + j.q[2] : ""}</p>` : ""}${j.lvUp ? `<p class="first">🍳 料理升到 ${j.lvUp.lv} 级！${esc((L.SKILL_PERKS.cook[j.lvUp.lv]) || "")}</p>` : ""}${j.first ? `<p class="first">新菜谱！收进菜谱本 📖</p>` : ""}${j.special ? `<p class="first">⭐ 今日特餐！</p>` : ""}${j.stars ? `<p class="gain">+${j.stars} ⭐</p>` : ""}<p class="muted">放进背包了，可以喂蛋、送岛民、当出海的补给</p>`);
       });
       break;
     }
@@ -668,19 +681,21 @@ function renderBag() {
   const el = $("#l-bag");
   if (!el || !life) return;
   const ks = Object.keys(life.bag).filter((k) => life.bag[k] > 0);
-  const grp = { good: [], fish: [], dish: [] };
+  const grp = { good: [], fish: [], dish: [], prod: [] };
   for (const k of ks) grp[itemInfo(k).kind].push(k);
-  const cell = (k) => `<div class="item"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}${itemInfo(k).kind === "dish" ? " · " + tagName(itemInfo(k).tag) : ""} · 🪙${price(k)}</small></div>`;
+  const cell = (k) => `<div class="item"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}${qtag(k)}${itemInfo(k).kind === "dish" ? " · " + tagName(itemInfo(k).tag) : ""} · 🪙${price(k)}</small></div>`;
   const sh = life.ship || { items: {}, value: 0 };
   const nShip = Object.values(sh.items).reduce((a, n) => a + n, 0);
   el.innerHTML = `<div class="coin-bar"><b>🪙 ${fmt(life.coins)}</b><span class="muted small">两个人共用的金币 · 出货箱${nShip ? `里 ${nShip} 件，今晚结算约 🪙${fmt(sh.value)}` : "还是空的"}</span><button data-l="shipopen">📦 出货箱</button></div>
-    <p class="muted small">两个人共用一个背包。食材和鱼可以拿去小屋做饭（做成菜更值钱），吃不完的放进出货箱换金币</p>
+    <p class="muted small">🥈 银星卖 1.25 倍、🥇 金星卖 1.5 倍。做成菜、放进工坊加工都更值钱；心愿清单和咖啡馆也要用到这些东西</p>
+    <h4>📦 加工品</h4>${grp.prod.length ? `<div class="shop">${grp.prod.map(cell).join("")}</div>` : `<p class="muted small">在 🌱 农场 → 🛠 工坊 里买机器，蔬菜、鱼、水果放进去会变成更值钱的东西</p>`}
     <h4>🍽 做好的菜</h4>${grp.dish.length ? `<div class="shop">${grp.dish.map(cell).join("")}</div>` : `<p class="muted small">还没有，去 🏡 小屋的灶台做一道</p>`}
     <h4>🥕 食材</h4>${grp.good.length ? `<div class="shop">${grp.good.map(cell).join("")}</div>` : `<p class="muted small">菜地收成、出海、岛民回礼都会带回食材</p>`}
     <h4>🐟 鱼</h4>${grp.fish.length ? `<div class="shop">${grp.fish.map(cell).join("")}</div>` : `<p class="muted small">钓到的能吃的鱼会放进来</p>`}
-    ${toolShop()}
     <p><button data-lpanel="home" data-panel="home">🏡 去小屋做饭</button></p>`;
 }
+// 品质小标签：×5 里有几个银星、金星
+function qtag(k) { const q = (life && life.q && life.q[k]) || [0, 0]; return (q[0] ? ` 🥈${q[0]}` : "") + (q[1] ? ` 🥇${q[1]}` : ""); }
 
 /* ------------------------------------------------------------ v27 金币：出货箱 + 每晚结算 + 工具店 */
 const fmt = (n) => Number(n || 0).toLocaleString();
@@ -697,17 +712,21 @@ function toolShop() {
 }
 function shipModal() {
   if (!life) return;
-  const sh = life.ship || { items: {}, value: 0, by: { me: {}, her: {} } };
+  const sh = life.ship || { items: {}, value: 0, by: { me: {}, her: {} }, lines: [] };
   const mine = (sh.by && sh.by[S.me()]) || {};
   const ks = Object.keys(life.bag).filter((k) => life.bag[k] > 0 && price(k) > 0).sort((a, b) => price(b) * life.bag[b] - price(a) * life.bag[a]);
-  const inBin = Object.keys(sh.items).filter((k) => sh.items[k] > 0);
-  const binRow = (k) => `<div class="ship-row"><span>${itemInfo(k).emoji} ${esc(itemInfo(k).name)} ×${sh.items[k]}</span><span class="muted">🪙${fmt(price(k) * sh.items[k])}</span>${mine[k] ? `<button data-l="unship" data-v="${k}" class="mini">拿回</button>` : `<small class="muted">对方放的</small>`}</div>`;
-  const bagRow = (k) => `<div class="ship-row"><span>${itemInfo(k).emoji} ${esc(itemInfo(k).name)} ×${life.bag[k]}</span><span class="muted">🪙${price(k)}/个</span><button data-l="ship" data-v="${k}" data-n="1" class="mini">放 1 个</button>${life.bag[k] > 1 ? `<button data-l="ship" data-v="${k}" data-n="${life.bag[k]}" class="mini">全放</button>` : ""}</div>`;
+  const binRow = (x) => `<div class="ship-row"><span>${itemInfo(x.key).emoji} ${esc(itemInfo(x.key).name)} ×${x.n}${x.q[1] ? " 🥈" + x.q[1] : ""}${x.q[2] ? " 🥇" + x.q[2] : ""}</span><span class="muted">🪙${fmt(x.sum)}</span>${mine[x.key] ? `<button data-l="unship" data-v="${x.key}" class="mini">拿回</button>` : `<small class="muted">对方放的</small>`}</div>`;
+  // 每样东西按品质分开几行（普通 / 银星 / 金星），可以留着好的去交清单
+  const bagRows = (k) => {
+    const q = (life.q && life.q[k]) || [0, 0], cnt = [life.bag[k] - q[0] - q[1], q[0], q[1]];
+    return cnt.map((n, qi) => !n ? "" : `<div class="ship-row"><span>${itemInfo(k).emoji} ${L.QICON[qi]}${esc(itemInfo(k).name)} ×${n}</span><span class="muted">🪙${Math.round(price(k) * L.QMUL[qi] * (k.startsWith("d:") ? life.dishBonus || 1 : 1))}/个</span><button data-l="ship" data-v="${k}" data-q="${qi}" data-n="1" class="mini">放 1 个</button>${n > 1 ? `<button data-l="ship" data-v="${k}" data-q="${qi}" data-n="${n}" class="mini">全放</button>` : ""}</div>`).join("");
+  };
+  const fest = life.fest;
   modal(`<h3>📦 出货箱</h3>
-    <p class="small">放进去的东西今晚（北京时间零点）一起卖掉，下次打开时看结算。今天之内还能拿回来。</p>
+    <p class="small">放进去的东西今晚（北京时间零点）一起卖掉，下次打开时看结算。今天之内还能拿回来。${fest ? `<br><b>${fest.emoji} 今天是${esc(fest.name)}，出货多卖 ${Math.round((fest.mul - 1) * 100)}%！</b>` : ""}</p>
     <div class="ship-sum">箱子里 <b>🪙 ${fmt(sh.value)}</b>　钱包 <b>🪙 ${fmt(life.coins)}</b></div>
-    ${inBin.length ? `<div class="ship-list">${inBin.map(binRow).join("")}</div>` : `<p class="muted small">箱子还是空的</p>`}
-    <h4>🎒 背包里能卖的</h4>${ks.length ? `<div class="ship-list">${ks.map(bagRow).join("")}</div>` : `<p class="muted small">背包里没有能卖的东西，去钓鱼、种菜吧</p>`}
+    ${(sh.lines || []).length ? `<div class="ship-list">${sh.lines.map(binRow).join("")}</div>` : `<p class="muted small">箱子还是空的</p>`}
+    <h4>🎒 背包里能卖的</h4>${ks.length ? `<div class="ship-list">${ks.map(bagRows).join("")}</div>` : `<p class="muted small">背包里没有能卖的东西，去钓鱼、种菜吧</p>`}
     <p><button data-l="closem">好了</button></p>`);
 }
 let reportShown = null;
@@ -716,10 +735,10 @@ function maybeReport() {
   if (!r || reportShown === r.day) return;
   reportShown = r.day;
   const nm = (w) => (w === S.me() ? "你" : w === "her" ? "她" : "他");
-  const lines = r.lines.slice(0, 8).map((x) => `<div class="ship-row"><span>${itemInfo(x.key).emoji} ${esc(itemInfo(x.key).name)} ×${x.n}</span><span>🪙${fmt(x.sum)}</span></div>`).join("") + (r.lines.length > 8 ? `<p class="muted small">……还有 ${r.lines.length - 8} 样</p>` : "");
+  const lines = r.lines.slice(0, 8).map((x) => `<div class="ship-row"><span>${itemInfo(x.key).emoji} ${esc(itemInfo(x.key).name)} ×${x.n}${x.q && x.q[1] ? " 🥈" + x.q[1] : ""}${x.q && x.q[2] ? " 🥇" + x.q[2] : ""}</span><span>🪙${fmt(x.sum)}</span></div>`).join("") + (r.lines.length > 8 ? `<p class="muted small">……还有 ${r.lines.length - 8} 样</p>` : "");
   const who = ["me", "her"].filter((w) => r.by[w]).map((w) => `${nm(w)}卖了 🪙${fmt(r.by[w])}`).join(" · ");
   const [, m, dd] = r.day.split("-");
-  card("🌙", `${Number(m)}月${Number(dd)}日的出货结算`, `<div class="ship-list">${lines}</div>${r.luck ? `<p class="first">✨ ${esc(r.luck.name)}：${esc(r.luck.line)}</p>` : ""}<p class="gain">+🪙 ${fmt(r.total)}</p><p class="muted small">${who}${who ? " · " : ""}钱包现在 🪙${fmt(life.coins)}</p>`);
+  card("🌙", `${Number(m)}月${Number(dd)}日的出货结算`, `<div class="ship-list">${lines}</div>${r.luck ? `<p class="first">✨ ${esc(r.luck.name)}：${esc(r.luck.line)}</p>` : ""}${r.fest ? `<p class="first">${r.fest.emoji} ${esc(r.fest.name)}：出货多卖 ${Math.round((r.fest.mul - 1) * 100)}%</p>` : ""}${r.cafe ? `<p class="first">☕ 海边咖啡馆的进账 🪙${fmt(r.cafe)}</p>` : ""}<p class="gain">+🪙 ${fmt(r.total)}</p><p class="muted small">${who}${who ? " · " : ""}钱包现在 🪙${fmt(life.coins)}</p>`);
   api("report_seen").catch(() => {});
 }
 

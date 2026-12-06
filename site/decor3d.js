@@ -1,7 +1,7 @@
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=28";
+import { ISLE_K as K } from "./island3d.js?v=29";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -26,6 +26,8 @@ const GACHA_SPOTS = {
   stone_lantern: [-1.85, 2.6, 0.4], bamboo_fence: [-3.0, -0.45, 1.4], chochin_string: [1.45, 2.65, -0.3], mini_torii: [2.7, -1.9, -0.9], koi_pond: [2.95, 0.25, 0],
   // 雪岛冬日小铺 / 火山岛提基小铺（v25）
   snowman_mini: [-1.2, 2.85, 0.3], ice_lantern: [0.35, 2.75, 0], sled_mini: [2.2, 1.55, -0.8], fir_lights: [-2.95, 1.9, 0.6], igloo_mini: [-2.4, -1.75, 0.8],
+  // v29 小岛复兴 / 咖啡馆（设计坐标，乘 ISLE_K）
+  greenhouse: [-2.55, -2.35, 0.6], workshop: [2.45, 1.7, -1.0], lighthouse: [3.3, 0.45, 0], stone_bridge: [-3.05, 0.55, 1.57], cafe_site: [-2.35, 2.35, 0.7], cafe: [-2.35, 2.35, 0.7],
   tiki_torch: [1.3, -1.5, 0], tiki_mask: [-1.6, -2.55, 0.4], palm_mini: [3.05, 1.75, -1.0], lava_lamp: [0.2, -1.45, 0], palm_hammock: [-3.1, 0.1, 1.5],
 };
 

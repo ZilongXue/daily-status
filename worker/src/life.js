@@ -22,6 +22,8 @@ import {
   OMIKUJI, KOI_GOLD_DAYS, KOI, PICNIC, EMA_KEEP, TEA_CEREMONY, NATIVES, NATIVE_REWARD, RESIDENT_HI, feedTag, specialFor, SPECIAL_STARS, COOK_MAX_TIMES,
   SLED, ROAST, AURORA, FOSSILS, FOSSIL_PARTS, DIG, GRILL,
   COIN_START, sellPrice, SETTLE_LUCK, COIN_SHOP,
+  QMUL, qualRoll, skillLevel, XP, MACHINES, MACHINE_MAX, MACHINE_MAX_BIG, canProcess, specMatch, SITES, SITE_ORDER, FORAGE, CAFE,
+  festivalOn, seasonOf,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -31,8 +33,9 @@ const randInt = (lo, hi) => lo + Math.floor(rand01() * (hi - lo + 1));
 const now = () => Date.now();
 const RW = { common: 10, rare: 5, epic: 1.6, legend: 0.35 };
 export const fishWeight = (id) => (RW[FISH[id].rarity] || 1) * (FISH[id].w ?? 1);
-function weighted(ids, rod = 0) { // v27：rod = 鱼竿等级，稀有以上的权重每级 +30%
-  const w = (id) => fishWeight(id) * (rod && FISH[id].rarity !== "common" ? 1 + 0.3 * rod : 1);
+function weighted(ids, mul = 0) { // v27：鱼竿 / v29：技能、灯塔。mul = 数字（老的鱼竿等级）或 { rare, legend }
+  const M = typeof mul === "number" ? { rare: 1 + 0.3 * mul, legend: 1 } : mul;
+  const w = (id) => fishWeight(id) * (FISH[id].rarity !== "common" ? M.rare : 1) * (FISH[id].rarity === "legend" ? M.legend : 1);
   const total = ids.reduce((a, id) => a + w(id), 0);
   let x = rand01() * total;
   for (const id of ids) if ((x -= w(id)) < 0) return id;
@@ -43,7 +46,8 @@ function fnv(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= 
 // ---------------------------------------------------------------- 状态读写
 function init() {
   return { v: 1, seq: 1, bag: { ...STARTER.bag }, recipes: {}, eggs: STARTER.eggs.map((p, i) => ({ id: i + 1, pattern: p, at: now(), feeds: [], inc: true })), pets: [],
-    visitors: null, affinity: {}, residents: [], mailDay: null, voyage: null, miles: 0, islands: ["near"], event: null, knocked: [], claims: [], aquarium: false, bedpet: null, coins: COIN_START, ship: null, report: null, reportSeen: {}, tools: {} };
+    visitors: null, affinity: {}, residents: [], mailDay: null, voyage: null, miles: 0, islands: ["near"], event: null, knocked: [], claims: [], aquarium: false, bedpet: null, coins: COIN_START, ship: null, report: null, reportSeen: {}, tools: {},
+    q: {}, skill: {}, machines: [], wish: {}, repaired: {}, cafe: { stage: 0, got: [] }, fest: {} };
 }
 async function load(env) {
   const r = await env.DB.prepare("SELECT v FROM meta WHERE k = 'life'").first();
@@ -68,8 +72,60 @@ export async function mutate(env, fn) {
   }
   return { error: "busy, try again", status: 503 };
 }
-const addBag = (s, k, n = 1) => { s.bag[k] = (s.bag[k] || 0) + n; if (s.bag[k] <= 0) delete s.bag[k]; };
-const take = (s, k, n = 1) => { if ((s.bag[k] || 0) < n) return false; addBag(s, k, -n); return true; };
+// v29 品质：s.q[k] = [银星个数, 金星个数]（是 s.bag[k] 里的一部分）
+const qOf = (s, k) => (s.q && s.q[k]) || [0, 0];
+function setQ(s, k, sv, gd) {
+  s.q ||= {};
+  if (sv > 0 || gd > 0) s.q[k] = [sv, gd]; else delete s.q[k];
+}
+function fixQ(s, k) { // 背包里的数量变少了（老代码直接减）：先扣普通的，不够再扣银星、金星
+  let [sv, gd] = qOf(s, k);
+  const n = s.bag[k] || 0;
+  if (sv + gd <= n) return;
+  let over = sv + gd - n;
+  const a = Math.min(over, sv); sv -= a; over -= a;
+  gd = Math.max(0, gd - over);
+  setQ(s, k, sv, gd);
+}
+const addBag = (s, k, n = 1, q = 0) => {
+  s.bag[k] = (s.bag[k] || 0) + n;
+  if (n > 0 && q) { const [sv, gd] = qOf(s, k); setQ(s, k, sv + (q === 1 ? n : 0), gd + (q === 2 ? n : 0)); }
+  if (s.bag[k] <= 0) { delete s.bag[k]; if (s.q) delete s.q[k]; } else fixQ(s, k);
+};
+// 拿出 n 个：mode "low" 先拿普通的（做菜、喂蛋），"high" 先拿好的；minq = 至少什么品质。返回 [普通, 银, 金] 各拿了几个，不够返回 false
+function take(s, k, n = 1, mode = "low", minq = 0) {
+  const have = s.bag[k] || 0, [sv, gd] = qOf(s, k), cnt = [have - sv - gd, sv, gd];
+  if (cnt.slice(minq).reduce((a, x) => a + x, 0) < n) return false;
+  const got = [0, 0, 0];
+  let left = n;
+  for (const q of mode === "high" ? [2, 1, 0] : [0, 1, 2]) {
+    if (q < minq || !left) continue;
+    const t = Math.min(left, cnt[q]); cnt[q] -= t; got[q] += t; left -= t;
+  }
+  s.bag[k] = have - n;
+  if (s.bag[k] <= 0) { delete s.bag[k]; if (s.q) delete s.q[k]; } else setQ(s, k, cnt[1], cnt[2]);
+  return got;
+}
+const countQ = (s, k, minq = 0) => { const have = s.bag[k] || 0, [sv, gd] = qOf(s, k); return minq === 2 ? gd : minq === 1 ? sv + gd : have; };
+
+// ---------------------------------------------------------------- v29 技能 / 小岛复兴的加成
+function skillsOf(s, who) { s.skill ||= {}; return (s.skill[who] ||= { fish: 0, farm: 0, cook: 0 }); }
+const lvOf = (s, who, k) => skillLevel(skillsOf(s, who)[k]);
+function addXp(s, who, k, n) {
+  const sk = skillsOf(s, who), before = skillLevel(sk[k]);
+  sk[k] = (sk[k] || 0) + n;
+  const after = skillLevel(sk[k]);
+  return after > before ? { skill: k, lv: after } : null;
+}
+const fixed = (s, site) => !!(s.repaired && s.repaired[site]);
+const cookLvMax = (s) => Math.max(lvOf(s, "me", "cook"), lvOf(s, "her", "cook"));
+const dishBonus = (s) => { const lv = cookLvMax(s); return lv >= 6 ? 1.2 : lv >= 3 ? 1.1 : 1; };
+// 一样东西放进出货箱的单价（品质、料理技能、节日都算上）
+function unitPrice(s, k, q) {
+  let p = sellPrice(k, FISH) * QMUL[q || 0];
+  if (k.startsWith("d:")) p *= dishBonus(s);
+  return Math.round(p);
+}
 export const bagKeyForFish = (id) => (FISH[id] && FISH[id].food ? "f:" + id : null);
 
 // 给 index.js 用：钓到鱼 / 收菜时往背包里放东西
@@ -78,6 +134,50 @@ export async function bagTake(env, key) {
 }
 export async function bagAdd(env, items) {
   return mutate(env, (s) => { for (const [k, n] of Object.entries(items)) if (k) addBag(s, k, n); return { ok: true }; });
+}
+// v29：钓到鱼 / 收菜时，按技能和小岛复兴的加成抽品质、加经验
+//   src "fish"：items {背包 key: 1}，info.rarity
+//   src "farm"：items {作物: 几块地}，每块地收 3 份（种植 3 级 +1、10 级再 +1）
+export async function gain(env, who, src, items, info = {}) {
+  return mutate(env, (s) => {
+    const got = {}, ups = [];
+    if (src === "fish") {
+      const lv = lvOf(s, who, "fish");
+      for (const [k, n0] of Object.entries(items)) {
+        if (!k) continue;
+        const n = n0 + (lv >= 8 && rand01() < 0.1 ? 1 : 0);
+        const qs = [0, 0, 0];
+        for (let i = 0; i < n; i++) qs[qualRoll(lv, rand01(), (fixed(s, "lighthouse") ? 0.05 : 0) + (info.reel ? 0.05 : 0), lv >= 7)]++;
+        qs.forEach((c, q) => c && addBag(s, k, c, q));
+        got[k] = qs;
+      }
+      const u = addXp(s, who, "fish", XP.fish[info.rarity] || 3); if (u) ups.push(u);
+    } else if (src === "farm") {
+      const lv = lvOf(s, who, "farm"), per = 3 + (lv >= 3 ? 1 : 0) + (lv >= 10 ? 1 : 0);
+      let plots = 0;
+      for (const [k, p] of Object.entries(items)) {
+        plots += p;
+        const qs = [0, 0, 0];
+        for (let i = 0; i < p * per; i++) qs[qualRoll(lv, rand01(), fixed(s, "greenhouse") ? 0.05 : 0, lv >= 5)]++;
+        qs.forEach((c, q) => c && addBag(s, k, c, q));
+        got[k] = qs;
+      }
+      const u = addXp(s, who, "farm", XP.harvest * plots); if (u) ups.push(u);
+    }
+    return { got, ups };
+  });
+}
+// /fish 用：稀有以上的鱼的权重倍数（鱼竿 + 钓鱼技能 + 灯塔）
+export async function fishMul(env, who) {
+  const { s } = await load(env);
+  const t = s.tools || {}, rod = t.rod2 ? 2 : t.rod1 ? 1 : 0, lv = skillLevel(((s.skill || {})[who] || {}).fish);
+  return { rare: (1 + 0.3 * rod) * (lv >= 5 ? 1.2 : 1) * (s.repaired && s.repaired.lighthouse ? 1.25 : 1), legend: lv >= 10 ? 2 : 1 };
+}
+// /farm 用：温室修好没有、种子打几折
+export async function farmPerks(env, who) {
+  const { s } = await load(env);
+  const lv = who ? skillLevel(((s.skill || {})[who] || {}).farm) : 0;
+  return { greenhouse: !!(s.repaired && s.repaired.greenhouse), seedMul: lv >= 7 ? 0.8 : 1 };
 }
 
 // ---------------------------------------------------------------- v27 金币：出货箱 + 每晚结算
@@ -93,28 +193,54 @@ function econ(s) {
   s.tools ||= {};
   s.reportSeen ||= {};
 }
+// 出货箱：s.ship = { day, byq: { me: { key: [普通, 银, 金] }, her: {…} } }
+function shipNorm(sh) { // v27 的老格式（items / by）→ byq
+  if (sh.byq) return sh;
+  const byq = { me: {}, her: {} };
+  for (const w of ["me", "her"]) for (const [k, n] of Object.entries((sh.by || {})[w] || {})) byq[w][k] = [n, 0, 0];
+  return { day: sh.day, byq };
+}
+function shipLines(s, sh) {
+  const m = {};
+  for (const w of ["me", "her"]) for (const [k, qs] of Object.entries(sh.byq[w] || {})) {
+    const x = (m[k] ||= { key: k, n: 0, q: [0, 0, 0], sum: 0 });
+    qs.forEach((c, q) => { x.n += c; x.q[q] += c; x.sum += c * unitPrice(s, k, q); });
+  }
+  return Object.values(m).filter((x) => x.n > 0).map((x) => ({ ...x, each: Math.round(x.sum / x.n) })).sort((a, b) => b.sum - a.sum);
+}
 function settleShip(s, today, fx, deps, env) {
   econ(s);
-  const sh = s.ship;
-  if (!sh || sh.day >= today) return;
-  s.ship = null;
-  const keys = Object.keys(sh.items).filter((k) => sh.items[k] > 0);
-  if (!keys.length) return;
-  const lines = keys.map((k) => ({ key: k, n: sh.items[k], each: sellPrice(k, FISH), sum: sellPrice(k, FISH) * sh.items[k] })).sort((a, b) => b.sum - a.sum);
+  // 咖啡馆每天的进账（最多补 3 天）
+  let cafe = 0;
+  const C = s.cafe && s.cafe.stage ? CAFE.stages[s.cafe.stage - 1] : null;
+  if (C && C.income && s.cafe.day && s.cafe.day < today) {
+    const days = Math.min(3, Math.round((Date.parse(today) - Date.parse(s.cafe.day)) / 86400000));
+    cafe = C.income * days;
+  }
+  if (s.cafe && s.cafe.stage) s.cafe.day = today;
+  const sh0 = s.ship;
+  const sh = sh0 && sh0.day < today ? shipNorm(sh0) : null;
+  if (sh) s.ship = null;
+  if (!sh && !cafe) return;
+  const lines = sh ? shipLines(s, sh) : [];
   const base = lines.reduce((a, x) => a + x.sum, 0);
-  const luck = luckOf(sh.day);
-  const total = Math.round(base * luck.mul);
+  const day = sh ? sh.day : today;
+  const luck = luckOf(day), fest = festivalOn(day);
+  const mul = luck.mul * (fest ? fest.mul : 1);
+  const total = Math.round(base * mul) + cafe;
   const by = {};
-  for (const w of ["me", "her"]) by[w] = Object.entries(sh.by[w] || {}).reduce((a, [k, n]) => a + sellPrice(k, FISH) * n, 0);
+  for (const w of ["me", "her"]) by[w] = sh ? Object.entries(sh.byq[w] || {}).reduce((a, [k, qs]) => a + qs.reduce((b, c, q) => b + c * unitPrice(s, k, q), 0), 0) : 0;
   s.coins += total;
   s.earned = (s.earned || 0) + total;
-  s.report = { day: sh.day, lines, base, total, luck: luck.id === "plain" ? null : { name: luck.name, line: luck.line }, by };
+  s.report = { day, lines, base, total, cafe, luck: luck.id === "plain" ? null : { name: luck.name, line: luck.line }, fest: fest ? { name: fest.name, emoji: fest.emoji, mul: fest.mul } : null, by };
   s.reportSeen = {};
 }
 function shipView(s) {
-  const sh = s.ship;
-  if (!sh) return { items: {}, value: 0, by: { me: {}, her: {} } };
-  return { items: sh.items, value: Object.entries(sh.items).reduce((a, [k, n]) => a + sellPrice(k, FISH) * n, 0), by: sh.by };
+  if (!s.ship) return { items: {}, value: 0, by: { me: {}, her: {} }, lines: [] };
+  const sh = shipNorm(s.ship), lines = shipLines(s, sh);
+  const by = { me: {}, her: {} };
+  for (const w of ["me", "her"]) for (const [k, qs] of Object.entries(sh.byq[w] || {})) by[w][k] = qs.reduce((a, c) => a + c, 0);
+  return { items: Object.fromEntries(lines.map((x) => [x.key, x.n])), value: lines.reduce((a, x) => a + x.sum, 0), by, lines };
 }
 // 给 index.js 用：菜地买种子 / 升级花金币
 export async function coinSpend(env, n, today) {
@@ -317,6 +443,9 @@ function view(s, who, extra) {
   return {
     bag: s.bag, recipes: s.recipes, eggs: s.eggs, pets: s.pets,
     coins: s.coins, ship: shipView(s), tools: s.tools, earned: s.earned || 0,
+    q: s.q || {}, skill: { me: skillsOf(s, "me"), her: skillsOf(s, "her") }, machines: s.machines || [], wish: s.wish || {}, repaired: s.repaired || {},
+    cafe: s.cafe || { stage: 0, got: [] }, season: seasonOf(today), fest: festivalOn(today) ? { ...festivalOn(today), claimed: !!(s.fest && s.fest[festivalOn(today).id + ":" + today.slice(0, 4) + ":" + who]) } : null,
+    forageToday: !!(s.forage && s.forage[who] === today), dishBonus: dishBonus(s),
     report: s.report && !s.reportSeen[who] ? s.report : null,
     visitors: s.visitors && s.visitors.day === today ? s.visitors.list : [], affinity: s.affinity, residents: s.residents,
     mailReady: s.residents.length > 0 && s.mailDay !== today,
@@ -379,10 +508,23 @@ export async function lifePost(env, b, deps) {
         for (const k of items) need[k] = (need[k] || 0) + times;
         for (const [k, n] of Object.entries(need)) if ((s.bag[k] || 0) < n) return { error: "not in bag", status: 409, item: k };
         const rid = matchRecipe(items);
-        for (const [k, n] of Object.entries(need)) take(s, k, n);
+        // v29：菜的品质 = 用掉的食材平均品质（往下取整），料理技能有机会再升一档；4 级起两成半的机会多做一份
+        let qsum = 0, qn = 0;
+        for (const [k, n] of Object.entries(need)) { const g = take(s, k, n, "high"); qsum += g[1] + g[2] * 2; qn += n; }
+        const clv = lvOf(s, who, "cook");
         const pond = rid !== "dark" && items.some((k) => k.startsWith("f:") && FISH[k.slice(2)] && FISH[k.slice(2)].spot === "pool");
         const key = "d:" + rid + (pond ? ":pond" : "");
-        addBag(s, key, times);
+        const dq = [0, 0, 0];
+        let extra = 0;
+        for (let i = 0; i < times; i++) {
+          let q = rid === "dark" ? 0 : Math.floor(qsum / qn);
+          if (rid !== "dark" && q < 2 && rand01() < (clv >= 2 ? 0.1 + 0.02 * clv : 0)) q++;
+          if (rid !== "dark" && clv >= 10) q = Math.max(1, q);
+          dq[q]++;
+          if (rid !== "dark" && clv >= 4 && rand01() < 0.25) { dq[q]++; extra++; }
+        }
+        dq.forEach((c, q) => c && addBag(s, key, c, q));
+        const lvUp = rid === "dark" ? null : addXp(s, who, "cook", (XP.cook[(RECIPES[rid] || { q: 1 }).q] || 2) * times);
         const first = rid !== "dark" && !s.recipes[rid];
         if (rid !== "dark") s.recipes[rid] = { n: (s.recipes[rid] ? s.recipes[rid].n : 0) + times, by: s.recipes[rid] ? s.recipes[rid].by : who, ts: s.recipes[rid] ? s.recipes[rid].ts : T };
         log(fx, "cook", rid, times);
@@ -393,7 +535,7 @@ export async function lifePost(env, b, deps) {
           if (!s.special || s.special.day !== today) s.special = { day: today, by: {} };
           if (!s.special.by[who]) { s.special.by[who] = T; special = SPECIAL_STARS; fx.push(() => deps.mint(env, `special:${today}:${who}`, SPECIAL_STARS)); }
         }
-        return { dish: key, recipe: rid, first, times, special, stars: (first ? 2 : 0) + special };
+        return { dish: key, recipe: rid, first, times, special, stars: (first ? 2 : 0) + special, q: dq, extra, lvUp };
       }
       case "feed": {
         const egg = s.eggs.find((e) => e.id === b.egg && e.inc);
@@ -816,23 +958,32 @@ export async function lifePost(env, b, deps) {
         } else log(fx, "life", "duo:" + isle);
         return { isle, both, stars: both ? I.duo.stars : 0, gift: both ? I.duo.gift : null };
       }
-      case "ship": { // v27：放进出货箱（今晚结算）
+      case "ship": { // v27：放进出货箱（今晚结算）。v29：带品质；q = 只放这个品质的（不填就先放普通的）
         const n = Number.isInteger(b.n) && b.n > 0 && b.n <= 999 ? b.n : 1;
         if (typeof b.item !== "string" || !sellPrice(b.item, FISH)) return { error: "can't sell" };
-        if (!take(s, b.item, n)) return { error: "not in bag", status: 409 };
-        if (!s.ship || s.ship.day !== today) s.ship = { day: today, items: {}, by: { me: {}, her: {} } };
-        s.ship.items[b.item] = (s.ship.items[b.item] || 0) + n;
-        s.ship.by[who][b.item] = (s.ship.by[who][b.item] || 0) + n;
-        return { item: b.item, n, each: sellPrice(b.item, FISH), ship: shipView(s) };
+        const q = [0, 1, 2].includes(b.q) ? b.q : null;
+        let got;
+        if (q == null) got = take(s, b.item, n);
+        else { const have = q === 0 ? countQ(s, b.item) - countQ(s, b.item, 1) : q === 1 ? countQ(s, b.item, 1) - countQ(s, b.item, 2) : countQ(s, b.item, 2); if (have < n) return { error: "not in bag", status: 409 }; got = take(s, b.item, n, q === 2 ? "high" : "low", q); if (got && q === 1 && got[2]) { /* 不该拿到金星 */ } }
+        if (!got) return { error: "not in bag", status: 409 };
+        if (!s.ship || s.ship.day !== today) s.ship = { day: today, byq: { me: {}, her: {} } };
+        s.ship = shipNorm(s.ship);
+        const mine = (s.ship.byq[who][b.item] ||= [0, 0, 0]);
+        got.forEach((c, k) => { mine[k] += c; });
+        const each = Math.round(got.reduce((a, c, k) => a + c * unitPrice(s, b.item, k), 0) / n);
+        return { item: b.item, n, got, each, ship: shipView(s) };
       }
       case "unship": { // 今天放进去的还能拿回来（只拿自己放的）
-        const mine = s.ship && s.ship.by[who] ? s.ship.by[who][b.item] || 0 : 0;
-        if (!mine) return { error: "not in bin", status: 409 };
-        const n = Number.isInteger(b.n) && b.n > 0 ? Math.min(b.n, mine) : mine;
-        s.ship.by[who][b.item] -= n; if (!s.ship.by[who][b.item]) delete s.ship.by[who][b.item];
-        s.ship.items[b.item] -= n; if (!s.ship.items[b.item]) delete s.ship.items[b.item];
-        addBag(s, b.item, n);
-        return { item: b.item, n, ship: shipView(s) };
+        if (!s.ship) return { error: "not in bin", status: 409 };
+        s.ship = shipNorm(s.ship);
+        const mine = s.ship.byq[who][b.item];
+        const tot = mine ? mine.reduce((a, c) => a + c, 0) : 0;
+        if (!tot) return { error: "not in bin", status: 409 };
+        let n = Number.isInteger(b.n) && b.n > 0 ? Math.min(b.n, tot) : tot;
+        const back = n;
+        for (const q of [2, 1, 0]) { const t = Math.min(n, mine[q]); if (t) { mine[q] -= t; addBag(s, b.item, t, q); n -= t; } }
+        if (!mine.some((c) => c)) delete s.ship.byq[who][b.item];
+        return { item: b.item, n: back, ship: shipView(s) };
       }
       case "report_seen": { s.reportSeen[who] = s.report ? s.report.day : true; return { ok: true }; }
       case "coinbuy": { // 金币商店：工具
@@ -845,6 +996,167 @@ export async function lifePost(env, b, deps) {
         s.tools[b.what] = T;
         log(fx, "life", "coinbuy:" + b.what, it.price);
         return { what: b.what, coins: s.coins };
+      }
+      // ---------------- v29 加工机器
+      case "mbuy": {
+        const M = MACHINES[b.kind];
+        if (!M) return { error: "bad machine" };
+        const max = fixed(s, "warehouse") ? MACHINE_MAX_BIG : MACHINE_MAX;
+        s.machines ||= [];
+        if (s.machines.filter((m) => m.kind === b.kind).length >= max) return { error: "too many machines", status: 409, max };
+        if (s.coins < M.price) return { error: "not enough coins", status: 402, coins: s.coins };
+        s.coins -= M.price;
+        const m = { id: s.seq++, kind: b.kind, item: null, q: 0, start: 0, done: 0 };
+        if (M.auto) { m.start = T; m.done = T + M.hours * H; }
+        s.machines.push(m);
+        log(fx, "life", "mbuy:" + b.kind, M.price);
+        return { machine: m, coins: s.coins };
+      }
+      case "mload": { // 放原料（自动挑：同一样东西先放品质好的，成品继承品质）
+        const m = (s.machines || []).find((x) => x.id === b.id);
+        if (!m) return { error: "no such machine", status: 404 };
+        const M = MACHINES[m.kind];
+        if (M.auto) return { error: "auto machine" };
+        if (m.item) return { error: "machine busy", status: 409 };
+        if (typeof b.item !== "string" || !canProcess(m.kind, b.item, FISH)) return { error: "can't process" };
+        const q = [0, 1, 2].includes(b.q) ? b.q : null;
+        const got = q == null ? take(s, b.item, 1, "high") : take(s, b.item, 1, "high", q);
+        if (!got) return { error: "not in bag", status: 409 };
+        const speed = (fixed(s, "warehouse") ? 0.75 : 1) * (lvOf(s, who, "cook") >= 8 ? 0.75 : 1);
+        Object.assign(m, { item: b.item, q: got[2] ? 2 : got[1] ? 1 : 0, start: T, done: T + Math.round(M.hours * H * speed), by: who });
+        return { machine: m };
+      }
+      case "mcollect": { // 收所有做好的
+        const out = {}, ups = [];
+        let n = 0;
+        for (const m of s.machines || []) {
+          if (!m.done || T < m.done) continue;
+          const M = MACHINES[m.kind];
+          if (M.auto) {
+            for (const [k, c] of Object.entries(M.auto)) { const qs = [0, 0, 0]; for (let i = 0; i < c; i++) qs[qualRoll(lvOf(s, who, "farm"), rand01(), 0, false)]++; qs.forEach((x, q) => x && addBag(s, k, x, q)); out[k] = (out[k] || 0) + c; n += c; }
+            m.start = T; m.done = T + M.hours * H * (fixed(s, "warehouse") ? 0.75 : 1);
+          } else {
+            if (!m.item) continue;
+            const key = `p:${m.kind}:${m.item}`;
+            addBag(s, key, 1, m.q);
+            out[key] = (out[key] || 0) + 1; n++;
+            Object.assign(m, { item: null, q: 0, start: 0, done: 0 });
+          }
+        }
+        if (!n) return { error: "not ready", status: 409 };
+        const u = addXp(s, who, "cook", XP.process * n); if (u) ups.push(u);
+        log(fx, "life", "mcollect", n);
+        return { got: out, n, ups };
+      }
+      // ---------------- v29 小岛复兴：交心愿清单
+      case "wish_give": {
+        const site = b.site, S0 = SITES[site];
+        if (!S0) return { error: "bad site" };
+        const open = SITE_ORDER.find((k) => !fixed(s, k));
+        if (site !== open) return { error: "site locked", status: 409 };
+        const bi = b.board, B = S0.boards[bi], sp = B && B.need[b.slot];
+        if (!sp) return { error: "bad slot" };
+        s.wish ||= {};
+        const W = (s.wish[site] ||= S0.boards.map((x) => x.need.map(() => 0)));
+        if (W[bi].every((c, i) => c >= B.need[i].n)) return { error: "already done", status: 409 };
+        const left = sp.n - W[bi][b.slot];
+        if (left <= 0) return { error: "already done", status: 409 };
+        let gave = 0;
+        if (sp.k === "coins") {
+          const n = Math.min(left, s.coins, Number.isInteger(b.n) && b.n > 0 ? b.n : left);
+          if (!n) return { error: "not enough coins", status: 402 };
+          s.coins -= n; gave = n;
+        } else {
+          // 背包里能交的：按"品质刚好够"的先交（不浪费金星）
+          const keys = Object.keys(s.bag).filter((k) => s.bag[k] > 0 && specMatch(sp.k, k, FISH) && countQ(s, k, sp.q || 0) > 0);
+          if (b.item) { if (!keys.includes(b.item)) return { error: "not in bag", status: 409 }; keys.splice(0, keys.length, b.item); }
+          for (const k of keys) {
+            if (gave >= left) break;
+            const t = Math.min(left - gave, countQ(s, k, sp.q || 0));
+            if (t > 0 && take(s, k, t, "low", sp.q || 0)) gave += t;
+          }
+          if (!gave) return { error: "not in bag", status: 409 };
+        }
+        W[bi][b.slot] += gave;
+        const boardDone = W[bi].every((c, i) => c >= B.need[i].n);
+        let siteDone = false;
+        if (boardDone) {
+          s.coins += B.reward.coins || 0;
+          if (B.reward.stars) fx.push(() => deps.mint(env, `wish:${site}:${bi}`, B.reward.stars));
+          log(fx, "life", `wish:${site}:${bi}`);
+          if (W.every((row, i) => row.every((c, j) => c >= S0.boards[i].need[j].n))) {
+            siteDone = true;
+            s.repaired ||= {}; s.repaired[site] = T;
+            log(fx, "life", `repair:${site}`);
+            if (S0.decor) fx.push(() => deps.grantDecor(env, S0.decor));
+          }
+        }
+        return { site, board: bi, slot: b.slot, gave, have: W[bi][b.slot], boardDone, siteDone, reward: boardDone ? B.reward : null };
+      }
+      case "forage": { // 旧桥修好以后：每人每天去桥那头采一次
+        if (!fixed(s, "bridge")) return { error: "site locked", status: 409 };
+        s.forage ||= {};
+        if (s.forage[who] === today) return { error: "already gathered", status: 409 };
+        s.forage[who] = today;
+        const got = {};
+        for (let i = 0; i < FORAGE.n; i++) { const k = pick(FORAGE.pool); got[k] = (got[k] || 0) + 1; addBag(s, k, 1, qualRoll(lvOf(s, who, "farm"), rand01())); }
+        if (rand01() < FORAGE.rareP) { const k = pick(FORAGE.rare); got[k] = (got[k] || 0) + 1; addBag(s, k); }
+        return { got };
+      }
+      // ---------------- v29 梦想工程：海边咖啡馆
+      case "cafe_give": {
+        s.cafe ||= { stage: 0, got: [] };
+        const st = CAFE.stages[s.cafe.stage];
+        if (!st) return { error: "already done", status: 409 };
+        const sp = st.need[b.slot];
+        if (!sp) return { error: "bad slot" };
+        if (!s.cafe.got.length) s.cafe.got = st.need.map(() => 0);
+        const left = sp.n - s.cafe.got[b.slot];
+        if (left <= 0) return { error: "already done", status: 409 };
+        let gave = 0;
+        if (sp.k === "coins") {
+          const n = Math.min(left, s.coins, Number.isInteger(b.n) && b.n > 0 ? b.n : left);
+          if (!n) return { error: "not enough coins", status: 402 };
+          s.coins -= n; gave = n;
+        } else {
+          const keys = Object.keys(s.bag).filter((k) => s.bag[k] > 0 && specMatch(sp.k, k, FISH) && countQ(s, k, sp.q || 0) > 0);
+          for (const k of keys) { if (gave >= left) break; const t = Math.min(left - gave, countQ(s, k, sp.q || 0)); if (t > 0 && take(s, k, t, "low", sp.q || 0)) gave += t; }
+          if (!gave) return { error: "not in bag", status: 409 };
+        }
+        s.cafe.got[b.slot] += gave;
+        let built = false;
+        if (s.cafe.got.every((c, i) => c >= st.need[i].n)) {
+          built = true;
+          s.cafe.stage++; s.cafe.got = []; s.cafe.day = today;
+          log(fx, "life", `cafe:${s.cafe.stage}`);
+          fx.push(() => deps.mint(env, `cafe:${s.cafe.stage}`, 5 + s.cafe.stage * 2));
+          if (s.cafe.stage === 1) fx.push(() => deps.grantDecor(env, "cafe_site"));
+          if (s.cafe.stage === CAFE.stages.length) fx.push(async () => { await deps.grantDecor(env, "cafe"); await deps.grantDecor(env, "cafe_site", 0); });
+        }
+        return { slot: b.slot, gave, stage: s.cafe.stage, built, done: s.cafe.stage >= CAFE.stages.length };
+      }
+      // ---------------- v29 节日礼物（每个节日每人一次）
+      case "fest_claim": {
+        const f = festivalOn(today);
+        if (!f) return { error: "no festival", status: 409 };
+        s.fest ||= {};
+        const key = f.id + ":" + today.slice(0, 4) + ":" + who;
+        if (s.fest[key]) return { error: "already collected", status: 409 };
+        s.fest[key] = T;
+        for (const [k, n] of Object.entries(f.gift.items)) addBag(s, k, n);
+        fx.push(() => deps.mint(env, `fest:${key}`, f.gift.stars));
+        log(fx, "life", "fest:" + f.id);
+        return { fest: f.id, items: f.gift.items, stars: f.gift.stars };
+      }
+      case "debug_skill": {
+        if (env.DEV !== "1") return { error: "nope", status: 403 };
+        const sk = skillsOf(s, who); for (const k of ["fish", "farm", "cook"]) if (b[k] != null) sk[k] = b[k];
+        if (b.bag) for (const [k, n] of Object.entries(b.bag)) addBag(s, k, n[0] ?? n, n[1] || 0);
+        if (b.rush) for (const m of s.machines || []) if (m.done) m.done = T - 1;
+        if (b.repair) { s.repaired ||= {}; s.repaired[b.repair] = T; if (SITES[b.repair]) fx.push(() => deps.grantDecor(env, SITES[b.repair].decor)); }
+        if (b.cafe != null) { s.cafe = { stage: b.cafe, got: [], day: "2000-01-01" }; }
+        if (Array.isArray(b.decor)) for (const d of b.decor) fx.push(() => deps.grantDecor(env, String(d)));
+        return { ok: true };
       }
       case "debug_settle": { // 本地测试：把出货箱当成昨天的，立刻结算
         if (env.DEV !== "1") return { error: "nope", status: 403 };

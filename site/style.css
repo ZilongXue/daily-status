@@ -677,9 +677,9 @@ body.immersive .px-toggle { display: none; }
 .dests .dest.go { background: linear-gradient(135deg, #ffe3ee, #fff6d6); }
 
 /* v21：一级标签下的小切换 */
-.subtabs { display: flex; gap: 6px; margin-top: 8px; }
+.subtabs { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
 .subtabs[hidden] { display: none; }
-.subtabs button { font: inherit; font-size: 13px; font-weight: 700; border: 0; border-radius: 99px; padding: 5px 12px; cursor: pointer; background: rgba(255,255,255,.6); color: var(--muted); }
+.subtabs button { white-space: nowrap; font: inherit; font-size: 13px; font-weight: 700; border: 0; border-radius: 99px; padding: 5px 12px; cursor: pointer; background: rgba(255,255,255,.6); color: var(--muted); }
 .subtabs button.on { background: #fff; color: var(--ink); box-shadow: 0 2px 0 #f1d5c4; }
 .wish-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .wish-presets button { font: inherit; font-size: 13px; border: 0; border-radius: 99px; padding: 6px 11px; background: #fff; box-shadow: 0 2px 0 #f1d5c4; cursor: pointer; }
@@ -766,3 +766,39 @@ body.immersive #subtabs { order: 2; }
 .catch-card .ship-list { max-height: 30vh; min-width: 240px; }
 .shop .item.done { opacity: .75; }
 .coin-bar button { margin-left: auto; }
+
+/* v29 核心循环：技能、工坊、心愿清单、咖啡馆、节日 */
+.lpanel .meter { flex: none; height: 8px; margin: 4px 0 2px; }
+.lpanel .meter i { background: linear-gradient(90deg, #ffd166, #3fbf7f); }
+.skill-row { padding: 8px 10px; margin: 6px 0; border-radius: 12px; background: rgba(0,0,0,.035); }
+.skill-top { display: flex; align-items: baseline; gap: 8px; }
+.skill-top b { flex: 1; }
+.skill-top span { font-weight: 800; color: #e0752d; }
+.chip { display: inline-block; padding: 3px 10px; margin: 2px 2px; border-radius: 99px; background: rgba(0,0,0,.05); font-size: 13px; }
+.mach-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; margin: 8px 0; }
+.mach { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 6px; border-radius: 14px; background: #fff; box-shadow: 0 2px 0 rgba(0,0,0,.06); text-align: center; font-size: 13px; }
+.mach .emo { font-size: 26px; }
+.mach .meter { width: 90%; }
+.mach.ready { background: #eafbe9; }
+.ok { color: #2f9e5b; }
+.site { padding: 10px 12px; margin: 8px 0; border-radius: 14px; background: rgba(0,0,0,.03); display: flex; flex-direction: column; gap: 4px; }
+.site.done { background: #eafbe9; }
+.site.cur h4 { margin: 0; }
+.wish-board { padding: 8px 10px; margin: 8px 0; border-radius: 14px; background: #fff; box-shadow: 0 2px 0 rgba(0,0,0,.06); }
+.wish-board.done { opacity: .7; }
+.wish-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 4px; }
+.wish-head b { flex: 1; }
+.wish-slot { display: grid; grid-template-columns: 26px 1fr auto auto; align-items: center; gap: 2px 8px; padding: 4px 0; font-size: 14px; border-top: 1px dashed rgba(0,0,0,.07); }
+.wish-slot .emo { font-size: 20px; }
+.wish-slot .meter { grid-column: 2 / -1; }
+.wish-slot.done .wish-name { text-decoration: line-through; opacity: .6; }
+.wish-slot .mini { padding: 3px 10px; font-size: 13px; }
+.cafe-steps { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.cafe-step { padding: 4px 10px; border-radius: 99px; background: rgba(0,0,0,.05); font-size: 13px; }
+.cafe-step.done { background: #eafbe9; }
+.cafe-step.cur { background: #ffe8c2; font-weight: 700; }
+.fest { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: 14px; background: linear-gradient(90deg, #ffe3ec, #fff3d6); }
+.fest b { flex: 1; }
+.fest-chip { margin-left: 6px; background: linear-gradient(90deg, #ffe3ec, #fff3d6) !important; }
+.loop-how { padding-left: 20px; margin: 4px 0 10px; line-height: 1.6; }
+.seed-pick button.in-season { box-shadow: inset 0 0 0 2px #9be38a; }

@@ -35,7 +35,7 @@
     welcome: "开张礼包 🎉", bed: "按时睡觉 🛏", sleep7: "睡够 7 小时 😴", green: "恢复满格 💚", regular: "作息规律 📅",
     active: "今天动起来了 🏸", streak3: "连续 3 晚按时睡 🔥", nudge: "一催就睡 🔔", feed: "今天第一次喂食 🍙",
     notes: "纸条往来 💌", calm: "和好奖励 🌈", fish: "钓鱼收获 🎣", mood: "报心情 💭",
-    qa: "每日一问 📝", hunt: "岛上藏宝 🗺", derby: "钓鱼大赛 🎣", quiz: "默契考验 💞", tuck_me: "盖被子 🛏", tuck_her: "盖被子 🛏", harvest: "菜地收获 🧺", gacha: "扭蛋 🎰", recipe: "新菜谱 🍳", hatch: "孵出宠物 🐣", visit: "帮岛民 🦊", voyage: "出海归来 ⛵", typhoon: "挡住台风 🌀", parrot: "赶跑鹦鹉 🦜", whale: "鲸鱼的礼物 🐋", repair: "修好装饰 🔨", book: "图鉴奖励 📖", photo: "拍照 📷",
+    qa: "每日一问 📝", hunt: "岛上藏宝 🗺", derby: "钓鱼大赛 🎣", quiz: "默契考验 💞", tuck_me: "盖被子 🛏", tuck_her: "盖被子 🛏", harvest: "菜地收获 🧺", gacha: "扭蛋 🎰", recipe: "新菜谱 🍳", hatch: "孵出宠物 🐣", visit: "帮岛民 🦊", voyage: "出海归来 ⛵", typhoon: "挡住台风 🌀", parrot: "赶跑鹦鹉 🦜", whale: "鲸鱼的礼物 🐋", repair: "修好装饰 🔨", book: "图鉴奖励 📖", photo: "拍照 📷", wish: "心愿清单 📜", cafe: "咖啡馆完工 ☕", fest: "节日礼物 🎁", special: "今日特餐 🍽",
   };
   // 她报的心情、两只角色之间的小动作、钓鱼的奖池（名字和图标；概率和星星以后端为准）
   const MOODS = { happy: ["开心", "😊"], tired: ["累了", "😮‍💨"], miss: ["想你", "🥺"], angry: ["有点气", "😤"], sleepy: ["困了", "😪"] };
@@ -57,6 +57,7 @@
     carousel: ["小旋转木马", "🎠", "epic"], hot_air_heart: ["爱心热气球", "💗", "epic"],
     xmas_tree: ["圣诞树", "🎄", "rare"], reindeer: ["小驯鹿", "🦌", "epic"], gingerbread: ["姜饼屋", "🏠", "rare"], snow_family: ["雪人一家", "⛄", "rare"], candy_lane: ["拐杖糖小路", "🍭", "common"],
   };
+  const REVIVE_ITEMS = { greenhouse: ["温室", "🌿"], workshop: ["码头仓库", "🏚"], lighthouse: ["灯塔", "🗼"], stone_bridge: ["旧桥", "🌉"], cafe_site: ["咖啡馆工地", "🚧"], cafe: ["海边咖啡馆", "☕"] };
   const CROP_INFO = { tomato: ["小番茄", "🍅"], strawberry: ["草莓", "🍓"], carrot: ["胡萝卜", "🥕"], sunflower: ["向日葵", "🌻"], tulip: ["郁金香", "🌷"], pumpkin: ["南瓜", "🎃"], corn: ["玉米", "🌽"], watermelon: ["西瓜", "🍉"], poinsettia: ["圣诞红", "🌺"] };
   const OUTFIT_INFO = {
     santa_hat: ["圣诞帽", "🎅"], beanie: ["毛线帽", "🧶"], flower_crown: ["花环", "🌼"], beret: ["贝雷帽", "🎨"], witch_hat: ["小巫师帽", "🧙"], crown: ["小王冠", "👑"], bunny_ears: ["兔耳发箍", "🐰"],
@@ -215,7 +216,6 @@
       A.push(`<button data-act="feed">🍽 喂食<small>${Math.max(0, FEEDS_PER_DAY - s.feedsToday)}/${FEEDS_PER_DAY}</small></button>`);
       A.push(s.angry ? `<button data-act="calm">😌 不气了</button>` : `<button data-act="angry">😤 我生气了</button>`);
       A.push(`<button data-act="note">💌 留言</button>`);
-      A.push(`<button data-act="nudge">🌙 该睡觉啦</button>`);
       A.push(`<button data-act="acts">💞 互动</button>`, `<button data-act="moods">💭 心情</button>`);
       A.push(s.asleep ? `<button data-act="wake">☀️ 我醒啦</button>` : `<button data-act="sleep">🌙 晚安<small>我去睡啦</small></button>`);
       if (s.canTuck) A.push(`<button data-act="tuck">🛏 给他盖被子</button>`);
@@ -241,7 +241,7 @@
 
   function fishBtn() {
     const used = (wallet && wallet.casts && wallet.casts[me]) || 0, R = (wallet && wallet.fishRules) || { free: 3, price: 2, max: 10 };
-    const sub = used < R.free ? `免费 ${R.free - used} 次` : used < R.max ? `⭐${R.price} 一竿` : "今天钓完啦";
+    const sub = R.free >= 999 ? "不限竿数" : used < R.free ? `免费 ${R.free - used} 次` : used < R.max ? `⭐${R.price} 一竿` : "今天钓完啦";
     return `<button data-act="fish">🎣 码头钓鱼<small>${sub}</small></button><button data-act="fish-pool">🏞 水潭钓鱼<small>${sub}</small></button>`;
   }
   function herStatus(s, online) {
@@ -290,6 +290,7 @@
       else if (e.kind === "flower") t = `${w}送了一朵花 🌹`;
       else if (e.kind === "note") t = `${w}留言：「${await openCached(e)}」`;
       else if (e.kind === "star") t = `小岛收到 ${e.n} 颗星星 ⭐ · ${REASONS[(e.item || "").split(":")[0]] || "奖励"}`;
+      else if (e.kind === "buy" && e.who === "sys") { const r = REVIVE_ITEMS[e.item]; if (!r) return ""; t = `小岛上出现了${r[0]} ${r[1]}`; }
       else if (e.kind === "buy") t = `${w}给小岛买了${(ITEMS[e.item] || ["新东西", "🎁"])[0]} ${(ITEMS[e.item] || ["", ""])[1]}`;
       else if (e.kind === "nudge") t = e.who === me ? `我催${me === "her" ? "他" : "她"}睡觉啦 🌙` : `${w}催你睡觉啦 🌙`;
       else if (e.kind === "mood") t = `${w}的心情：${(MOODS[e.item] || ["", "💭"])[1]} ${(MOODS[e.item] || ["说不清"])[0]}`;
@@ -449,8 +450,10 @@
   /* ------------------------------------------------------------ actions */
   const PANELS = { earn: "#earn", shop: "#shop-wrap", book: "#book", gacha: "#gacha", farm: "#farm", wardrobe: "#wardrobe", qa: "#qa", games: "#games" };
   // v21：6 个大标签，有的大标签里有两块（上面一排小切换）
-  const GROUPS = { home: [["home", "🏡 小屋"], ["wardrobe", "👗 衣柜"]], bag: [["bag", "🎒 背包"], ["book", "📖 图鉴"]], farm: [["farm", "🌱 菜地"]],
-    dock: [["visit", "🦊 岛民"], ["voyage", "⛵ 出海 · 登岛"]], games: [["games", "🎮 一起玩"]], shop: [["gacha", "🎰 扭蛋"], ["shop", "🛋 装饰"]], earn: [["earn", ""]] };
+  // v29：按新的循环重排：农场（种 + 加工）→ 背包（品质 / 出货）→ 小岛（心愿清单 / 咖啡馆 / 岛民 / 出海）→ 商店（金币 / 星星）
+  const GROUPS = { home: [["home", "🏡 小屋"], ["wardrobe", "👗 衣柜"]], bag: [["bag", "🎒 背包"], ["skills", "📈 技能"], ["book", "📖 图鉴"]], farm: [["farm", "🌱 菜地"], ["workshop", "🛠 工坊"]],
+    dock: [["revive", "🔨 复兴"], ["dream", "☕ 咖啡馆"], ["visit", "🦊 岛民"], ["voyage", "⛵ 出海"]], games: [["games", "🎮 一起玩"]],
+    shop: [["coinshop", "🪙 金币店"], ["gacha", "🎰 扭蛋"], ["shop", "🛋 装饰"]], earn: [["earn", ""]] };
   const groupOf = (k) => Object.keys(GROUPS).find((g) => GROUPS[g].some(([id]) => id === k)) || null;
   function openPanel(k, fromTop) {
     // 点大标签：同一组已经开着就收起；点小切换：切过去
@@ -607,7 +610,7 @@
   let paidOk = false, fishIdle = 0;
   function castsLeft() {
     const used = (wallet && wallet.casts && wallet.casts[me]) || 0, R = (wallet && wallet.fishRules) || { free: 3, price: 2, max: 10 };
-    return { used, R, sub: used < R.free ? `免费 ${R.free - used}` : used < R.max ? `⭐${R.price}` : "钓完啦" };
+    return { used, R, sub: R.free >= 999 ? "" : used < R.free ? `免费 ${R.free - used}` : used < R.max ? `⭐${R.price}` : "钓完啦" };
   }
   function syncFishBar() {
     const R = window.NEST3D, bar = $("#fish-bar");
@@ -702,13 +705,14 @@
     }
     if (d.catch === "boot") extra = `<p class="muted">……是谁的靴子啊 😂</p>`;
     const card = document.createElement("div");
-    const lite = (d.rarity || c[2]) === "common" && !d.first && !d.record && !extra && !d.poolBonus;
+    const lite = (d.rarity || c[2]) === "common" && !d.first && !d.record && !extra && !d.poolBonus && !d.q && !(d.ups || []).length;
     const atSpot = window.NEST3D && window.NEST3D.fishSpot && window.NEST3D.fishSpot();
     card.className = "catch-card r-" + (d.rarity || c[2]) + (lite ? " lite" : "");
     card.innerHTML = `<div class="cc-in"><small style="color:${rar[1]}">${"★".repeat({ common: 1, rare: 2, epic: 3, legend: 4 }[d.rarity] || 1)} ${rar[0]}</small>
       <div class="cc-emo">${c[1]}</div><b>${c[0]}</b>
       ${d.first ? `<p class="first">第一次钓到！收进图鉴 📖</p>` : ""}
       ${d.cm ? `<p class="muted">${d.cm} cm${d.record ? ` · <b style="color:#e0752d">新纪录！</b>` : ""}${d.bag ? " · 放进背包了 🎒" : ""}</p>` : ""}
+      ${d.q ? `<p class="first">${d.q === 2 ? "🥇 金星品质！卖 1.5 倍" : "🥈 银星品质，卖 1.25 倍"}</p>` : ""}${d.n > 1 ? `<p class="first">一竿钓上来两条！</p>` : ""}${(d.ups || []).map((u) => `<p class="first">🎣 钓鱼升到 ${u.lv} 级！</p>`).join("")}
       ${d.stars ? `<p class="gain">+${d.stars} ⭐</p>` : ""}${d.pity ? `<p class="muted">（保底）</p>` : ""}${d.poolBonus ? `<p class="first">🏞 水潭的每日惊喜</p>` : ""}${extra}
       <div class="cc-btns">${lite ? "" : `<button data-cc="ok">收下</button>`}${!lite && atSpot && castsLeft().used < castsLeft().R.max ? `<button data-cc="again">🎣 再来一竿</button>` : ""}</div></div>`;
     await new Promise((r) => setTimeout(r, d.rarity === "legend" ? 1800 : 1100)); // 先看 3D 里的鱼出水，再弹卡片
@@ -865,13 +869,14 @@
     if ($("#coins")) $("#coins").textContent = (window.NEST_LIFE && window.NEST_LIFE.state() && window.NEST_LIFE.state().coins != null ? window.NEST_LIFE.state().coins : wallet.coins ?? 0).toLocaleString();
     const L = level(wallet.earned);
     $("#level").textContent = `Lv.${L.lv} ${L.name}` + (L.next ? ` · 再攒 ${L.next - wallet.earned} 颗升级` : " · 满级");
-    $("#earn").innerHTML = `<p><b>🪙 金币</b>：靠出货箱赚。钓到的鱼、菜地收成、做好的菜，放进小屋门口的 📦 出货箱，北京时间零点一起卖掉，第二天打开时看结算。金币用来买种子、菜地升级、鱼竿。</p>
-      <p><b>⭐ 星星</b>：你们俩共用，用来买装饰、衣服、扭蛋：</p><ul>
-      <li>🍙 每天第一次喂食 <b>+1</b> · 💌 同一天互相留言 <b>+1</b> · 🌈 吵架后和好 <b>+1</b> · 💭 ${HER()}每天报一次心情 <b>+1</b></li>
-      <li>🎣 钓鱼不限竿数：史诗 <b>+1</b>、传说 <b>+3</b>，第一次钓到新品种 / 破尺寸纪录各 <b>+1</b>，今日幸运鱼 <b>+2</b></li>
-      <li>🏡 小屋：第一次做出新菜 <b>+2</b> · 🥚 孵出宠物 <b>+3</b> · 🦊 满足岛民的请求 <b>+2～9</b> · ⛵ 出海回来 <b>+2</b> · 🌀 突发事件 <b>+1～8</b> · 📷 每天第一张照片 <b>+1</b></li>
-      <li>📝 每日一问两个人都答了 <b>+2</b> · 🛏 给对方盖被子 <b>+1</b> · 🎰 扭蛋偶尔出星星袋</li>
-      <li>🎮 一起玩：🗺 藏宝挖到 <b>+1～8</b> · 🎣 钓鱼大赛比完 <b>+3</b> · 💞 默契考验 <b>+1～5</b></li></ul>
+    $("#earn").innerHTML = `<p><b>小岛的一天怎么玩</b></p><ol class="loop-how">
+      <li>🎣 钓鱼、🌱 种菜（不限次数）。技能越高，越常出 🥈 银星、🥇 金星（卖 1.25 / 1.5 倍）</li>
+      <li>🛠 放进工坊加工（腌菜、熏鱼、果酱，卖价翻两三倍），或者去 🏡 小屋做成菜</li>
+      <li>📦 用不完的放进出货箱，北京时间零点结算成 🪙 金币；节日那天多卖两三成</li>
+      <li>🪙 金币买鱼竿、机器、种子，钱越滚越多</li>
+      <li>🔨 把东西交给「小岛复兴」的心愿清单，修好温室、仓库、灯塔、旧桥，每修好一处都有长久的加成，岛上也会出现新建筑</li>
+      <li>☕ 最后两个人一起盖海边咖啡馆，盖好以后每天都有进账</li></ol>
+      <p><b>⭐ 星星</b>（买装饰、衣服、扭蛋）：交完一张心愿清单、盖好咖啡馆的一期、节日礼物、新菜谱、孵出宠物、帮岛民、出海回来、钓到史诗 / 传说鱼、每日喂食和留言都会给。</p>
       <p class="muted">最近入账：${(wallet.recent || []).slice(0, 5).map((x) => `${REASONS[x.item.split(":")[0]] || x.item} +${x.n}`).join(" · ") || "还没有"}</p>`;
     renderPanels();
   }
@@ -887,8 +892,9 @@
     ids.sort((a, b) => prices[a] - prices[b]);
     // 扭蛋得到的装饰也在这里摆 / 收
     for (const k of Object.keys(GACHA_ITEMS)) if (owned.has(k)) ids.unshift(k);
+    for (const k of Object.keys(REVIVE_ITEMS)) if (owned.has(k)) ids.unshift(k); // v29 修好的建筑也能挪位置
     $("#shop").innerHTML = `<div class="row" style="grid-column: 1 / -1"><button class="bigbtn" data-act="arrange" style="font-size:14px;padding:8px 14px">🛋 布置小岛</button><span class="sub">把装饰拖到喜欢的位置</span></div>` + ids.map((k) => {
-      const [name, emoji] = ITEMS[k] || GACHA_ITEMS[k], price = prices[k];
+      const [name, emoji] = ITEMS[k] || GACHA_ITEMS[k] || REVIVE_ITEMS[k], price = prices[k];
       if (owned.has(k)) return `<button data-place="${k}" class="item owned ${shown[k] ? "on" : ""}"><span class="emo">${emoji}</span><b>${name}</b><small>${shown[k] ? "摆着 · 点一下收起" : "收着 · 点一下摆出来"}</small></button>`;
       const can = wallet.balance >= price;
       return `<button data-buy="${k}" class="item ${can ? "" : "poor"}"><span class="emo">${emoji}</span><b>${name}</b><small>⭐ ${price}</small></button>`;
@@ -988,7 +994,8 @@
     if (seedPickFor != null) {
       pick = `<p class="sub">在第 ${seedPickFor + 1} 块地种：</p><div class="seed-pick">` + Object.entries(F.crops).filter(([k, c]) => !c.season || F.xmas).map(([k, c]) => {
         const have = (F.seeds || {})[k] || 0, [n, e] = CROP_INFO[k] || [k, "🌱"];
-        return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}">${e}<small>${n}</small><small>${have ? `种子 ×${have}` : `🪙${c.seed * (F.seedCoin || 10)}`} · ${c.days} 天</small></button>`;
+        const inS = F.greenhouse || !F.inSeason || F.inSeason.includes(k), days = F.greenhouse ? Math.max(1, c.days - 1) : c.days + (inS ? 0 : 1);
+        return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}" class="${inS ? "in-season" : ""}">${e}<small>${n}${inS && !F.greenhouse ? " · 当季" : ""}</small><small>${have ? `种子 ×${have}` : `🪙${c.seed * (F.seedCoin || 10)}`} · ${days} 天</small></button>`;
       }).join("") + `</div>`;
     }
     const nReady = F.plots.filter((p) => p && p.ready).length, nDry = F.plots.filter((p) => p && !p.ready && !p.wateredToday).length;
@@ -997,7 +1004,8 @@
     const ups = `<h4>🛠 菜地升级</h4><div class="farm-ups">
       ${U.plots ? `<span class="done">✅ 已经扩成 9 块地</span>` : `<button data-farm="upgrade" data-what="plots" class="${coinsNow() >= P.plots ? "" : "poor"}">🟫 扩地：再开 3 块<small>🪙 ${P.plots}</small></button>`}
       ${U.sprinkler ? `<span class="done">✅ 洒水器在工作：每天自动浇水</span>` : `<button data-farm="upgrade" data-what="sprinkler" class="${coinsNow() >= P.sprinkler ? "" : "poor"}">💦 洒水器：每天自动浇水<small>🪙 ${P.sprinkler}</small></button>`}</div>`;
-    $("#farm").innerHTML = `<p class="sub">菜地在高台上（瀑布旁边）。每块地每天浇一次水，浇够天数就能收获，收获进背包（每块 ${F.harvestN || 3} 份），吃不完的放进小屋门口的出货箱换金币。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
+    const SE = { spring: "🌸 春", summer: "☀️ 夏", autumn: "🍁 秋", winter: "❄️ 冬" };
+    $("#farm").innerHTML = `<p class="sub">${F.season ? `现在是<b>${SE[F.season]}天</b>，当季的作物长得快${F.greenhouse ? "（温室修好了：什么季节都一样，还少浇一天）" : "，不当季的要多浇一天"}。` : ""}每块地每天浇一次水，浇够天数就能收获（每块 ${F.harvestN || 3} 份起，种植技能越高收得越多、品质越好）。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
   }
   async function farmAct(act, plot, crop, what) {
     try {
@@ -1008,12 +1016,14 @@
       if (window.NEST_LIFE) window.NEST_LIFE.refresh(); // v27：种子 / 升级花的是金币（在 life 里）
       // v22：一次照顾所有地 / 升级
       if (act === "waterall") { R && R.farmWater && R.farmWater(j.plots[0]); say(`给 ${j.plots.length} 块地浇好水啦 💧`); sfx("chime"); }
-      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}`).join(" ")} 放进背包 🎒`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      const qtxt = (q) => (q && (q[1] || q[2]) ? `（${q[1] ? "🥈" + q[1] : ""}${q[2] ? " 🥇" + q[2] : ""}）` : "");
+      const uptxt = (u) => (u || []).map((x) => ` · 🌱 种植升到 ${x.lv} 级！`).join("");
+      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}${qtxt(j.q && j.q[k])}`).join(" ")} 放进背包 🎒${uptxt(j.ups)}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
       if (act === "plantall") { seedPickFor = null; say(`种下了 ${j.plots.length} 块${(CROP_INFO[crop] || ["种子"])[0]} 🌱${j.paid ? `（花了 🪙${j.paid}）` : ""}`); sfx("pop"); }
       if (act === "upgrade") { say(what === "plots" ? "菜地扩成 9 块啦 🟫" : "洒水器装好啦，以后每天自动浇水 💦"); sfx("chime"); burst(); }
       if (act === "plant") { seedPickFor = null; say(`种下了${(CROP_INFO[crop] || ["种子"])[0]} 🌱`); sfx("pop"); }
       if (act === "water") { R && R.farmWater && R.farmWater(plot); say(`浇好水啦 💧（${j.watered}/${j.need}）`); sfx("chime"); }
-      if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got} 放进背包 🎒` : ""}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got}${qtxt(j.q)} 放进背包 🎒` : ""}${uptxt(j.ups)}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
       await loadWallet(); await poll();
     } catch { say("没成功，网络好像不太好 😢"); }
   }
@@ -1545,7 +1555,7 @@
       return { bite: c.bite, king: c.king, reel: async (react) => {
         const h = await gamesApi({ game: "derby", op: "hook", cid: c.cid, react });
         if (h.miss) { if (h.derby) games.derby = h.derby; return { catch: null, miss: h.miss, king: h.king, derby: true, who: me }; }
-        const g = window.NEST_REEL ? await window.NEST_REEL.play({ diff: h.diff, sweet: h.sweet, quick: h.quick, n: h.n, king: h.king, rod: (() => { const t = (window.NEST_LIFE && window.NEST_LIFE.state() || {}).tools || {}; return t.rod2 ? 0.1 : t.rod1 ? 0.05 : 0; })() }) : { ok: true, q: 0.6, perfect: false };
+        const g = window.NEST_REEL ? await window.NEST_REEL.play({ diff: h.diff, sweet: h.sweet, quick: h.quick, n: h.n, king: h.king, rod: (() => { const st = (window.NEST_LIFE && window.NEST_LIFE.state()) || {}, t = st.tools || {}, xp = ((st.skill || {})[me] || {}).fish || 0; return (t.rod2 ? 0.1 : t.rod1 ? 0.05 : 0) + (xp >= 60 ? 0.03 : 0); })() }) : { ok: true, q: 0.6, perfect: false };
         const r = await gamesApi({ game: "derby", op: "land", cid: c.cid, ok: g.ok, q: g.q, perfect: g.perfect });
         games.derby = r.derby;
         if (r.king) return r.escaped ? { catch: null, miss: "king", king: true, derby: true, who: me } : { catch: r.landed.f, rarity: "legend", pts: r.landed.pts, cm: r.landed.cm, king: true, derby: true, who: me };
