@@ -126,7 +126,7 @@ const nav = buildNav({ heightAt: W.heightAt, waterAt, SEA_Y, DOCK, BRIDGE, bridg
 // 风景里不动的小东西合批（?nobatch 关掉，排查用）；减少动态效果的设置下什么都不动，也就不用合
 const batcher = createBatcher(W.env, { enabled: !params.has("nobatch") && !REDUCED });
 // v37 会动的东西（角色、床、树、出货箱……）也合批：零件矩阵每帧写贴图，几百次 draw call → 几十次（?norigid 关掉对比）
-const rigid = createRigid(scene, { enabled: !params.has("norigid") });
+const rigid = createRigid(scene, { enabled: !params.has("norigid"), renderer, camera });
 const top = W.top;
 
 // 规律树：一团一团蓬松的树冠，挂几个小桃子
