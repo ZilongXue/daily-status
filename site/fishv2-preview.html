@@ -50,6 +50,7 @@ function shot(o, dir) {
   swim(o, 0.42, 1);
   o.root.updateMatrixWorld(true);
   const sp = new THREE.Box3().setFromObject(o.root).getBoundingSphere(new THREE.Sphere()); sp.radius *= 0.8;
+  if (Q.has("head")) { const b = new THREE.Box3().setFromObject(o.root); sp.center.x = b.max.x - sp.radius * 0.42; sp.radius *= 0.42; }
   const d = sp.radius / Math.sin(THREE.MathUtils.degToRad(14)) * 1.02;
   cam.position.copy(sp.center).addScaledVector(dir.clone().normalize(), d);
   cam.up.set(0, 1, 0); if (Math.abs(dir.y) > 0.9) cam.up.set(0, 0, -1);

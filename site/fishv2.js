@@ -15,7 +15,7 @@ const fract = (x) => x - Math.floor(x);
 const PI = Math.PI;
 // 细节档：hi = 手里 / 图鉴 / 水族箱；low = 海里游来游去的那些（远、小、数量多）
 let DET = { nt: 64, na: 40, nu: 36, nv: 7, eye: 16 };
-const DETS = { hi: { nt: 64, na: 40, nu: 36, nv: 7, eye: 16 }, low: { nt: 34, na: 20, nu: 18, nv: 4, eye: 10 } };
+const DETS = { hi: { nt: 64, na: 40, nu: 36, nv: 7, eye: 24 }, low: { nt: 34, na: 20, nu: 18, nv: 4, eye: 10 } };
 
 function curve(vals) {
   const n = vals.length - 1;
@@ -195,22 +195,63 @@ const PEC = {
 };
 
 /* ================================================================ 眼睛 */
-function eyeGeos(at, r, side, ring, opt = {}) {
+// 真鱼的眼睛没有眼白：一圈深色眼眶 + 有颜色的虹膜（外深内亮）+ 大黑瞳孔，瞳孔前面常拖一个小尖（无晶状体间隙）。
+// 按鱼种分几类（S.eye.style）：
+//   gold 金色虹膜（鲤、鲈、石斑等多数鱼）  silver 银白虹膜（沙丁、鲱、鲷、鲢）  big 大眼、瞳孔占满（金目鲷、灯笼鱼、金枪鱼）
+//   bead 小黑豆眼（鲶、鳗、泥鳅、鲟）  shark 竖缝瞳孔（鲨）  ray 横向瞳孔（鳐、魟）
+//   mask 眼睛藏在黑色眼带里（蝴蝶鱼）  bulge 鼓出来的眼（比目鱼、河豚）：眼眶是身体颜色、眼睛更凸
+// 可单独覆盖：ring 虹膜色、pupil 瞳孔大小、rim 眼眶色、fleck 虹膜斑点（鳟、鲑）、lift 凸出程度。
+const EYE_STYLES = {
+  gold: { ring: 0xd9b36a, pupil: 0.56, tear: 0.2, lift: 0.15 },
+  silver: { ring: 0xdfe5ea, pupil: 0.58, tear: 0.12, lift: 0.12, inner: 0x9aa6b0 },
+  big: { ring: 0xc8a050, pupil: 0.72, tear: 0, lift: 0.18 },
+  bead: { ring: 0x3a302a, pupil: 0.72, tear: 0, lift: 0.22, hl: 1, rimW: 0.06 },
+  shark: { ring: 0x7a8a70, pupil: 0.62, slit: [0.3, 0.86], tear: 0, lift: 0.08, hl: 1, rimW: 0.06 },
+  ray: { ring: 0xc8a060, pupil: 0.6, slit: [0.95, 0.42], tear: 0, lift: 0.3, hl: 1 },
+  mask: { ring: 0x2a2630, inner: 0x2e2a36, pupil: 0.6, tear: 0, lift: 0.1, hl: 1, rimW: 0.04 },
+  bulge: { ring: 0xd9b36a, pupil: 0.55, tear: 0.15, lift: 0.5, rimW: 0.22 },
+};
+const BLACK = C(0x14110f);
+function eyeGeos(at, r, side, ring0, opt = {}) {
+  const st = EYE_STYLES[opt.style || "gold"] || EYE_STYLES.gold;
+  const ring = C(opt.ring ?? ring0 ?? st.ring);
   const out = [], m = new THREE.Matrix4(), up = !!opt.up;
   const q = new THREE.Quaternion().setFromEuler(up ? new THREE.Euler(-PI / 2 + 0.2, 0, 0) : new THREE.Euler(opt.pitch ?? 0, side * (opt.yaw ?? 0.25), 0));
-  const fw = up ? V(0, 1, 0) : V(0, 0, 1).applyQuaternion(q).multiplyScalar(side > 0 ? 1 : 1);
+  const fw = up ? V(0, 1, 0) : V(0, 0, 1).applyQuaternion(q);
   if (!up && side < 0) fw.z = -Math.abs(fw.z);
   const place = (g, lift, dx = 0, dy = 0) => {
     const p = at.clone().add(up ? V(dx, 0, -dy * side) : V(dx, dy, 0)).addScaledVector(fw, lift);
     m.compose(p, q, V(1, 1, 1));
     return g.applyMatrix4(m);
   };
-  const b = r * (opt.lift ?? 0.15);
-  out.push(place(solid(new THREE.SphereGeometry(r, DET.eye, DET.eye * 0.7 | 0).scale(1, 1, 0.5), opt.white ?? 0xfffdf8), b));
-  out.push(place(solid(new THREE.SphereGeometry(r * 0.86, DET.eye, DET.eye * 0.7 | 0).scale(1, 1, 0.5), ring), b + r * 0.12));
-  out.push(place(solid(new THREE.SphereGeometry(r * (opt.pupil ?? 0.6), DET.eye * 0.8 | 0, DET.eye * 0.6 | 0).scale(1, 1, 0.5), 0x1e1a22), b + r * 0.3, r * 0.05, 0));
-  out.push(place(solid(new THREE.SphereGeometry(r * 0.24, 8, 6).scale(1, 1, 0.4), 0xffffff), b + r * 0.5, r * 0.22, r * 0.28));
-  out.push(place(solid(new THREE.SphereGeometry(r * 0.11, 6, 4).scale(1, 1, 0.4), 0xffffff), b + r * 0.5, -r * 0.2, -r * 0.24));
+  // 极点朝前（+z）的球：经线圈绕着视线一圈圈排，虹膜的放射渐变才是圆的
+  const seg = DET.eye, sph = (rr, n = seg) => strip(new THREE.SphereGeometry(rr, n, n * 0.7 | 0).rotateX(PI / 2));
+  const b = r * (opt.lift ?? st.lift);
+  // 眼眶：薄薄一圈深色（bulge 用身体色、更宽，像鼓起的眼窝）
+  const rimW = opt.rimW ?? st.rimW ?? 0.1;
+  const rim = C(opt.rim ?? (st === EYE_STYLES.bulge ? 0x8a7a60 : ring.clone().lerp(BLACK, 0.75)));
+  out.push(place(paint(sph(r * (1 + rimW)).scale(1, 1, 0.5), () => rim), b - r * (0.5 * rimW + 0.05)));
+  // 虹膜：外圈暗、靠瞳孔一圈亮，再加一点放射纹；鳟鲑类有黑斑点
+  const outer = ring.clone().lerp(BLACK, 0.45), inner = C(opt.inner ?? st.inner ?? ring.clone().lerp(C(0xffffff), 0.12)), tmp = C(0);
+  const fleck = opt.fleck ?? 0;
+  out.push(place(paint(sph(r).scale(1, 1, 0.5), (x, y, z) => {
+    const d = Math.hypot(x, y) / r, a = Math.atan2(y, x);
+    tmp.copy(inner).lerp(outer, sstep(0.45, 1, d));
+    tmp.lerp(BLACK, 0.08 * (0.5 + 0.5 * Math.sin(a * 11)) * sstep(0.6, 0.95, d));
+    if (y > 0.35 * r) tmp.lerp(C(0xffffff), 0.06 * sstep(0.35, 0.9, y / r)); // 上半圈受光
+    if (fleck && hash3(Math.round(x / r * 5), Math.round(y / r * 5), 3) < fleck) tmp.lerp(BLACK, 0.7);
+    return tmp;
+  }), b));
+  // 瞳孔：圆 / 竖缝（鲨）/ 横（鳐）；前方拖一个小尖
+  const pr = r * (opt.pupil ?? st.pupil), sl = opt.slit ?? st.slit;
+  const pg = sph(pr, seg * 0.8 | 0).scale(sl ? sl[0] : 1, sl ? sl[1] : 1, 0.5);
+  const pz = b + r * 0.3;
+  out.push(place(paint(pg, () => BLACK), pz, r * 0.04, 0));
+  const tear = opt.tear ?? st.tear;
+  if (tear) out.push(place(paint(sph(pr * 0.36, 8).scale(1.3, 0.75, 0.4), () => BLACK), pz - r * 0.03, r * 0.04 + pr * (0.75 + tear), -pr * 0.05));
+  // 高光：大的一颗在前上方；第二颗小的在后下方
+  out.push(place(solid(new THREE.SphereGeometry(r * 0.2, 8, 6).scale(1, 1, 0.4), 0xffffff), b + r * 0.5, r * 0.2, r * 0.26));
+  if ((opt.hl ?? st.hl ?? 2) > 1) out.push(place(solid(new THREE.SphereGeometry(r * 0.09, 6, 4).scale(1, 1, 0.4), 0xffffff), b + r * 0.5, -r * 0.22, -r * 0.22));
   return out;
 }
 
@@ -340,10 +381,11 @@ export function buildFishV2(S, { toon, lod }) {
   }
   const E = S.eye || {};
   const er = E.r ?? Math.min(0.1, 0.055 + 0.13 * topAt(0.3));
-  const et = E.t ?? 0.12, esy = E.sy ?? 0.3, ring = E.ring ?? 0xd9b36a;
+  const et = E.t ?? 0.12, esy = E.sy ?? 0.3, ring = E.ring;
   if (S.a === "flat") {
-    statics.push(...eyeGeos(body.at(et, esy, 1), er, 1, ring, E));
-    statics.push(...eyeGeos(body.at(et + 0.06, esy - 0.5, 1), er, 1, ring, E));
+    const FE = { style: "bulge", ...E };
+    statics.push(...eyeGeos(body.at(et, esy, 1), er, 1, ring, FE));
+    statics.push(...eyeGeos(body.at(et + 0.06, esy - 0.5, 1), er, 1, ring, FE));
   } else if (S.hammerEyes) {
     for (const s of [1, -1]) { const p = body.at(0.06, 0.1, s); p.z = s * S.hammerEyes; statics.push(...eyeGeos(p, er, s, ring, { ...E, yaw: 0 })); }
   } else for (const s of [1, -1]) statics.push(...eyeGeos(body.at(et, esy, s), er, s, ring, E));
@@ -425,8 +467,8 @@ function buildRay(S, { toon }) {
   const er = S.eye?.r ?? 0.05;
   for (const s of [1, -1]) {
     const at = body.at(S.eye?.t ?? 0.16, 0.85, s);
-    if (S.manta) { at.z = s * 0.17; at.y = 0.0; statics.push(...eyeGeos(at, er, s, S.eye?.ring ?? 0x6a5a4a, { yaw: 0.2 })); }
-    else { at.z = s * (S.eye?.z ?? 0.09); statics.push(...eyeGeos(at, er, s, S.eye?.ring ?? 0xc9a060, { up: true })); }
+    if (S.manta) { at.z = s * 0.17; at.y = 0.0; statics.push(...eyeGeos(at, er, s, S.eye?.ring ?? 0x5a4a3a, { style: "gold", yaw: 0.2, ...S.eye })); }
+    else { at.z = s * (S.eye?.z ?? 0.09); statics.push(...eyeGeos(at, er, s, S.eye?.ring ?? 0xc9a060, { style: "ray", ...S.eye, up: true })); }
   }
   if (S.manta) for (const s of [1, -1]) statics.push(solid(new THREE.CapsuleGeometry(0.03, 0.1, 4, 10).rotateZ(PI / 2).rotateY(s * 0.3).translate(0.52, -0.01, s * 0.15), S.col.back));
   const sway = new THREE.Group();
@@ -451,7 +493,7 @@ function buildHorse(S, { toon }) {
   statics.push(tube([[0.0, 0.33, 0], [0.08, 0.35, 0], [0.16, 0.34, 0]], 0.04, 0.016, K.snout ?? K.side));
   statics.push(solid(new THREE.SphereGeometry(0.06, 14, 10).scale(1.1, 0.9, 0.85).translate(0.0, 0.34, 0), K.back ?? K.side));
   statics.push(solid(new THREE.ConeGeometry(0.025, 0.06, 6).translate(-0.02, 0.39, 0), K.back ?? K.side));
-  for (const s of [1, -1]) statics.push(...eyeGeos(V(0.02, 0.35, s * 0.045), 0.028, s, K.eye ?? 0xe0a040, { yaw: 0.1 }));
+  for (const s of [1, -1]) statics.push(...eyeGeos(V(0.02, 0.35, s * 0.045), 0.028, s, K.eye ?? 0xe0a040, { yaw: 0.1, fleck: 0.25 }));
   statics.push(finGeo([-0.065, 0.05], [-0.065, -0.06], [-1, 0], [[0.2, 0.05], [0.8, 0.05]], { base: K.fin ?? 0xffffff, edge: K.fin ?? 0xffffff, ray: K.side, rays: 6 }));
   if (S.leafy) {
     const L = C(S.leafy), L2 = C(S.leafy2 ?? 0xffe08a);

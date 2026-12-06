@@ -2,31 +2,31 @@
 // 只放鱼（还有一角鲸）；虾蟹章鱼水母海龟鲸鱼、杂物继续用 fish3d.js / fishgen3d.js 里原来的模型。
 // 坐标：身体长 L=1，t 从鼻尖 0 到尾柄 1；sy 从腹 -1 到背 1。花纹种类见 fishv2.js 的 compilePat。
 const fin = (base, edge = base, ray = base, rays = 8, more = {}) => ({ base, edge, ray, rays, ...more });
-const mk = (base, o = {}) => ({ ...base, ...o, body: { ...base.body, ...(o.body || {}) } });
+const mk = (base, o = {}) => ({ ...base, ...o, body: { ...base.body, ...(o.body || {}) }, eye: { ...base.eye, ...(o.eye || {}) } });
 
 /* ---------------------------------------------------------------- 体型模板 */
 // 鲤科：背鳍长、尾叉、身体中等
-const CARP = { body: { H: 0.22, D: 0.17, W: 0.14, tp: 0.35, ped: 0.32, head: 0.6 }, dorsal: [{ t: [0.36, 0.7], shape: "long", h: 0.1 }], anal: [{ t: [0.72, 0.85], shape: "tri", h: 0.07 }], pelvic: { t: 0.5 }, tail: { shape: "fork", s: 0.32 } };
+const CARP = { body: { H: 0.22, D: 0.17, W: 0.14, tp: 0.35, ped: 0.32, head: 0.6 }, eye: { style: "gold" }, dorsal: [{ t: [0.36, 0.7], shape: "long", h: 0.1 }], anal: [{ t: [0.72, 0.85], shape: "tri", h: 0.07 }], pelvic: { t: 0.5 }, tail: { shape: "fork", s: 0.32 } };
 // 小型鲤科 / 鲦：细长
-const MINNOW = { body: { H: 0.15, D: 0.12, W: 0.1, tp: 0.38, ped: 0.38, head: 0.8 }, dorsal: [{ t: [0.45, 0.58], shape: "tri", h: 0.1 }], anal: [{ t: [0.66, 0.8], shape: "tri", h: 0.07 }], pelvic: { t: 0.48 }, tail: { shape: "fork", s: 0.28 } };
+const MINNOW = { body: { H: 0.15, D: 0.12, W: 0.1, tp: 0.38, ped: 0.38, head: 0.8 }, eye: { style: "silver" }, dorsal: [{ t: [0.45, 0.58], shape: "tri", h: 0.1 }], anal: [{ t: [0.66, 0.8], shape: "tri", h: 0.07 }], pelvic: { t: 0.48 }, tail: { shape: "fork", s: 0.28 } };
 // 鲑鳟：背鳍居中 + 脂鳍
-const SALMON = { body: { H: 0.17, D: 0.14, W: 0.11, tp: 0.4, ped: 0.34, head: 0.85 }, dorsal: [{ t: [0.38, 0.52], shape: "tri", h: 0.11 }, { t: [0.76, 0.81], shape: "adipose", h: 0.035 }], anal: [{ t: [0.7, 0.8], shape: "tri", h: 0.07 }], pelvic: { t: 0.55 }, tail: { shape: "trunc", s: 0.3 } };
+const SALMON = { body: { H: 0.17, D: 0.14, W: 0.11, tp: 0.4, ped: 0.34, head: 0.85 }, eye: { style: "gold", fleck: 0.18, ring: 0xd8c896, inner: 0xf0e6c0 }, dorsal: [{ t: [0.38, 0.52], shape: "tri", h: 0.11 }, { t: [0.76, 0.81], shape: "adipose", h: 0.035 }], anal: [{ t: [0.7, 0.8], shape: "tri", h: 0.07 }], pelvic: { t: 0.55 }, tail: { shape: "trunc", s: 0.3 } };
 // 鲈形：前面硬棘背鳍 + 后面软背鳍
-const PERCH = { body: { H: 0.2, D: 0.16, W: 0.12, tp: 0.38, ped: 0.3, head: 0.9 }, dorsal: [{ t: [0.28, 0.55], shape: "spiny", h: 0.1, spikes: { n: 8, amp: 0.03 } }, { t: [0.55, 0.82], shape: "round", h: 0.09 }], anal: [{ t: [0.66, 0.84], shape: "round", h: 0.08 }], pelvic: { t: 0.36 }, tail: { shape: "notch", s: 0.3 } };
+const PERCH = { body: { H: 0.2, D: 0.16, W: 0.12, tp: 0.38, ped: 0.3, head: 0.9 }, eye: { style: "gold" }, dorsal: [{ t: [0.28, 0.55], shape: "spiny", h: 0.1, spikes: { n: 8, amp: 0.03 } }, { t: [0.55, 0.82], shape: "round", h: 0.09 }], anal: [{ t: [0.66, 0.84], shape: "round", h: 0.08 }], pelvic: { t: 0.36 }, tail: { shape: "notch", s: 0.3 } };
 // 鲷：高身、单一长背鳍前棘后软
-const BREAM = { body: { H: 0.3, D: 0.25, W: 0.12, tp: 0.4, ped: 0.26, head: 0.9 }, dorsal: [{ t: [0.28, 0.85], shape: "long", h: 0.11, spikes: { n: 11, amp: 0.025 } }], anal: [{ t: [0.66, 0.86], shape: "round", h: 0.09 }], pelvic: { t: 0.38 }, tail: { shape: "fork", s: 0.3 } };
+const BREAM = { body: { H: 0.3, D: 0.25, W: 0.12, tp: 0.4, ped: 0.26, head: 0.9 }, eye: { style: "silver" }, dorsal: [{ t: [0.28, 0.85], shape: "long", h: 0.11, spikes: { n: 11, amp: 0.025 } }], anal: [{ t: [0.66, 0.86], shape: "round", h: 0.09 }], pelvic: { t: 0.38 }, tail: { shape: "fork", s: 0.3 } };
 // 鲭 / 金枪鱼：纺锤、新月尾、小鳍
-const TUNA = { body: { H: 0.17, D: 0.15, W: 0.13, tp: 0.4, ped: 0.12, pedB: 0.12, head: 1.0, tailE: 1.6 }, dorsal: [{ t: [0.3, 0.45], shape: "tri", h: 0.09 }, { t: [0.55, 0.66], shape: "tri", h: 0.08 }], anal: [{ t: [0.6, 0.7], shape: "tri", h: 0.07 }], pelvic: { t: 0.35 }, tail: { shape: "crescent", s: 0.3 } };
+const TUNA = { body: { H: 0.17, D: 0.15, W: 0.13, tp: 0.4, ped: 0.12, pedB: 0.12, head: 1.0, tailE: 1.6 }, eye: { style: "big", ring: 0xb8c0c8 }, dorsal: [{ t: [0.3, 0.45], shape: "tri", h: 0.09 }, { t: [0.55, 0.66], shape: "tri", h: 0.08 }], anal: [{ t: [0.6, 0.7], shape: "tri", h: 0.07 }], pelvic: { t: 0.35 }, tail: { shape: "crescent", s: 0.3 } };
 // 鲱 / 沙丁：细长侧扁、单背鳍
-const HERRING = { body: { H: 0.15, D: 0.15, W: 0.08, tp: 0.4, ped: 0.3, head: 0.9 }, dorsal: [{ t: [0.42, 0.56], shape: "tri", h: 0.08 }], anal: [{ t: [0.74, 0.86], shape: "low", h: 0.04 }], pelvic: { t: 0.5 }, tail: { shape: "deep", s: 0.3 } };
+const HERRING = { body: { H: 0.15, D: 0.15, W: 0.08, tp: 0.4, ped: 0.3, head: 0.9 }, eye: { style: "silver" }, dorsal: [{ t: [0.42, 0.56], shape: "tri", h: 0.08 }], anal: [{ t: [0.74, 0.86], shape: "low", h: 0.04 }], pelvic: { t: 0.5 }, tail: { shape: "deep", s: 0.3 } };
 // 珊瑚礁圆盘鱼（蝶鱼、倒吊、神仙）
-const REEF = { body: { H: 0.33, D: 0.3, W: 0.09, tp: 0.4, ped: 0.35, head: 0.9, nose: 0.1 }, dorsal: [{ t: [0.25, 0.9], shape: "long", h: 0.12, sink: 0.9 }], anal: [{ t: [0.5, 0.9], shape: "long", h: 0.1, sink: 0.9 }], tail: { shape: "trunc", s: 0.22 }, pec: { s: 0.1 } };
+const REEF = { body: { H: 0.33, D: 0.3, W: 0.09, tp: 0.4, ped: 0.35, head: 0.9, nose: 0.1 }, eye: { style: "gold" }, dorsal: [{ t: [0.25, 0.9], shape: "long", h: 0.12, sink: 0.9 }], anal: [{ t: [0.5, 0.9], shape: "long", h: 0.1, sink: 0.9 }], tail: { shape: "trunc", s: 0.22 }, pec: { s: 0.1 } };
 // 鳗：细长、弯、背臀鳍连成一条
-const EEL = { body: { H: 0.06, D: 0.055, W: 0.055, tp: 0.25, ped: 0.25, head: 0.75, tailE: 0.9, bend: 0.06, bendN: 1.6, nose: 0.06, NT: 140 }, dorsal: [{ t: [0.3, 0.97], shape: "long", h: 0.03, sink: 0.9 }], anal: [{ t: [0.5, 0.97], shape: "long", h: 0.025, sink: 0.9 }], tail: { shape: "point", s: 0.07, at: 0.97 }, pec: { t: 0.1, s: 0.04, h: 0.012 }, eye: { r: 0.035, t: 0.05, sy: 0.4 }, gill: false, mouth: { len: 0.035, y: -0.1 } };
+const EEL = { body: { H: 0.06, D: 0.055, W: 0.055, tp: 0.25, ped: 0.25, head: 0.75, tailE: 0.9, bend: 0.06, bendN: 1.6, nose: 0.06, NT: 140 }, dorsal: [{ t: [0.3, 0.97], shape: "long", h: 0.03, sink: 0.9 }], anal: [{ t: [0.5, 0.97], shape: "long", h: 0.025, sink: 0.9 }], tail: { shape: "point", s: 0.07, at: 0.97 }, pec: { t: 0.1, s: 0.04, h: 0.012 }, eye: { r: 0.035, t: 0.05, sy: 0.4, style: "bead", ring: 0x8a7a40 }, gill: false, mouth: { len: 0.035, y: -0.1 } };
 // 鲨
-const SHARK = { body: { H: 0.13, D: 0.11, W: 0.12, tp: 0.35, ped: 0.2, head: 0.75, tailE: 1.1 }, dorsal: [{ t: [0.32, 0.5], shape: "shark", h: 0.18 }, { t: [0.74, 0.8], shape: "shark", h: 0.05 }], anal: [{ t: [0.76, 0.82], shape: "shark", h: 0.04 }], pelvic: { t: 0.6, shape: "tri", h: 0.05 }, pec: { wing: true, t: 0.28, sy: -0.55, s: 0.16 }, tail: { shape: "hetero", s: 0.32 }, gill: false, mouth: false, eye: { r: 0.04, t: 0.12, sy: 0.25, ring: 0x5c6670 } };
+const SHARK = { body: { H: 0.13, D: 0.11, W: 0.12, tp: 0.35, ped: 0.2, head: 0.75, tailE: 1.1 }, dorsal: [{ t: [0.32, 0.5], shape: "shark", h: 0.18 }, { t: [0.74, 0.8], shape: "shark", h: 0.05 }], anal: [{ t: [0.76, 0.82], shape: "shark", h: 0.04 }], pelvic: { t: 0.6, shape: "tri", h: 0.05 }, pec: { wing: true, t: 0.28, sy: -0.55, s: 0.16 }, tail: { shape: "hetero", s: 0.32 }, gill: false, mouth: false, eye: { r: 0.04, t: 0.12, sy: 0.25, ring: 0x7a8a70, style: "shark" } };
 // 鲇：大头扁嘴、长须、臀鳍长
-const CAT = { body: { H: 0.15, D: 0.13, W: 0.15, tp: 0.25, ped: 0.25, head: 0.5, tailE: 1, nose: 0.14 }, dorsal: [{ t: [0.3, 0.4], shape: "tri", h: 0.08 }], anal: [{ t: [0.5, 0.93], shape: "long", h: 0.06 }], pelvic: { t: 0.5 }, tail: { shape: "round", s: 0.2 }, eye: { r: 0.04, t: 0.12, sy: 0.4 }, gill: false, mouth: { len: 0.06, y: -0.05 } };
+const CAT = { body: { H: 0.15, D: 0.13, W: 0.15, tp: 0.25, ped: 0.25, head: 0.5, tailE: 1, nose: 0.14 }, dorsal: [{ t: [0.3, 0.4], shape: "tri", h: 0.08 }], anal: [{ t: [0.5, 0.93], shape: "long", h: 0.06 }], pelvic: { t: 0.5 }, tail: { shape: "round", s: 0.2 }, eye: { r: 0.03, t: 0.12, sy: 0.45, style: "bead" }, gill: false, mouth: { len: 0.06, y: -0.05 } };
 
 /* ---------------------------------------------------------------- 外观表 */
 export const LOOKS = {
@@ -511,3 +511,22 @@ LOOKS.watermelon.col = { side: 0x2f6ff0, back: 0x2a5ad8, belly: 0x5a9af8, pat: [
   const band = Math.abs(dy - 0.4 * Math.sin(dx * 2.2)) < 0.42 && Math.abs(dx) < 1 && !(dx > 0.2 && dx < 0.6 && dy < 0.1 && dy > -0.4);
   return band ? c.lerp({ r: 0.012, g: 0.014, b: 0.03, isColor: true }, 0.92) : c;
 } }], ["region", 0xffd23a, { t: [0.9, 1.0], sy: [-1.2, 1.2] }]] };
+
+/* ---------------------------------------------------------------- 眼睛：按真鱼细分（样式说明见 fishv2.js 的 EYE_STYLES） */
+const EYE_FIX = {
+  puffer: { style: "bulge", rim: 0xb8b48a }, porcupine: { style: "bulge", rim: 0xc8b48a }, boxfish: { lift: 0.3 },
+  donut: { style: "mask", ring: 0x1e1e2a }, watermelon: { style: "mask", ring: 0x262a44 }, // 人字蝶、蓝倒吊：眼睛藏在黑带里
+  angelfish: { ring: 0xd0402a }, discus: { ring: 0xe03a2a }, piranha: { style: "gold", ring: 0xff3a2a }, // 红眼睛的鱼
+  pirate: { ring: 0xc84a2a, fleck: 0.3 }, scorpion: { fleck: 0.3, lift: 0.3 }, grouper: { fleck: 0.15 }, // 伪装色鱼：虹膜带斑
+  cloud: { style: "silver" }, sunfish: { style: "silver", ring: 0xb8c0c8 }, mullet: { style: "silver" },
+  swordfish: { ring: 0x4a6a8a }, hairtail: { style: "big", ring: 0xf0e8a0, r: 0.05 }, // 带鱼一对金黄大眼
+  kinmedai: { style: "big", ring: 0xf0c030, inner: 0xfff0a0 }, // 金目鲷：名字就是金眼
+  glassfish: { style: "big", ring: 0xd8dce6 }, lanternfish: { style: "big", ring: 0x8ab0d0 }, coelacanth: { style: "big", ring: 0x6aa08a },
+  icecube: { style: "silver", fleck: 0, ring: 0xd8e0e6 }, capelin: { style: "silver", fleck: 0 }, arcticcod: { style: "silver" },
+  streamer: { style: "silver", fleck: 0, ring: 0xe0d8a8 }, silvercarp: { style: "silver" }, bighead: { style: "silver", ring: 0xc8c0a0 },
+  bulb: { style: "bead", ring: 0x8a7a50, r: 0.035 }, moonfish: { style: "bead", ring: 0x8a8070 }, unicorn: { style: "bead", ring: 0x3a3a44 },
+  snakehead: { style: "gold", ring: 0xd09040 }, garden: { style: "silver", r: 0.045 },
+  pleco: { style: "ray", ring: 0x8a7a5a }, // 异型：Ω 形瞳孔
+  lantern: { style: "bulge", rim: 0xff8a3a, lift: 0.35 }, betta: { ring: 0x3a2a48, pupil: 0.64 },
+};
+for (const [id, o] of Object.entries(EYE_FIX)) if (LOOKS[id]) LOOKS[id].eye = { ...LOOKS[id].eye, ...o };
