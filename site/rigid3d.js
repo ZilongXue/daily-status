@@ -76,7 +76,11 @@ function keyOf(o) {
 }
 
 // ---------------------------------------------------------------- 管理器
-export function createRigid(scene, { enabled = true } = {}) {
+export function createRigid(scene, { enabled = true, renderer = null, camera = null } = {}) {
+  // v39：合批材质是新的着色器变体。以前第一次合批时在渲染里同步编译（手机上每个几百毫秒，开局卡好几秒）；
+  // 现在先放在不画的图层 6 上 compileAsync（手机支持并行编译，不卡主线程），编好了再把原零件换下来。
+  // 每次重建都走一遍 compileAsync：程序已经编好时它下一拍就返回（three 按参数查缓存，比自己猜变体可靠——
+  // receiveShadow、贴图、顶点色、双面……任何一个不同都是新程序）。
   const groups = new Map(); // root → rec
   const frozen = new WeakSet();
   let building = false, scanAt = 0, tickN = 0;
@@ -127,7 +131,7 @@ export function createRigid(scene, { enabled = true } = {}) {
     building = false;
     for (const p of rec.parts) if (p.o.layers.mask === 1 << RIGID_LAYER) p.o.layers.mask = 1;
     if (rec.tex.value) rec.tex.value.dispose();
-    rec.meshes = []; rec.parts = [];
+    rec.meshes = []; rec.parts = []; rec.gen = (rec.gen || 0) + 1; rec.pending = false;
   }
 
   function build(root) {
@@ -201,13 +205,32 @@ export function createRigid(scene, { enabled = true } = {}) {
       rec.meshes.push(mesh);
     }
     building = false;
+    rec.gen = (rec.gen || 0) + 1;
+    rec.pending = false;
+    const cold = rec.meshes;
+    if (cold.length && renderer && camera && renderer.compileAsync) {
+      const gen = rec.gen;
+      rec.pending = true;
+      for (const m of rec.meshes) m.layers.set(6);
+      Promise.all(cold.map((m) => renderer.compileAsync(m, camera, scene).catch(() => {}))).then(() => {
+        if (rec.gen !== gen || root.userData.__rigid !== rec) return;
+        rec.pending = false;
+        for (const m of rec.meshes) m.layers.set(0);
+        activate(rec, used, inv, rel);
+      });
+      stats.rebuilds++;
+      return;
+    }
+    activate(rec, used, inv, rel);
+    stats.rebuilds++;
+  }
+  function activate(rec, used, inv, rel) {
     rec.parts = used.map((o) => ({ o, sph: o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere), mat: o.material, geo: o.geometry, key: keyOf(o), neg: rel.multiplyMatrices(inv, o.matrixWorld).determinant() < 0, state: snap(o) }));
     for (const p of rec.parts) p.o.layers.mask = 1 << RIGID_LAYER;
     rec.frame = -1;
     rec.sphere = new THREE.Sphere();
     for (const m of rec.meshes) m.geometry.boundingSphere = rec.sphere;
     bounds(rec, inv);
-    stats.rebuilds++;
   }
 
   const snap = (o) => { const m = o.material; return [m, o.geometry, o.castShadow, o.receiveShadow, o.renderOrder, m.map, m.transparent, m.side, m.visible === undefined ? true : 1, m.stencilWrite, m.stencilFunc, m.depthFunc, m.depthWrite, m.fog, m.flatShading, m.blending, m.onBeforeCompile, m.bumpMap]; };
@@ -283,7 +306,7 @@ export function createRigid(scene, { enabled = true } = {}) {
     let budget = 2;
     for (const [r, rec] of groups) {
       if (budget <= 0) break;
-      if (rec && !rec.dirty) continue;
+      if (rec && (rec.pending || !rec.dirty)) continue;
       if (rec && !r.visible) continue; // 看不见的组等它出现再处理
       if (rec && same(rec, partsOf(r))) { rec.dirty = false; continue; } // 加减的是不相干的东西（粒子、名牌……）
       budget--;
