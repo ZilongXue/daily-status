@@ -679,7 +679,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=47").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=49").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -1351,15 +1351,15 @@
   }
   // 俯视小地图：岛的轮廓 + 地标 + 挖过的坑（按冷热上色、标序号）+ 宝藏位置（藏的人一直看得到；结束后大家都看得到）
   // 下面 = 小岛正面（码头那边），和默认镜头一致
-  const MAP_K = 1.25; // v26 扩岛（和 island3d.js 的 ISLE_K 一致）
-  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🏡", -0.7, -4.45], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]].map(([e, x, z]) => [e, x * MAP_K, z * MAP_K]);
+  const MAP_K = 1.55; // v26 扩岛 / v49 再扩（和 island3d.js 的 ISLE_K 一致）
+  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🏡", -0.6, -4.65], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]].map(([e, x, z]) => [e, x * MAP_K, z * MAP_K]);
   const BAND_COL = { hot: "#ef5a3c", warm: "#f2a531", cool: "#5aa0e6", cold: "#5468c4", found: "#e0b000" };
   function huntMap(h) {
     const M = window.NEST3D && window.NEST3D.mapInfo;
     if (!M || !h) return "";
     const pts = (a) => a.map(([x, z]) => `${x.toFixed(2)},${z.toFixed(2)}`).join(" ");
     const showX = h.x != null;
-    let s = `<svg class="hmap" viewBox="${-6 * MAP_K} ${-7.1 * MAP_K} ${12 * MAP_K} ${13 * MAP_K}" role="img" aria-label="小岛地图">`;
+    let s = `<svg class="hmap" viewBox="${-6 * MAP_K} ${-7.9 * MAP_K} ${12 * MAP_K} ${13.8 * MAP_K}" role="img" aria-label="小岛地图">`;
     s += `<polygon points="${pts(M.COAST)}" fill="#f6e0ab" stroke="#e4c88a" stroke-width=".08"/>`;
     s += `<polygon points="${pts(M.MEADOW)}" fill="#a6dc84"/><polygon points="${pts(M.UPPER)}" fill="#7fc46a" stroke="#b08a6e" stroke-width=".12"/>`;
     s += `<polyline points="${pts(M.RIVER)}" fill="none" stroke="#7cc8f0" stroke-width=".32" stroke-linecap="round"/>`;
