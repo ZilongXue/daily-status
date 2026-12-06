@@ -1,7 +1,7 @@
 // v29 核心循环的界面：技能、工坊（加工机器）、小岛复兴（心愿清单）、海边咖啡馆、金币店、节日礼物。
 // 状态都在 /life（worker/src/life.js），这里只画面板、发操作。life-ui.js 拉到新状态时会发 "nest:life"。
-import { FISH } from "./fishdata.js?v=35";
-import * as L from "./lifedata.js?v=35";
+import { FISH } from "./fishdata.js?v=36";
+import * as L from "./lifedata.js?v=36";
 
 const S = window.NEST_SOCIAL, N = window.NEST_LIFE;
 const $ = (q, el = document) => el.querySelector(q);

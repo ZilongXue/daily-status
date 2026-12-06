@@ -845,3 +845,68 @@ button, [role=button], a, .scene, canvas { -webkit-touch-callout: none; }
 button:focus, button:focus-visible, [role=button]:focus, a:focus, canvas:focus, .scene:focus { outline: none; }
 .fish-bar, .fish-bar *, .derby-bar, .derby-bar *, .act-col, .act-col * { -webkit-user-select: none; user-select: none; }
 .fish-bar button::-moz-focus-inner { border: 0; }
+
+/* ================================================================ v36 游戏模式外壳：左上状态、右上收起、竖屏"小手机" */
+.ph-top, .ph-back, .ph-apps, .ph-sec, .phone-dim, .hud-stat, .tool-btn { display: none; }
+.tabs [data-ph] { display: none !important; }
+body.immersive .game-hud .hud-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; position: absolute; left: max(10px, env(safe-area-inset-left)); top: calc(10px + env(safe-area-inset-top));
+  border: 0; border-radius: 16px; padding: 6px 11px; background: rgba(255, 250, 240, .9); box-shadow: 0 3px 12px rgba(0,0,0,.14); font: 700 12px ui-rounded, system-ui, "PingFang SC", sans-serif; color: var(--ink); cursor: pointer; text-align: left; }
+.hud-stat .hs-a { display: flex; gap: 6px; align-items: baseline; } .hud-stat .hs-time { color: var(--muted); font-weight: 700; }
+.hud-stat .hs-b { display: flex; gap: 8px; font-size: 13px; } .hud-stat i { font-style: normal; }
+body.immersive .game-hud .tool-btn { display: block; position: absolute; right: max(12px, env(safe-area-inset-right)); top: calc(10px + env(safe-area-inset-top)); width: 40px; height: 40px; border: 0; border-radius: 50%;
+  background: rgba(255,255,255,.88); box-shadow: 0 2px 8px rgba(0,0,0,.16); font-size: 18px; line-height: 1; cursor: pointer; }
+body.immersive.tools-open .game-hud .tool-btn { background: #ffe08a; }
+body.immersive:not(.tools-open) .view-chips, body.immersive:not(.tools-open) .scene .view-btn, body.immersive:not(.tools-open) .l-cam { display: none !important; }
+body.immersive.tools-open .view-chips { animation: fadein .2s; }
+body.immersive.tools-open .scene .view-btn { top: calc(266px + env(safe-area-inset-top)); }
+body.immersive .scene .bubble { top: calc(60px + env(safe-area-inset-top)); }
+body.immersive .l-evt { top: calc(62px + env(safe-area-inset-top)); left: auto; right: 60px; max-width: 46%; }
+body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inset-top)); }
+.scene.inside .hud-stat, .scene.inside .tool-btn { display: none !important; }
+
+@media (orientation: portrait) {
+  body.immersive .scene { height: 100dvh !important; }
+  body.immersive .phone-dim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(40, 30, 50, .28); backdrop-filter: blur(1.5px); -webkit-backdrop-filter: blur(1.5px); opacity: 1; transition: opacity .22s; }
+  body.immersive.sheet-closed .phone-dim, body.immersive.photo-on .phone-dim { opacity: 0; pointer-events: none; }
+  body.immersive #social { left: 50%; right: auto; bottom: calc(10px + env(safe-area-inset-bottom)); width: min(94vw, 440px); height: min(76dvh, 700px) !important;
+    transform: translateX(-50%); border-radius: 34px; padding: 0 14px 16px; border: 7px solid #ffc7a8; background: #fffaf3;
+    box-shadow: 0 0 0 2px #f3a98a, 0 18px 50px rgba(60, 30, 20, .35); transition: transform .28s cubic-bezier(.2, 1.2, .4, 1), opacity .2s; }
+  body.immersive.sheet-closed #social { transform: translate(-50%, 115%); opacity: 0; }
+  body.immersive .sheet-handle { display: none !important; }
+  /* 手机顶上一条：时间 · 标题 · ✕ */
+  body.immersive .ph-top { display: flex; order: -3; position: sticky; top: 0; z-index: 3; align-items: center; justify-content: space-between; margin: 0 -14px; padding: 10px 16px 8px; background: #fffaf3; font-size: 13px; }
+  .ph-top .ph-clock { color: var(--muted); font-weight: 700; min-width: 40px; } .ph-top .ph-title { font-size: 14px; }
+  .ph-top .ph-x { width: 30px; height: 30px; border: 0; border-radius: 50%; background: #f6e9df; color: var(--muted); font-size: 14px; cursor: pointer; }
+  body.immersive[data-phone=app] .ph-back, body.immersive[data-phone=diary] .ph-back { display: flex; order: -2; position: sticky; top: 48px; z-index: 3; align-items: center; gap: 8px; margin: 0 -14px; padding: 2px 12px 8px; background: #fffaf3; font-size: 17px; }
+  .ph-back button { width: 34px; height: 34px; border: 0; border-radius: 50%; background: #ffe8d6; color: var(--ink); font-size: 22px; line-height: 1; cursor: pointer; padding-bottom: 3px; }
+  /* 桌面：上面是钱包小组件，下面一格一格的 App */
+  body.immersive[data-phone=home] .wallet-head { order: -1; margin-top: 2px; }
+  body.immersive #tabs { order: 2; }
+  body.immersive[data-phone=home] #tabs [data-ph] { display: flex !important; }
+  body.immersive[data-phone=home] .wallet-head [data-panel=earn] { display: none; }
+  body.immersive[data-phone=home] #tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px 6px; margin-top: 14px; overflow: visible; padding: 0; }
+  body.immersive .ph-apps { order: 2; }
+  body.immersive[data-phone=home] #tabs button, .ph-apps button { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 0; border: 0; background: none; box-shadow: none; font: inherit; cursor: pointer; position: relative; }
+  body.immersive[data-phone=home] #tabs .ai, .ph-apps .ai { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 18px; font-size: 30px; background: linear-gradient(160deg, #fff, #ffeedd); box-shadow: 0 3px 0 #f1d5c4, 0 6px 14px rgba(150, 90, 50, .12); transition: transform .12s; }
+  body.immersive[data-phone=home] #tabs button:active .ai, .ph-apps button:active .ai { transform: scale(.92); }
+  body.immersive[data-phone=home] #tabs .al, .ph-apps .al { font-size: 12px; font-weight: 700; color: var(--ink); }
+  body.immersive[data-phone=home] #tabs button:nth-child(1) .ai { background: linear-gradient(160deg, #fff4e0, #ffd9b0); }
+  body.immersive[data-phone=home] #tabs button:nth-child(2) .ai { background: linear-gradient(160deg, #ffeef2, #ffc9d6); }
+  body.immersive[data-phone=home] #tabs button:nth-child(3) .ai { background: linear-gradient(160deg, #effbe9, #c6ecb0); }
+  body.immersive[data-phone=home] #tabs button:nth-child(4) .ai { background: linear-gradient(160deg, #e9f6ff, #b9e0fb); }
+  body.immersive[data-phone=home] #tabs button:nth-child(5) .ai { background: linear-gradient(160deg, #f3edff, #d6c6ff); }
+  body.immersive[data-phone=home] #tabs button:nth-child(6) .ai { background: linear-gradient(160deg, #fffbe0, #ffe99a); }
+  body.immersive[data-phone=home] #tabs .dot { position: absolute; top: -2px; right: 10px; width: 11px; height: 11px; border: 2px solid #fffaf3; margin: 0; }
+  body.immersive[data-phone=home] .ph-sec { display: block; order: 3; margin: 18px 2px 4px; font-size: 12px; font-weight: 800; color: var(--muted); }
+  body.immersive #actions { order: 3; }
+  body.immersive #tray { order: 4; } body.immersive #note-form { order: 4; }
+  /* App 里：只留返回条、小切换和那一页 */
+  body.immersive:not([data-phone=home]) #tabs, body.immersive:not([data-phone=home]) .ph-apps, body.immersive:not([data-phone=home]) #actions,
+  body.immersive:not([data-phone=home]) #tray, body.immersive:not([data-phone=home]) #note-form, body.immersive:not([data-phone=home]) .wallet-head,
+  body.immersive:not([data-phone=home]) #anger, body.immersive:not([data-phone=home]) #social-main > .full, body.immersive:not([data-phone=home]) #her-status { display: none !important; }
+  body.immersive:not([data-phone=diary]) .tl-title, body.immersive:not([data-phone=diary]) #timeline { display: none !important; }
+  body.immersive[data-phone=diary] .tl-title { order: 1; margin-top: 4px; }
+  body.immersive #subtabs { order: 1; margin-top: 0; }
+  body.immersive[data-phone=app] .panel { margin-top: 10px; }
+  body.immersive .game-bar, body.immersive .edit-bar { bottom: calc(12px + env(safe-area-inset-bottom)); }
+}
