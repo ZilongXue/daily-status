@@ -104,7 +104,7 @@
   else main.append(phApps);
   main.append(phDock, phHome);
   const phHost = tabs || phApps;
-  // v48：只在文字真的变了才写。以前每次都重写 → 触发下面的 MutationObserver → 又排一次 layout → 又重写……
+  // v49：只在文字真的变了才写。以前每次都重写 → 触发下面的 MutationObserver → 又排一次 layout → 又重写……
   // 等于手机（哪怕收着）每一帧都在改 DOM、重算样式，和 3D 抢主线程
   const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
   let dateHtml = "";
@@ -120,7 +120,7 @@
   }
   tick(); setInterval(tick, 15000);
   let lastMode = "home:";
-  // v48：手机正在弹出 / 收着的时候不做切页动画、不强制重排——以前第一次打开会同时跑机身弹出 + 整页滑入 + 图标逐个蹦，
+  // v49：手机正在弹出 / 收着的时候不做切页动画、不强制重排——以前第一次打开会同时跑机身弹出 + 整页滑入 + 图标逐个蹦，
   // 再加上一次同步重排，正好卡在动画第一帧
   function syncPhone(quiet) {
     const pan = main.querySelector(".panel:not([hidden])");
@@ -161,7 +161,7 @@
   };
   phHost.addEventListener("click", phClick);
   phDock.addEventListener("click", phClick);
-  // v48：寻宝 / 摆放这两条底栏是 position:fixed，可放在手机里面就被机身的 transform 框住了（手机收起时跟着缩没了）——挪到 body 下
+  // v49：寻宝 / 摆放这两条底栏是 position:fixed，可放在手机里面就被机身的 transform 框住了（手机收起时跟着缩没了）——挪到 body 下
   for (const id of ["edit-bar", "game-bar"]) { const el = $("#" + id); if (el) document.body.appendChild(el); }
   const dim = document.createElement("div");
   dim.className = "phone-dim";

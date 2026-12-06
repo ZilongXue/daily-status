@@ -1280,7 +1280,7 @@ function loop(now) {
     if (now < nextAt - 2) return;
     nextAt = Math.max(nextAt + 1000 / 60, now - 1000 / 60);
   }
-  // v48 小岛手机（竖屏游戏模式）：开 / 合的那 0.4 秒 3D 先停一停，动画独占主线程和 GPU；开着的时候 3D 在后面降到 20fps
+  // v49 小岛手机（竖屏游戏模式）：开 / 合的那 0.4 秒 3D 先停一停，动画独占主线程和 GPU；开着的时候 3D 在后面降到 20fps
   //（手机挡住了大半个画面，旁边一圈压暗了），滑动、切页才跟得上 120Hz 的屏
   const ph = phoneOpen();
   if (ph !== phoneWas) { phoneWas = ph; phoneAt = now; }

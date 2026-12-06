@@ -1731,7 +1731,7 @@
     }
   }
   root.addEventListener("click", onRootClick);
-  { // v48：寻宝底栏被小岛手机挪到了 body 下（见 view.js），点击照样走这里
+  { // v49：寻宝底栏被小岛手机挪到了 body 下（见 view.js），点击照样走这里
     const gb = $("#game-bar");
     if (gb) gb.addEventListener("click", (ev) => { if (!root.contains(gb)) onRootClick(ev); });
   }
