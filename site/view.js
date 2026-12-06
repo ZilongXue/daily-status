@@ -18,7 +18,8 @@
   let manual = null, raf = 0;
   const on = () => body.classList.contains("immersive");
   // 有面板 / 表情托盘 / 写纸条打开时抽屉自动拉起来；用户自己拉过就听用户的，直到面板开关又变了
-  const wantOpen = () => (manual ? manual === "open" : !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
+  let diary = false;
+  const wantOpen = () => (manual ? manual === "open" : diary || !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
   // v19 游戏模式：抽屉平时完全收起（只留屏幕上的摇杆和按钮），☰ 或者打开面板时才拉起来
   function layout() {
     raf = 0;
@@ -26,10 +27,13 @@
     const open = wantOpen();
     body.classList.toggle("sheet-closed", !open);
     hud.querySelector("[data-hud=menu]").classList.toggle("on", open);
+    if (open) body.classList.remove("tools-open");
     if (land.matches) { body.classList.remove("sheet-peek"); body.style.removeProperty("--sheet"); return; }
     body.classList.remove("sheet-peek");
     handle.querySelector("span").textContent = "收起 ▾";
-    body.style.setProperty("--sheet", open ? Math.max(200, Math.min(Math.round(innerHeight * 0.58), innerHeight - 160)) + "px" : "0px");
+    // v36 竖屏：面板不再从下面把小岛挤上去，而是一部"小手机"浮在游戏上面（岛不缩、镜头不动）
+    body.style.setProperty("--sheet", "0px");
+    syncPhone();
   }
   const relayout = () => { if (!raf) raf = requestAnimationFrame(layout); };
 
@@ -65,20 +69,121 @@
   });
   // 收起：顺手把打开的面板 / 托盘也关掉
   function closeSheet() {
-    manual = "peek";
+    manual = "peek"; diary = false;
     const S = window.NEST_SOCIAL;
     if (S && S.panel && S.panel()) S.openPanel(S.panel());
     for (const id of ["tray", "note-form"]) { const el = $("#" + id); if (el && !el.classList.contains("weapons")) el.hidden = true; }
     layout();
   }
 
+  /* ---------------- v36 小岛手机：📱 打开是手机桌面（壁纸、小组件、App、Dock），点进 App 是那一页，‹ / Home 条回桌面 */
+  const tabs = $("#tabs");
+  if (tabs) for (const b of tabs.querySelectorAll("button")) { // "🏡 小屋" → 图标 + 名字（红点等子元素保留）
+    const tn = [...b.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+    if (!tn) continue;
+    const m = tn.textContent.trim().match(/^(\S+)\s+(.+)$/);
+    if (!m) continue;
+    const ic = document.createElement("span"); ic.className = "ai"; ic.textContent = m[1];
+    const lb = document.createElement("span"); lb.className = "al"; lb.textContent = m[2];
+    b.replaceChild(lb, tn); b.prepend(ic);
+  }
+  const mk = (cls, html) => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; };
+  const app = (k, i, l) => `<button type="button" data-ph="${k}"><span class="ai">${i}</span><span class="al">${l}</span></button>`;
+  // 状态栏：时间 · 灵动岛 · 信号电量
+  const phTop = mk("ph-top", `<span class="ph-clock"></span><i class="ph-island"></i><span class="ph-sys"><i class="sig"><b></b><b></b><b></b><b></b></i><i class="bat"><b></b></i></span>`);
+  const phBack = mk("ph-back", `<button type="button" aria-label="返回">‹</button><b></b><span></span>`);
+  const phDate = mk("ph-date", "");
+  const phApps = mk("ph-apps", [["book", "📖", "图鉴"], ["map", "🗺", "地图"], ["photo", "📷", "拍照"], ["earn", "💡", "怎么玩"], ["exit", "↩️", "普通模式"]].map((a) => app(...a)).join(""));
+  const phDock = mk("ph-dock", [["tab:bag", "🎒", "背包"], ["tab:farm", "🌱", "农场"], ["tab:dock", "🏝", "小岛"], ["diary", "📔", "日记"]].map((a) => app(...a)).join(""));
+  const phHome = mk("ph-homebar", `<i></i>`);
+  main.prepend(phTop);
+  phTop.after(phBack);
+  phBack.after(phDate);
+  if (tabs) { tabs.append(...phApps.children); tabs.after(phApps); } // 和 6 个大标签排在同一个格子里
+  else main.append(phApps);
+  main.append(phDock, phHome);
+  const phHost = tabs || phApps;
+  function tick() {
+    const d = new Date();
+    phTop.querySelector(".ph-clock").textContent = d.toTimeString().slice(0, 5);
+    const wk = "日一二三四五六"[d.getDay()];
+    phDate.innerHTML = `<b>${d.getHours().toString().padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}</b><span>${d.getMonth() + 1} 月 ${d.getDate()} 日 星期${wk}</span>`;
+    // Dock 上的小岛也跟着亮红点
+    const isl = tabs && tabs.querySelector("[data-top=dock]"), px = phDock.querySelector('[data-ph="tab:dock"]');
+    if (isl && px) px.classList.toggle("dot", !!isl.querySelector(".dot:not([hidden])"));
+  }
+  tick(); setInterval(tick, 15000);
+  let lastMode = "home";
+  function syncPhone() {
+    const pan = main.querySelector(".panel:not([hidden])");
+    const mode = pan ? "app" : diary ? "diary" : "home";
+    const top = tabs && tabs.querySelector("button.on .al");
+    phBack.querySelector("b").textContent = mode === "diary" ? "日记" : pan && pan.id === "earn" ? "怎么玩" : top ? top.textContent : "";
+    const key = mode + ":" + (pan ? pan.id : "");
+    if (key !== lastMode) { // 切页：进 App 从右边滑进来，回桌面从左边
+      main.dataset.slide = mode === "home" ? "back" : lastMode.startsWith("home") ? "in" : "swap";
+      main.classList.remove("ph-anim"); void main.offsetWidth; main.classList.add("ph-anim");
+      if (mode !== "home" || lastMode !== "home") main.scrollTop = 0;
+      lastMode = key;
+    }
+    body.dataset.phone = mode;
+    tick();
+  }
+  function goHome() {
+    const S = window.NEST_SOCIAL;
+    if (diary) diary = false;
+    else if (S && S.panel && S.panel()) S.openPanel(S.panel()); // 再点一次当前面板 = 收起，回到桌面
+    manual = "open"; layout();
+  }
+  phBack.querySelector("button").addEventListener("click", goHome);
+  phHome.addEventListener("click", () => (body.dataset.phone === "home" ? closeSheet() : goHome()));
+  const phClick = (e) => {
+    const b = e.target.closest("[data-ph]"); if (!b) return;
+    const S = window.NEST_SOCIAL, k = b.dataset.ph;
+    if (k.startsWith("tab:")) { const t = tabs && tabs.querySelector(`[data-top=${k.slice(4)}]`); if (t) t.click(); return; }
+    if (k === "book" || k === "earn") { manual = null; if (S && S.panel() !== k) S.openPanel(k); return; }
+    if (k === "diary") { diary = true; manual = "open"; layout(); return; }
+    closeSheet();
+    if (k === "map") { const v = document.querySelector(".view-chips [data-view=top]"); if (v) v.click(); }
+    if (k === "photo") { const c = $("#l-cam"); if (c) c.click(); }
+    if (k === "exit") setMode(false, true);
+  };
+  phHost.addEventListener("click", phClick);
+  phDock.addEventListener("click", phClick);
+  const dim = document.createElement("div");
+  dim.className = "phone-dim";
+  document.body.appendChild(dim);
+  dim.addEventListener("click", () => closeSheet());
+
+
   /* ---------------- 游戏模式的屏幕按钮：摇杆（左下）、情境按钮（右下）、背包 / 图鉴 / ☰ */
   const hud = document.createElement("div");
   hud.className = "game-hud";
-  hud.innerHTML = `<div class="joy" aria-label="摇杆"><i></i></div>
+  hud.innerHTML = `<button type="button" class="hud-stat" aria-label="打开手机"><span class="hs-a"><b class="hs-season"></b><span class="hs-time"></span></span><span class="hs-b"><b>⭐ <i class="hs-star">0</i></b><b>🪙 <i class="hs-coin">0</i></b></span></button>
+    <button type="button" class="tool-btn" aria-label="视角 / 拍照">📷</button>
+    <div class="joy" aria-label="摇杆"><i></i></div>
     <div class="act-col" hidden></div>
-    <div class="hud-row"><button type="button" data-hud="bag" title="背包">🎒</button><button type="button" data-hud="book" title="图鉴">📖</button><button type="button" data-hud="menu" title="更多">☰</button></div>`;
+    <div class="hud-row"><button type="button" data-hud="bag" title="背包">🎒</button><button type="button" data-hud="book" title="图鉴">📖</button><button type="button" data-hud="menu" title="手机">📱</button></div>`;
   scene.appendChild(hud);
+  // v36 左上角常驻：季节 · 时间 · ⭐ · 🪙（不用打开面板也看得到）；右上角只留一个按钮，点开才展开视角 / 拍照 / 退出
+  const SEA = { spring: ["🌸", "春"], summer: ["☀️", "夏"], autumn: ["🍁", "秋"], winter: ["❄️", "冬"] };
+  function stat() {
+    const day = new Date(Date.now() + 8 * 3600000), m = day.getUTCMonth() + 1;
+    const se = SEA[m >= 3 && m <= 5 ? "spring" : m >= 6 && m <= 8 ? "summer" : m >= 9 && m <= 11 ? "autumn" : "winter"];
+    hud.querySelector(".hs-season").textContent = `${se[0]} ${se[1]}`;
+    hud.querySelector(".hs-time").textContent = new Date().toTimeString().slice(0, 5);
+    const st = $("#stars"), co = $("#coins");
+    hud.querySelector(".hs-star").textContent = st ? st.textContent : "0";
+    hud.querySelector(".hs-coin").textContent = co ? co.textContent : "0";
+  }
+  stat(); setInterval(stat, 20000);
+  for (const id of ["stars", "coins"]) { const el = $("#" + id); if (el) new MutationObserver(stat).observe(el, { childList: true, characterData: true, subtree: true }); }
+  hud.querySelector(".hud-stat").addEventListener("click", () => { manual = "open"; layout(); });
+  const toolBtn = hud.querySelector(".tool-btn");
+  toolBtn.addEventListener("click", () => { const o = body.classList.toggle("tools-open"); toolBtn.textContent = o ? "✕" : "📷"; });
+  addEventListener("nest:view", () => { body.classList.remove("tools-open"); toolBtn.textContent = "📷"; });
+  // 展开后点了里面的按钮（地图 / 转视角除外）就收起来
+  scene.addEventListener("click", (e) => { if (e.target.closest("#l-cam, .view-btn")) { body.classList.remove("tools-open"); toolBtn.textContent = "📷"; } }, true);
   // 情境按钮：走近某处，右下角冒出 1–3 个能直接做的事（v21）；状态变了（浇完水、喂完蛋）会自己刷新
   const actCol = hud.querySelector(".act-col");
   let acts = [], actSig = "", nearId = null;
