@@ -52,8 +52,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=49";
-import { buildNav } from "./navgrid.js?v=49";
+import { glowSprite } from "./home3d.js?v=50";
+import { buildNav } from "./navgrid.js?v=50";
 import { buildVolcanoIsle, buildTikiDecor, TIKI_DECOR_IDS } from "./volcano3d.js?v=1";
 
 const params = new URLSearchParams(location.search);
@@ -210,7 +210,7 @@ applySky(params.get("sky") || "day");
 
 /* ------------------------------------------------ 岛民（?npc，用 critters3d 的 buildVisitor，没有就算了） */
 if (vo && params.has("npc")) {
-  import("./critters3d.js?v=49").then((crit) => {
+  import("./critters3d.js?v=50").then((crit) => {
     for (const id of ["parrot", "capybara", "trike"]) {
       try {
         const v = crit.buildVisitor(id, { toon, outlined });

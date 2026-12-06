@@ -1,9 +1,9 @@
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=49";
+import { ISLE_K as K } from "./island3d.js?v=50";
 
-export const HOME = { x: -0.7 * K, z: -4.45 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
+export const HOME = { x: -0.6 * K, z: -4.65 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
 // 踏脚石：家（小伙伴站的地方）→ 木梯脚
 export const STONE_PATH = [[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45], [-0.3, -3.05]].map(([x, z]) => [x * K, z * K]);
