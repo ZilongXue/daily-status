@@ -65,7 +65,7 @@ function okMesh(o) {
   return okMaterial(o.material);
 }
 // 决定能不能和别人合在同一次 draw call 里的全部状态（颜色 / 发光 / 显隐不在里面，它们走贴图）
-const STATE = ["side", "transparent", "depthTest", "depthWrite", "depthFunc", "blending", "stencilWrite", "stencilRef", "stencilFunc",
+const STATE = ["vertexColors", "side", "transparent", "depthTest", "depthWrite", "depthFunc", "blending", "stencilWrite", "stencilRef", "stencilFunc",
   "stencilFuncMask", "stencilWriteMask", "stencilZPass", "stencilFail", "stencilZFail", "colorWrite", "fog", "flatShading", "toneMapped",
   "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits", "premultipliedAlpha", "dithering"];
 function keyOf(o) {
