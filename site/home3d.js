@@ -1,7 +1,7 @@
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=54";
+import { ISLE_K as K } from "./island3d.js?v=55";
 
 export const HOME = { x: -0.6 * K, z: -4.65 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
@@ -180,15 +180,17 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   const ladder = new THREE.Group();
   const lean = Math.atan2(zBot + 0.18 - zTop, topY + 0.25); // 顶端靠在崖边，底脚离开崖根一点
   const len = Math.hypot(topY + 0.25, zBot + 0.18 - zTop);
+  // v54：有 Blender 零件就用（立柱按梯长拉伸、横档两头绑绳）
+  const vc = models && models.ladder_rail ? toon(0xffffff, { vertexColors: true }) : null;
   for (const sx of [-1, 1]) {
-    const rail = mk(new THREE.BoxGeometry(0.05, len, 0.05), 0xb07e52, 0.012);
-    rail.position.set(sx * 0.15, len / 2, 0);
+    const rail = vc ? new THREE.Mesh(models.ladder_rail, vc) : mk(new THREE.BoxGeometry(0.05, len, 0.05), 0xb07e52, 0.012);
+    if (vc) { rail.scale.y = len; rail.position.set(sx * 0.15, 0, 0); } else rail.position.set(sx * 0.15, len / 2, 0);
     ladder.add(rail);
   }
   const rungs = Math.round(len / 0.2);
   for (let i = 1; i < rungs; i++) {
-    const r = mk(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), 0xc8915f, 0.008);
-    r.rotation.z = Math.PI / 2;
+    const r = vc ? new THREE.Mesh(models.ladder_rung, vc) : mk(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), 0xc8915f, 0.008);
+    if (!vc) r.rotation.z = Math.PI / 2;
     r.position.set(0, (i / rungs) * len, 0.0);
     ladder.add(r);
   }
@@ -198,6 +200,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
 
   /* ---------------- 踏脚石：家 → 木梯脚；还有高台上 木梯顶 → 门口 */
   const stoneCols = [0xe9dfd2, 0xddd2c4, 0xf0e8dc];
+  const stoneMat = stoneCols.map((c) => toon(c, { vertexColors: true }));
   let si = 0;
   const lay = (pts, yOf, every = 0.36) => {
     for (let i = 0; i < pts.length - 1; i++) {
@@ -207,8 +210,9 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
         const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const ox = -(bz - az) / L, oz = (bx - ax) / L, side = si % 2 ? 1 : -1;
         const r = 0.12 + ((si * 37) % 10) / 160;
-        const st = mk(new THREE.CylinderGeometry(r, r * 1.06, 0.05, 12), stoneCols[si % 3], 0.012);
-        st.scale.z = 0.8;
+        let st;
+        if (models && models.step_stone) { st = new THREE.Mesh(models.step_stone, stoneMat[si % 3]); st.scale.set(r, 0.1, r * 0.8); }
+        else { st = mk(new THREE.CylinderGeometry(r, r * 1.06, 0.05, 12), stoneCols[si % 3], 0.012); st.scale.z = 0.8; }
         st.position.set(x + ox * side * 0.06, yOf(x, z) + 0.012, z + oz * side * 0.06);
         st.rotation.y = si * 1.3;
         st.receiveShadow = true;

@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=54";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=55";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=54";
-import { cloudGeometry } from "./weather3d.js?v=54";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=54";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=55";
+import { cloudGeometry } from "./weather3d.js?v=55";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=55";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -751,6 +751,17 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       g.add(t);
     });
     env.add(g); GROVE.length && g.children.forEach(leafify); g.removeFromParent();
+    if (models && models.stump) { // v54：Blender 树桩（外扩的根、年轮、青苔）和蘑菇丛
+      const vc = toon(0xffffff, { vertexColors: true });
+      const st = new THREE.Mesh(models.stump, vc);
+      st.position.set(4.05 * V26, mainHeight(4.05 * V26, -0.15 * V26) - 0.01, -0.15 * V26); st.rotation.y = 0.6; st.scale.setScalar(1.1);
+      g.add(st);
+      [[4.2, -1.75, "mush_red", 0.4], [4.6, 0.55, "mush_orange", 2.2], [4.15, -0.95, "mush_red", 4.1], [4.3, -0.05, "mush_orange", 1.2]].forEach(([x, z, n, r]) => {
+        const m = new THREE.Mesh(models[n], vc);
+        m.position.set(x * V26, mainHeight(x * V26, z * V26) - 0.005, z * V26); m.rotation.y = r; m.scale.setScalar(1.15);
+        g.add(m);
+      });
+    } else {
     const stump = mk(new THREE.CylinderGeometry(0.17, 0.2, 0.2, 10), 0x9a6a43, 0.02);
     const ring = mk(new THREE.CylinderGeometry(0.14, 0.14, 0.01, 10), 0xe2b98a, 0.006);
     ring.position.y = 0.105; stump.add(ring);
@@ -762,6 +773,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       st2.position.y = 0.035; cap.position.y = 0.065; st2.add(cap);
       st2.position.set(x * V26, 0, z * V26);
       g.add(st2);
+    }
     }
     env.add(tag(g, "grove"));
   }

@@ -2,11 +2,14 @@
 // 走过去就能做事（scene3d 的 hotspots + window.NEST_ACTIONS），机器做好了头上冒 ✨，出货箱里有东西时冒 🪙。
 // 状态来自 /life（setState），这里只负责摆出来、动起来。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=54";
-import { MACHINES } from "./lifedata.js?v=54";
+import { ISLE_K as K } from "./island3d.js?v=55";
+import { MACHINES } from "./lifedata.js?v=55";
 
 export function createLoop3D(ctx) {
-  const { world, toon, outlined, W, DOCK, textSprite, decor, addTappable, walkable } = ctx;
+  const { world, toon, outlined, W, DOCK, textSprite, decor, addTappable, walkable, models = null } = ctx;
+  // v54：Blender 做的道具（tools/blender/props.py）：有就用，箱盖、货、便签、火苗、烟这些会动的仍是代码
+  const VC = models && models.bin_body ? toon(0xffffff, { vertexColors: true }) : null;
+  const mdl = (name) => { const m = new THREE.Mesh(models[name], VC); m.castShadow = true; return m; };
   const root = new THREE.Group();
   root.name = "loop";
   world.add(root);
@@ -21,14 +24,19 @@ export function createLoop3D(ctx) {
   const bin = new THREE.Group();
   {
     const wood = 0xc98f5a, dark = 0x8a5a33;
-    const body = mk(new THREE.BoxGeometry(0.52, 0.3, 0.36), wood); body.position.y = 0.15; bin.add(body);
-    for (const y of [0.06, 0.24]) { const s = mk(new THREE.BoxGeometry(0.54, 0.04, 0.38), dark, 0.01); s.position.y = y; bin.add(s); }
-    for (const x of [-0.24, 0.24]) { const s = mk(new THREE.BoxGeometry(0.04, 0.3, 0.38), dark, 0.01); s.position.set(x, 0.15, 0); bin.add(s); }
     const lid = new THREE.Group(); lid.position.set(0, 0.31, -0.18);
-    const top = mk(new THREE.BoxGeometry(0.56, 0.04, 0.4), 0xb07a45); top.position.z = 0.2; lid.add(top);
+    if (VC) {
+      bin.add(mdl("bin_body"));
+      const top = mdl("bin_lid"); top.position.y = -0.02; lid.add(top);
+    } else {
+      const body = mk(new THREE.BoxGeometry(0.52, 0.3, 0.36), wood); body.position.y = 0.15; bin.add(body);
+      for (const y of [0.06, 0.24]) { const s = mk(new THREE.BoxGeometry(0.54, 0.04, 0.38), dark, 0.01); s.position.y = y; bin.add(s); }
+      for (const x of [-0.24, 0.24]) { const s = mk(new THREE.BoxGeometry(0.04, 0.3, 0.38), dark, 0.01); s.position.set(x, 0.15, 0); bin.add(s); }
+      const top = mk(new THREE.BoxGeometry(0.56, 0.04, 0.4), 0xb07a45); top.position.z = 0.2; lid.add(top);
+      // 箱子前面的金币小牌子
+      const tag = new THREE.Mesh(new THREE.CircleGeometry(0.06, 18), toon(0xffd166)); tag.position.set(0, 0.16, 0.185); bin.add(tag);
+    }
     lid.rotation.x = -0.35; bin.add(lid); bin.userData.lid = lid;
-    // 箱子前面的金币小牌子
-    const tag = new THREE.Mesh(new THREE.CircleGeometry(0.06, 18), toon(0xffd166)); tag.position.set(0, 0.16, 0.185); bin.add(tag);
     // 里面露出来的一点货：有东西的时候才显示
     const goods = new THREE.Group();
     [[0xff8a3d, -0.12], [0x6cc7ff, 0.02], [0x7ccf6b, 0.14]].forEach(([c, x], i) => { const m = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), toon(c)); m.position.set(x, 0.3, -0.02 + (i % 2) * 0.06); goods.add(m); });
@@ -44,8 +52,11 @@ export function createLoop3D(ctx) {
   const shed = new THREE.Group();
   {
     // 小木招牌
-    const post = mk(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), 0x8a5a33, 0.01); post.position.y = 0.25; shed.add(post);
-    const board = mk(new THREE.BoxGeometry(0.4, 0.2, 0.04), 0xe8c28e, 0.012); board.position.set(0, 0.46, 0.02); shed.add(board);
+    if (VC) shed.add(mdl("ws_sign"));
+    else {
+      const post = mk(new THREE.CylinderGeometry(0.03, 0.03, 0.5, 8), 0x8a5a33, 0.01); post.position.y = 0.25; shed.add(post);
+      const board = mk(new THREE.BoxGeometry(0.4, 0.2, 0.04), 0xe8c28e, 0.012); board.position.set(0, 0.46, 0.02); shed.add(board);
+    }
     const icon = textSprite("🛠", "#fff", 64); icon.scale.setScalar(0.17); icon.position.set(0, 0.46, 0.06); shed.add(icon);
   }
   shed.scale.setScalar(1.4);
@@ -76,9 +87,12 @@ export function createLoop3D(ctx) {
   const board = new THREE.Group();
   const notes = [];
   {
-    for (const x of [-0.3, 0.3]) { const p = mk(new THREE.CylinderGeometry(0.035, 0.04, 0.72, 8), 0x8a5a33, 0.012); p.position.set(x, 0.36, 0); board.add(p); }
-    const b = mk(new THREE.BoxGeometry(0.7, 0.42, 0.05), 0xd9a86c); b.position.set(0, 0.5, 0); board.add(b);
-    const roof = mk(new THREE.BoxGeometry(0.82, 0.05, 0.16), 0xd9573f, 0.012); roof.position.set(0, 0.75, 0); roof.rotation.x = 0.15; board.add(roof);
+    if (VC) board.add(mdl("wishboard"));
+    else {
+      for (const x of [-0.3, 0.3]) { const p = mk(new THREE.CylinderGeometry(0.035, 0.04, 0.72, 8), 0x8a5a33, 0.012); p.position.set(x, 0.36, 0); board.add(p); }
+      const b = mk(new THREE.BoxGeometry(0.7, 0.42, 0.05), 0xd9a86c); b.position.set(0, 0.5, 0); board.add(b);
+      const roof = mk(new THREE.BoxGeometry(0.82, 0.05, 0.16), 0xd9573f, 0.012); roof.position.set(0, 0.75, 0); roof.rotation.x = 0.15; board.add(roof);
+    }
     [[0xfff7e0, -0.2, 0.55], [0xffe0ea, 0.02, 0.5], [0xe0f4ff, 0.21, 0.56], [0xeaffe0, -0.08, 0.38], [0xfff2b3, 0.16, 0.37]].forEach(([c, x, y], i) => {
       const n = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.13), toon(c)); n.position.set(x, y, 0.03); n.rotation.z = (i % 2 ? 1 : -1) * 0.08; board.add(n); notes.push(n);
       const pin = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 5), toon(0xef5d5d)); pin.position.set(x, y + 0.05, 0.035); board.add(pin);
@@ -160,6 +174,10 @@ export function createLoop3D(ctx) {
   // ---------------------------------------------------------------- 机器模型（原点在地面中心，高 0.3–0.45）
   function buildJar() {
     const g = new THREE.Group();
+    if (VC) {
+      g.add(mdl("m_jar"));
+      return g;
+    }
     const pot = mk(new THREE.SphereGeometry(0.17, 16, 12), 0x8fc7b8); pot.scale.y = 1.05; pot.position.y = 0.17; g.add(pot);
     const neck = mk(new THREE.CylinderGeometry(0.09, 0.11, 0.06, 14), 0x7ab3a4, 0.012); neck.position.y = 0.34; g.add(neck);
     const lid = mk(new THREE.CylinderGeometry(0.11, 0.11, 0.03, 14), 0x5e8f84, 0.012); lid.position.y = 0.385; g.add(lid);
@@ -169,6 +187,11 @@ export function createLoop3D(ctx) {
   }
   function buildSmoker() {
     const g = new THREE.Group();
+    if (VC) {
+      g.add(mdl("m_smoker"));
+      const glow = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.03, 0.012), new THREE.MeshBasicMaterial({ color: 0xff8a3d })); glow.position.set(0, 0.06, 0.155); g.add(glow);
+      return g;
+    }
     const body = mk(new THREE.BoxGeometry(0.32, 0.3, 0.28), 0x9c6a3f); body.position.y = 0.15; g.add(body);
     const roof = mk(new THREE.ConeGeometry(0.24, 0.12, 4), 0x6b4a2e, 0.012); roof.rotation.y = Math.PI / 4; roof.position.y = 0.36; g.add(roof);
     const pipe = mk(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 8), 0x55595e, 0.01); pipe.position.set(0.08, 0.4, -0.05); g.add(pipe);
@@ -178,6 +201,11 @@ export function createLoop3D(ctx) {
   }
   function buildJam() {
     const g = new THREE.Group();
+    if (VC) {
+      g.add(mdl("m_jam"));
+      const fire = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 8), new THREE.MeshBasicMaterial({ color: 0xffa94d })); fire.position.y = 0.075; g.add(fire);
+      return g;
+    }
     for (const a of [0, 2.1, 4.2]) { const l = mk(new THREE.CylinderGeometry(0.015, 0.015, 0.2, 6), 0x4f5b66, 0.006); l.position.set(Math.cos(a) * 0.12, 0.1, Math.sin(a) * 0.12); g.add(l); }
     const pot = mk(new THREE.CylinderGeometry(0.17, 0.13, 0.18, 16), 0xd98a4f); pot.position.y = 0.27; g.add(pot);
     const jam = new THREE.Mesh(new THREE.CircleGeometry(0.15, 16), toon(0xd93a5a)); jam.rotation.x = -Math.PI / 2; jam.position.y = 0.355; g.add(jam);
@@ -187,6 +215,10 @@ export function createLoop3D(ctx) {
   }
   function buildHive() {
     const g = new THREE.Group();
+    if (VC) {
+      g.add(mdl("m_hive"));
+      return g;
+    }
     const stand = mk(new THREE.BoxGeometry(0.3, 0.06, 0.3), 0x8a5a33, 0.012); stand.position.y = 0.03; g.add(stand);
     [0.13, 0.25].forEach((y, i) => { const b = mk(new THREE.BoxGeometry(0.28 - i * 0.02, 0.12, 0.28 - i * 0.02), i ? 0xfff2c2 : 0xffe08a, 0.012); b.position.y = y; g.add(b); });
     const roof = mk(new THREE.BoxGeometry(0.32, 0.04, 0.32), 0xd9573f, 0.012); roof.position.y = 0.33; g.add(roof);
