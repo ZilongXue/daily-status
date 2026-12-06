@@ -288,33 +288,52 @@ export function buildMainIsland({ material }) {
 }
 
 /* ---------------------------------------------------------------- 水：瀑布、水潭、小河、小溪 */
-export function buildWater({ toon, outlined }) {
+export function buildWater({ toon, outlined, models = null }) {
   const g = new THREE.Group();
   // uNight：0 白天 .. 1 深夜（水是不受光照的自发光材质，夜里要自己压暗）
   const U = { uT: { value: 0 }, uNight: { value: 0 } };
   const NIGHT_TINT = "vec3 nightTint(vec3 c){ return c * mix(vec3(1.0), vec3(0.38, 0.46, 0.74), uNight); }";
-  // 流水：松石绿的底 + 一条条错开的短白线顺着水流走（卡通水纹），两岸一圈白边
-  const flow = (speed, alpha = 0.92, foamEdge = 0.14, yScale = 1.6) => new THREE.ShaderMaterial({
+  // 流水（v48 重做，去"塑料感"）：中间深、两岸浅的渐变 + 两层噪声扭动的柔和水纹顺流走 + 天光高光，
+  // 两岸白沫跟着噪声起伏不再是一条直线；末端（aT→1）渐隐，入海口不再像一块板子插进海里，而是散开一片白沫融进海面
+  const NOISE = `float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.55); }
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }`;
+  const flow = (speed, alpha = 0.92, foamEdge = 0.14, yScale = 1.6, mouth = 0) => new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
-    fragmentShader: `varying vec2 vUv; uniform float uT; uniform float uNight; ${NIGHT_TINT}
+    vertexShader: "attribute float aT; varying vec2 vUv; varying float vT; void main(){ vUv = uv; vT = aT; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
+    fragmentShader: `varying vec2 vUv; varying float vT; uniform float uT; uniform float uNight; ${NIGHT_TINT} ${NOISE}
       void main(){
-        float y = vUv.y * ${yScale.toFixed(2)};
-        float lane = floor(vUv.x * 5.0), h = fract(sin(lane * 91.7 + 3.1) * 4375.85);
-        float s = fract(y * (0.8 + h * 0.6) - uT * ${speed.toFixed(2)} * (0.8 + h * 0.5) + h * 7.0);
-        float dash = smoothstep(0.0, 0.06, s) * (1.0 - smoothstep(0.16, 0.26, s));
-        dash *= 1.0 - smoothstep(0.1, 0.32, abs(fract(vUv.x * 5.0) - 0.5));
-        float wave = 0.5 + 0.5 * sin(y * 2.3 - uT * ${(speed * 2.2).toFixed(2)} + vUv.x * 5.0);
-        vec3 c = mix(vec3(0.22, 0.6, 0.72), vec3(0.34, 0.74, 0.84), step(0.5, wave) * 0.7 + 0.15);
-        c = mix(c, vec3(0.93, 0.99, 1.0), dash * 0.85);
+        float y = vUv.y * ${yScale.toFixed(2)}, t = uT * ${speed.toFixed(2)};
         float e = min(vUv.x, 1.0 - vUv.x);
-        c = mix(vec3(0.97, 1.0, 1.0), c, smoothstep(0.0, ${foamEdge.toFixed(2)}, e));
-        gl_FragColor = vec4(nightTint(c), ${alpha.toFixed(2)});
+        // 中间深、岸边浅
+        vec3 deep = vec3(0.16, 0.5, 0.66), shal = vec3(0.42, 0.8, 0.84);
+        vec3 c = mix(shal, deep, smoothstep(0.02, 0.42, e));
+        // 两层顺流的噪声：亮纹（被扭开的长条，不再是方块）
+        vec2 q = vec2(vUv.x * 3.0, y * 1.2 - t);
+        float w = vn(q * vec2(1.0, 0.6) + vn(q * 1.7 + 3.0) * 0.9);
+        float w2 = vn(vec2(vUv.x * 6.0 + 1.3, y * 2.6 - t * 1.4) + vn(vec2(vUv.x * 4.0, y * 3.0 - t)) * 0.8);
+        c = mix(c, vec3(0.62, 0.9, 0.95), smoothstep(0.58, 0.8, w) * 0.55);
+        c = mix(c, vec3(0.95, 1.0, 1.0), smoothstep(0.74, 0.86, w2) * 0.8 * smoothstep(0.04, 0.2, e));
+        // 天光：大块缓慢的亮斑，像倒映的天
+        c += vec3(0.08, 0.1, 0.1) * smoothstep(0.55, 0.9, vn(vec2(vUv.x * 1.5, y * 0.35 - t * 0.2)));
+        // 岸边白沫：宽度随噪声起伏
+        float fe = ${foamEdge.toFixed(2)} * (0.55 + 0.9 * vn(vec2(y * 3.0 - t * 0.6, vUv.x * 2.0)));
+        float foam = 1.0 - smoothstep(fe * 0.45, fe, e);
+        c = mix(c, vec3(0.97, 1.0, 1.0), foam * 0.9);
+        float a = ${alpha.toFixed(2)} * (0.82 + 0.18 * smoothstep(0.0, 0.3, e));
+        ${mouth ? `// 入海口：最后一段白沫散开、整体渐隐
+        float m = smoothstep(${(1 - mouth).toFixed(3)}, 1.0, vT);
+        float sp = vn(vec2(vUv.x * 7.0, y * 4.0 - t * 0.8)) * vn(vec2(vUv.x * 13.0 + 5.0, y * 7.0 - t));
+        c = mix(c, vec3(0.97, 1.0, 1.0), smoothstep(0.18, 0.4, sp) * m * (1.0 - m) * 3.0);
+        c = mix(c, vec3(0.3, 0.66, 0.78), m * 0.5);
+        a *= 1.0 - smoothstep(0.15, 0.75, m + (vn(vec2(vUv.x * 5.0, y * 3.0 - t)) - 0.5) * 0.25);
+        a *= smoothstep(0.0, 0.05 + 0.4 * m, e + (vn(vec2(y * 5.0, 1.0)) - 0.5) * 0.08 * m);` : ""}
+        gl_FragColor = vec4(nightTint(c), a);
       }`,
   });
   // 沿折线铺一条水面带子：y 用（没挖河道的）地形高度往下一点
   function ribbon(poly, w0, w1, yOf, mat) {
-    const pts = [], uvs = [], idx = [];
+    const pts = [], uvs = [], idx = [], ts = [];
     let acc = 0;
     for (let i = 0; i < poly.length; i++) {
       const [x, z] = poly[i], [px, pz] = poly[Math.max(0, i - 1)], [nx2, nz2] = poly[Math.min(poly.length - 1, i + 1)];
@@ -324,11 +343,13 @@ export function buildWater({ toon, outlined }) {
       const y = yOf(x, z, i);
       pts.push(x + ox * w, y, z + oz * w, x - ox * w, y, z - oz * w);
       uvs.push(0, acc, 1, acc);
+      ts.push(i / (poly.length - 1), i / (poly.length - 1));
       if (i) { const a = (i - 1) * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setAttribute("aT", new THREE.Float32BufferAttribute(ts, 1));
     geo.setIndex(idx);
     const m = new THREE.Mesh(geo, mat);
     m.raycast = () => {};
@@ -337,7 +358,10 @@ export function buildWater({ toon, outlined }) {
   }
   // 小河：河面跟着地势往下走，入海处贴着海面
   const riverY = (x, z) => Math.max(SEA_Y + 0.015, Math.min(-0.1, landH(x, z) - 0.12));
-  g.add(ribbon(riverPoly, 0.5, 0.8, riverY, flow(0.55, 0.9)));
+  // 入海口从哪儿开始：河道上第一个到沙滩（地面低于海面 +0.2）的点，往前多留一点
+  const coastI = riverPoly.findIndex(([x, z], i) => i > 4 && landH(x, z) < SEA_Y + 0.2);
+  const mouthFrac = coastI > 0 ? Math.min(0.6, 1 - coastI / (riverPoly.length - 1) + 0.06) : 0.2;
+  g.add(ribbon(riverPoly, 0.5, 1.15, riverY, flow(0.55, 0.9, 0.14, 1.6, mouthFrac)));
   // 高台上的小溪
   g.add(ribbon(creekPoly, 0.42, 0.56, (x, z) => landH(x, z) - 0.08, flow(0.8, 0.92, 0.18)));
   // 水潭
@@ -358,6 +382,19 @@ export function buildWater({ toon, outlined }) {
   pool.position.set(POOL.x, -0.11, POOL.z);
   pool.raycast = () => {};
   g.add(pool);
+  const rnd = (() => { let sd = 3; return () => (sd = (sd * 16807) % 2147483647) / 2147483647; })();
+  const pebbleCols = [0xc9bfb3, 0xb6aa9c, 0xd8cfc3, 0xa99d90];
+  // v48：有 Blender 鹅卵石（pebble_*）就用它们：一处两三颗大小不一、半埋在岸边，颜色烘在顶点色里，共用一个材质
+  const PB = models && models.pebble_a ? [models.pebble_a, models.pebble_b, models.pebble_c] : null;
+  const pbMat = PB && toon(0xffffff, { vertexColors: true });
+  const pebble = (bx, bz, rr, yOf, k) => {
+    const r = new THREE.Mesh(PB[k % 3], pbMat);
+    r.position.set(bx, yOf(bx, bz) - rr * 0.12, bz);
+    r.rotation.y = rnd() * 6;
+    r.scale.setScalar(rr);
+    r.raycast = () => {};
+    g.add(r);
+  };
   // 高台上的泉水小池：水面 + 一圈大小不一的圆石
   const sy = landH(SPRING.x, SPRING.z);
   const spring = new THREE.Mesh(new THREE.CircleGeometry(SPRING.r + 0.04, 28), pool.material);
@@ -369,6 +406,7 @@ export function buildWater({ toon, outlined }) {
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + 0.3;
     if (Math.abs(((a - Math.atan2(CREEK[1][1] - SPRING.z, CREEK[1][0] - SPRING.x) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 0.45) continue; // 出水口空着
+    if (PB) { pebble(SPRING.x + Math.cos(a) * (SPRING.r + 0.06), SPRING.z + Math.sin(a) * (SPRING.r + 0.06), 0.065 + (i % 3) * 0.02, () => sy - 0.02, i); continue; }
     const r = outlined(new THREE.Mesh(softRock(0.09 + (i % 3) * 0.035, i, 0.75), toon(i % 2 ? 0xc4bab0 : 0xb1a69b, { vertexColors: true })), ROCK_LINE);
     r.position.set(SPRING.x + Math.cos(a) * (SPRING.r + 0.08), sy - 0.03, SPRING.z + Math.sin(a) * (SPRING.r + 0.08));
     r.rotation.y = i * 2; // 只绕竖轴转：压扁烤进几何体，描边才不会一边粗一边细
@@ -376,9 +414,24 @@ export function buildWater({ toon, outlined }) {
   }
 
   // 河岸：鹅卵石沿着两岸、芦苇一丛丛长在弯道和水潭边、水潭里几片荷叶
-  const rnd = (() => { let sd = 3; return () => (sd = (sd * 16807) % 2147483647) / 2147483647; })();
-  const pebbleCols = [0xc9bfb3, 0xb6aa9c, 0xd8cfc3, 0xa99d90];
   const bank = (poly, w0, w1, every, yOf) => {
+    if (PB) {
+      for (let i = 1; i < poly.length - 1; i += Math.max(1, every - 1)) {
+        const [x, z] = poly[i], [px, pz] = poly[i - 1], [nx2, nz2] = poly[i + 1];
+        const tx = nx2 - px, tz = nz2 - pz, L = Math.hypot(tx, tz) || 1, w = (w0 + (w1 - w0) * (i / (poly.length - 1))) / 2;
+        if (yOf(x, z) < SEA_Y + 0.1) continue; // 入海口那段是沙滩，不摆
+        for (const side of [-1, 1]) {
+          if (rnd() < 0.45) continue;
+          const n = 1 + Math.floor(rnd() * 2.4);
+          for (let k = 0; k < n; k++) {
+            const off = w - 0.02 + rnd() * 0.14, along = (rnd() - 0.5) * 0.2;
+            const bx = x - (tz / L) * off * side + (tx / L) * along, bz = z + (tx / L) * off * side + (tz / L) * along;
+            pebble(bx, bz, 0.03 + rnd() * (k ? 0.025 : 0.045), yOf, i + k + (side > 0 ? 1 : 0));
+          }
+        }
+      }
+      return;
+    }
     for (let i = 1; i < poly.length - 1; i += every) {
       const [x, z] = poly[i], [px, pz] = poly[i - 1], [nx2, nz2] = poly[i + 1];
       const tx = nx2 - px, tz = nz2 - pz, L = Math.hypot(tx, tz) || 1, w = (w0 + (w1 - w0) * (i / (poly.length - 1))) / 2;
