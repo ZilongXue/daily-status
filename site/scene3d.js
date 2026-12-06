@@ -83,8 +83,12 @@ controls.addEventListener("start", () => { controls.autoRotate = false; clearTim
 controls.addEventListener("end", () => { resumeTimer = setTimeout(() => { if (userZoom > 0.98 && !viewTarget && !topDown) controls.autoRotate = !REDUCED; }, 6000); });
 
 /* ---------------------------------------------------------------- materials */
-const grad = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
-grad.minFilter = grad.magFilter = THREE.NearestFilter;
+// v41 试验：?style=soft = 不描边 + 柔和明暗（动森那种），用来和描边卡通画风对比
+const SOFT = new URLSearchParams(location.search).get("style") === "soft";
+const grad = SOFT
+  ? new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat)
+  : new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = SOFT ? THREE.LinearFilter : THREE.NearestFilter;
 grad.needsUpdate = true;
 const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
 const OUTLINE = 0x4a2f25;
@@ -92,6 +96,7 @@ const OUTLINE = 0x4a2f25;
 // 描边网格按几何体缓存（v16）：同一个几何体（树叶、石头、栏杆…）只合并一次顶点
 const outlineGeo = new WeakMap();
 function outlined(mesh, thickness = 0.04) {
+  if (SOFT) return mesh;
   let m = outlineGeo.get(mesh.geometry);
   if (!m) {
     const g = mesh.geometry.clone();
