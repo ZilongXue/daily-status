@@ -357,6 +357,14 @@ export const COIN_SHOP = {
 export const ROD_ZONE = [0, 0.05, 0.1]; // 鱼竿等级 → 收线绿条加宽
 // 菜地在 v27 起用金币：种子价 = 原来星星价 × 10，升级见 worker 的 FARM_UPS
 export const SEED_COIN = 10;
+// v57：出货箱不再一天收一次，改成每个整点来收货（北京时间），收完照样出结算单；
+// 等不及的话在箱子边"马上卖"，当场到账但只给八折，也不吃当天的好运 / 节日加成。
+export const SHIP_EVERY_H = 1;
+export const QUICK_MUL = 0.8;
+// 某个时刻属于哪一班收货："2026-12-06T13"（北京时间，按 SHIP_EVERY_H 往下取整）
+export const shipSlot = (ts = Date.now()) => { const d = new Date(ts + 8 * 3600000), h = Math.floor(d.getUTCHours() / SHIP_EVERY_H) * SHIP_EVERY_H; return d.toISOString().slice(0, 11) + String(h).padStart(2, "0"); };
+// 下一班收货的时间（毫秒）
+export const shipNext = (ts = Date.now()) => { const P = SHIP_EVERY_H * 3600000; return Math.floor((ts + 8 * 3600000) / P) * P + P - 8 * 3600000; };
 
 // ================================================================ v29 核心循环（第二～四期）
 // 品质 → 加工升值 → 出货箱换金币 → 买工具 / 机器 → 交心愿清单修好小岛 → 一起盖海边咖啡馆。

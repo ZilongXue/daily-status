@@ -763,6 +763,7 @@ body.immersive #subtabs { order: 2; }
 .ship-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 10px; background: rgba(0,0,0,.035); font-size: 14px; }
 .ship-row > span:first-child { flex: 1; }
 .ship-row .mini { padding: 4px 10px; font-size: 13px; }
+.ship-row .mini.quick { background: #fff4d6; color: #8a5a00; }
 .catch-card .ship-list { max-height: 30vh; min-width: 240px; }
 .shop .item.done { opacity: .75; }
 .coin-bar button { margin-left: auto; }

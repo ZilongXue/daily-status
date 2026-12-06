@@ -23,7 +23,7 @@ import {
   SLED, ROAST, AURORA, FOSSILS, FOSSIL_PARTS, DIG, GRILL,
   COIN_START, sellPrice, SETTLE_LUCK, COIN_SHOP,
   QMUL, qualRoll, skillLevel, XP, MACHINES, MACHINE_MAX, MACHINE_MAX_BIG, canProcess, specMatch, SITES, SITE_ORDER, FORAGE, CAFE,
-  festivalOn, seasonOf,
+  festivalOn, seasonOf, shipSlot, shipNext, QUICK_MUL,
 } from "../../site/lifedata.js";
 
 const H = 3600000;
@@ -182,6 +182,8 @@ export async function farmPerks(env, who) {
 
 // ---------------------------------------------------------------- v27 金币：出货箱 + 每晚结算
 // 出货箱里放的东西在北京时间过了零点之后的第一次读写时结算（谁先打开谁触发，两个人看到同一份报告）。
+// v57：改成每个整点收一次货（s.ship.slot = 放进去时的那一班），过了这一班的第一次读写就结算。
+//   老存档只有 day："2026-12-06" < "2026-12-06T13"，照样算过期。好运 / 节日仍按日期。
 const luckOf = (day) => {
   const total = SETTLE_LUCK.reduce((a, x) => a + x.w, 0);
   let x = ((fnv(day + "luck") % 10000) / 10000) * total;
@@ -193,13 +195,14 @@ function econ(s) {
   s.tools ||= {};
   s.reportSeen ||= {};
 }
-// 出货箱：s.ship = { day, byq: { me: { key: [普通, 银, 金] }, her: {…} } }
+// 出货箱：s.ship = { day, slot, byq: { me: { key: [普通, 银, 金] }, her: {…} } }
 function shipNorm(sh) { // v27 的老格式（items / by）→ byq
   if (sh.byq) return sh;
   const byq = { me: {}, her: {} };
   for (const w of ["me", "her"]) for (const [k, n] of Object.entries((sh.by || {})[w] || {})) byq[w][k] = [n, 0, 0];
-  return { day: sh.day, byq };
+  return { day: sh.day, slot: sh.slot, byq };
 }
+const shipKey = (sh) => sh.slot || sh.day;
 function shipLines(s, sh) {
   const m = {};
   for (const w of ["me", "her"]) for (const [k, qs] of Object.entries(sh.byq[w] || {})) {
@@ -219,7 +222,8 @@ function settleShip(s, today, fx, deps, env) {
   }
   if (s.cafe && s.cafe.stage) s.cafe.day = today;
   const sh0 = s.ship;
-  const sh = sh0 && sh0.day < today ? shipNorm(sh0) : null;
+  const slot = shipSlot(now());
+  const sh = sh0 && shipKey(sh0) < slot ? shipNorm(sh0) : null;
   if (sh) s.ship = null;
   if (!sh && !cafe) return;
   const lines = sh ? shipLines(s, sh) : [];
@@ -232,15 +236,27 @@ function settleShip(s, today, fx, deps, env) {
   for (const w of ["me", "her"]) by[w] = sh ? Object.entries(sh.byq[w] || {}).reduce((a, [k, qs]) => a + qs.reduce((b, c, q) => b + c * unitPrice(s, k, q), 0), 0) : 0;
   s.coins += total;
   s.earned = (s.earned || 0) + total;
-  s.report = { day, lines, base, total, cafe, luck: luck.id === "plain" ? null : { name: luck.name, line: luck.line }, fest: fest ? { name: fest.name, emoji: fest.emoji, mul: fest.mul } : null, by };
+  s.report = { day, slot: sh ? shipKey(sh) : slot, lines, base, total, cafe, luck: luck.id === "plain" ? null : { name: luck.name, line: luck.line }, fest: fest ? { name: fest.name, emoji: fest.emoji, mul: fest.mul } : null, by };
   s.reportSeen = {};
 }
 function shipView(s) {
-  if (!s.ship) return { items: {}, value: 0, by: { me: {}, her: {} }, lines: [] };
+  const next = shipNext(now());
+  if (!s.ship) return { items: {}, value: 0, by: { me: {}, her: {} }, lines: [], next };
   const sh = shipNorm(s.ship), lines = shipLines(s, sh);
   const by = { me: {}, her: {} };
   for (const w of ["me", "her"]) for (const [k, qs] of Object.entries(sh.byq[w] || {})) by[w][k] = qs.reduce((a, c) => a + c, 0);
-  return { items: Object.fromEntries(lines.map((x) => [x.key, x.n])), value: lines.reduce((a, x) => a + x.sum, 0), by, lines };
+  return { items: Object.fromEntries(lines.map((x) => [x.key, x.n])), value: lines.reduce((a, x) => a + x.sum, 0), by, lines, next };
+}
+// 从背包里拿出要卖的：q = 只拿这个品质的（不填就先拿普通的）。返回 [普通, 银, 金] 或错误
+function takeForSale(s, b) {
+  const n = Number.isInteger(b.n) && b.n > 0 && b.n <= 999 ? b.n : 1;
+  if (typeof b.item !== "string" || !sellPrice(b.item, FISH)) return { error: "can't sell" };
+  const q = [0, 1, 2].includes(b.q) ? b.q : null;
+  let got;
+  if (q == null) got = take(s, b.item, n);
+  else { const have = q === 0 ? countQ(s, b.item) - countQ(s, b.item, 1) : q === 1 ? countQ(s, b.item, 1) - countQ(s, b.item, 2) : countQ(s, b.item, 2); if (have < n) return { error: "not in bag", status: 409 }; got = take(s, b.item, n, q === 2 ? "high" : "low", q); }
+  if (!got) return { error: "not in bag", status: 409 };
+  return { n, got };
 }
 // 给 index.js 用：菜地买种子 / 升级花金币
 export async function coinSpend(env, n, today) {
@@ -958,22 +974,28 @@ export async function lifePost(env, b, deps) {
         } else log(fx, "life", "duo:" + isle);
         return { isle, both, stars: both ? I.duo.stars : 0, gift: both ? I.duo.gift : null };
       }
-      case "ship": { // v27：放进出货箱（今晚结算）。v29：带品质；q = 只放这个品质的（不填就先放普通的）
-        const n = Number.isInteger(b.n) && b.n > 0 && b.n <= 999 ? b.n : 1;
-        if (typeof b.item !== "string" || !sellPrice(b.item, FISH)) return { error: "can't sell" };
-        const q = [0, 1, 2].includes(b.q) ? b.q : null;
-        let got;
-        if (q == null) got = take(s, b.item, n);
-        else { const have = q === 0 ? countQ(s, b.item) - countQ(s, b.item, 1) : q === 1 ? countQ(s, b.item, 1) - countQ(s, b.item, 2) : countQ(s, b.item, 2); if (have < n) return { error: "not in bag", status: 409 }; got = take(s, b.item, n, q === 2 ? "high" : "low", q); if (got && q === 1 && got[2]) { /* 不该拿到金星 */ } }
-        if (!got) return { error: "not in bag", status: 409 };
-        if (!s.ship || s.ship.day !== today) s.ship = { day: today, byq: { me: {}, her: {} } };
+      case "ship": { // v27：放进出货箱。v29：带品质；q = 只放这个品质的（不填就先放普通的）。v57：整点收货
+        const t = takeForSale(s, b);
+        if (t.error) return t;
+        const { n, got } = t, slot = shipSlot(T);
+        if (!s.ship || shipKey(s.ship) !== slot) s.ship = { day: today, slot, byq: { me: {}, her: {} } };
         s.ship = shipNorm(s.ship);
         const mine = (s.ship.byq[who][b.item] ||= [0, 0, 0]);
         got.forEach((c, k) => { mine[k] += c; });
         const each = Math.round(got.reduce((a, c, k) => a + c * unitPrice(s, b.item, k), 0) / n);
         return { item: b.item, n, got, each, ship: shipView(s) };
       }
-      case "unship": { // 今天放进去的还能拿回来（只拿自己放的）
+      case "sell": { // v57：马上卖，当场到账，八折（不吃好运 / 节日加成）
+        econ(s);
+        const t = takeForSale(s, b);
+        if (t.error) return t;
+        const { n, got } = t;
+        const gain = Math.max(1, Math.round(got.reduce((a, c, k) => a + c * unitPrice(s, b.item, k), 0) * QUICK_MUL));
+        s.coins += gain;
+        s.earned = (s.earned || 0) + gain;
+        return { item: b.item, n, got, gain, coins: s.coins };
+      }
+      case "unship": { // 收货之前还能拿回来（只拿自己放的）
         if (!s.ship) return { error: "not in bin", status: 409 };
         s.ship = shipNorm(s.ship);
         const mine = s.ship.byq[who][b.item];
@@ -985,7 +1007,7 @@ export async function lifePost(env, b, deps) {
         if (!mine.some((c) => c)) delete s.ship.byq[who][b.item];
         return { item: b.item, n: back, ship: shipView(s) };
       }
-      case "report_seen": { s.reportSeen[who] = s.report ? s.report.day : true; return { ok: true }; }
+      case "report_seen": { s.reportSeen[who] = s.report ? s.report.slot || s.report.day : true; return { ok: true }; }
       case "coinbuy": { // 金币商店：工具
         const it = COIN_SHOP[b.what];
         if (!it) return { error: "bad item" };
@@ -1160,7 +1182,7 @@ export async function lifePost(env, b, deps) {
       }
       case "debug_settle": { // 本地测试：把出货箱当成昨天的，立刻结算
         if (env.DEV !== "1") return { error: "nope", status: 403 };
-        if (s.ship) s.ship.day = "2000-01-01";
+        if (s.ship) s.ship.slot = "2000-01-01T00";
         settleShip(s, today, fx, deps, env);
         if (b.coins) s.coins += b.coins;
         return { ok: true, report: s.report };

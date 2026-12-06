@@ -1,7 +1,7 @@
 // v29 核心循环的界面：技能、工坊（加工机器）、小岛复兴（心愿清单）、海边咖啡馆、金币店、节日礼物。
 // 状态都在 /life（worker/src/life.js），这里只画面板、发操作。life-ui.js 拉到新状态时会发 "nest:life"。
-import { FISH } from "./fishdata.js?v=56";
-import * as L from "./lifedata.js?v=56";
+import { FISH } from "./fishdata.js?v=57";
+import * as L from "./lifedata.js?v=57";
 
 const S = window.NEST_SOCIAL, N = window.NEST_LIFE;
 const $ = (q, el = document) => el.querySelector(q);
@@ -281,7 +281,8 @@ window.NEST_ACTIONS = window.NEST_ACTIONS || {};
 Object.assign(window.NEST_ACTIONS, {
   shipbin: () => {
     const st = life(), v = (st && st.ship && st.ship.value) || 0;
-    return [{ label: v ? `📦 放东西（今晚 🪙${fmt(v)}）` : "📦 往出货箱里放东西", use: () => N.shipModal() }];
+    const at = new Date(((st && st.ship && st.ship.next) || L.shipNext()) + 8 * 3600000).toISOString().slice(11, 16);
+    return [{ label: v ? `📦 放东西（${at} 收 🪙${fmt(v)}）` : "📦 出货箱：放东西 / 马上卖", use: () => N.shipModal() }];
   },
   workshop: () => {
     const st = life();

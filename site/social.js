@@ -679,7 +679,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=56").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=57").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -906,7 +906,7 @@
     $("#earn").innerHTML = `<p><b>小岛的一天怎么玩</b></p><ol class="loop-how">
       <li>🎣 钓鱼、🌱 种菜（不限次数）。技能越高，越常出 🥈 银星、🥇 金星（卖 1.25 / 1.5 倍）</li>
       <li>🛠 放进工坊加工（腌菜、熏鱼、果酱，卖价翻两三倍），或者去 🏡 小屋做成菜</li>
-      <li>📦 用不完的放进出货箱，北京时间零点结算成 🪙 金币；节日那天多卖两三成</li>
+      <li>📦 用不完的放进出货箱，每个整点收一次货换成 🪙 金币（急用钱可以 ⚡马上卖，八折）；节日那天多卖两三成</li>
       <li>🪙 金币买鱼竿、机器、种子，钱越滚越多</li>
       <li>🔨 把东西交给「小岛复兴」的心愿清单，修好温室、仓库、灯塔、旧桥，每修好一处都有长久的加成，岛上也会出现新建筑</li>
       <li>☕ 最后两个人一起盖海边咖啡馆，盖好以后每天都有进账</li></ol>

@@ -22,12 +22,12 @@
 <div id="out"></div>
 <script type="module">
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=56";
-import { swim } from "./fish3d.js?v=56";
-import { buildFishV2 } from "./fishv2.js?v=56";
-import { LOOKS } from "./fishlooks.js?v=56";
+import { buildFish } from "./fishgen3d.js?v=57";
+import { swim } from "./fish3d.js?v=57";
+import { buildFishV2 } from "./fishv2.js?v=57";
+import { LOOKS } from "./fishlooks.js?v=57";
 const V2_IDS = Object.keys(LOOKS);
-import { FISH } from "./fishdata.js?v=56";
+import { FISH } from "./fishdata.js?v=57";
 
 // 和 scene3d.js v41 一样的柔和 toon（不描边）
 const grad = new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat);
