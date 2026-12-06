@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=38";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=39";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=38";
-import { cloudGeometry } from "./weather3d.js?v=38";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=38";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=39";
+import { cloudGeometry } from "./weather3d.js?v=39";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=39";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -445,6 +445,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   // v37 蓬松树：树干 + 两根枝杈，树冠是几团"芯" + 外面一层叶簇卡片（foliage3d，所有树一次绘制）
   const foliage = createFoliage({ toon, parent: env, snowU });
   updaters.push((t) => foliage.tick(t));
+  // v39：大树、松树在草地上投影（只有实心的树干和树冠芯投，叶片卡片和描边不投；合批后影子只多一次绘制）
+  const casts = (g) => g.traverse((m) => { if (m.isMesh && m.material.side !== THREE.BackSide && !m.material.transparent) m.castShadow = true; });
   const dim = (c, k) => new THREE.Color(c).multiplyScalar(k).getHex();
   const roundTree = (r, c1, c2) => {
     const g = new THREE.Group();
@@ -500,6 +502,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     t.position.set(x, mainHeight(x, z) - 0.03, z);
     t.scale.setScalar(s);
     t.rotation.y = x * 3;
+    casts(t);
     env.add(t);
     leafify(t);
   }
@@ -680,6 +683,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
       t.position.set(x, mainHeight(x, z) - 0.03, z);
       t.scale.setScalar(s2 * 1.1);
       t.rotation.y = i * 1.7;
+      casts(t);
       g.add(t);
     });
     env.add(g); GROVE.length && g.children.forEach(leafify); g.removeFromParent();
@@ -814,7 +818,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   const SKY_COLS = { // 顶、中、（天边取 SEA_COLS 的远处色）、日月、光晕、日月大小
     day: [0x5aaeef, 0x9dd4ff, 0xfff8dc, 0xfff1c0, 0.9994],
     dawn: [0x8aa0dc, 0xf3b9ae, 0xffe6b8, 0xffc49a, 0.9994],
-    dusk: [0x5560b4, 0xf2ae98, 0xffc48a, 0xff9a6b, 0.9994],
+    dusk: [0x5560b4, 0xe8a4a6, 0xffc48a, 0xff9a6b, 0.9994],
     night: [0x0b1032, 0x1a2156, 0xfdf6d8, 0x8f9ad8, 0.9993],
   };
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(56, 40, 20), new THREE.ShaderMaterial({

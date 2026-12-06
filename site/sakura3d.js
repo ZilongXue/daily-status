@@ -11,6 +11,7 @@
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { createFoliage } from "./foliage3d.js?v=39";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -1098,6 +1099,9 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   /* ---------------- 树：赏花大樱树、几棵小樱树、松树、杜鹃球、石头 */
   const canopyList = [];
   const petalSrc = [];
+  // v39：樱花树冠也换成蓬松的花簇卡片（和主岛的树同一套 foliage3d），原来的球缩小当"芯"
+  const bloom = createFoliage({ toon, parent: root, max: 1400 });
+  updaters.push((t) => bloom.tick(t));
   function sakura(x, z, s, seed, big) {
     const y = heightAt(x, z), rr = mulberry(seed * 977 + 3);
     const P = at(x, y, z, seed * 1.3, s), TB = L("big"), CB = L("canopy");
@@ -1124,7 +1128,11 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       blobs.push([0, 1.95, 0, 0.6]);
       for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + rr(); blobs.push([Math.cos(a) * 0.55, 1.6 + rr() * 0.2, Math.sin(a) * 0.55, 0.44 + rr() * 0.06]); }
     }
-    blobs.forEach(([bx, by2, bz, r], i) => P(CB, new THREE.SphereGeometry(r, big ? 12 : 10, big ? 9 : 7), canopyCol(PINKS[(i + seed) % 4]), [bx, by2, bz], 0, [1, 0.82, 1]));
+    blobs.forEach(([bx, by2, bz, r], i) => {
+      const pal = PINKS[(i + seed) % 4];
+      P(CB, new THREE.SphereGeometry(r * 0.86, big ? 12 : 10, big ? 9 : 7), canopyCol(pal), [bx, by2, bz], 0, [1, 0.82, 1]);
+      bloom.cluster(P.to(bx, by2, bz), r * s, [pal[2], pal[0]], 0.72);
+    });
     const cr = (big ? 1.95 : 1.05) * s;
     canopyList.push({ x, z, r: cr, y0: y + (big ? 2.0 : 1.35) * s });
     petalSrc.push({ x, z, r: cr * 0.8, y: y + (big ? 2.4 : 1.5) * s, w: big ? 4 : 1 });
@@ -1575,6 +1583,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     canopyMat.opacity = canopyLine.opacity = fadeK;
     canopyMat.transparent = canopyLine.transparent = fadeK < 0.99;
     canopyMat.depthWrite = canopyLine.depthWrite = fadeK > 0.95;
+    bloom.mesh.material.opacity = fadeK; bloom.mesh.material.transparent = fadeK < 0.99; bloom.mesh.material.depthWrite = fadeK > 0.95;
   }
   function feedKoi() { fedPending = true; } // 锦鲤游到喂食点附近转圈，~20 秒后散开
   function setKoi({ fed, gold } = {}) {

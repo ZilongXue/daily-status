@@ -973,3 +973,15 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 @keyframes phBack { from { transform: translateX(-28px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes phSwap { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @keyframes phPop { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* v39 调色层：暗角把视线收到中间，时段色调（黄昏天边暖、夜里四周压蓝）。纯 CSS 叠加，不多一遍渲染 */
+.scene3d::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 1;
+  background: radial-gradient(120% 90% at 50% 46%, transparent 55%, rgba(40, 52, 90, .22) 100%);
+  transition: background 2s; }
+.scene3d[data-sky="dusk"]::after { background:
+  linear-gradient(180deg, rgba(255, 170, 110, .10) 0%, transparent 35%),
+  radial-gradient(120% 90% at 50% 46%, transparent 52%, rgba(70, 40, 90, .30) 100%); }
+.scene3d[data-sky="dawn"]::after { background:
+  linear-gradient(180deg, rgba(255, 200, 170, .10) 0%, transparent 35%),
+  radial-gradient(120% 90% at 50% 46%, transparent 55%, rgba(80, 60, 100, .22) 100%); }
+.scene3d[data-sky="night"]::after { background: radial-gradient(115% 85% at 50% 48%, transparent 45%, rgba(8, 12, 40, .45) 100%); }
