@@ -2,9 +2,9 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26 } from "./island3d.js?v=49";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=49";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=49";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=49";
 import { cloudGeometry } from "./weather3d.js?v=49";
 import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=49";
 
@@ -283,7 +283,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   // 崖顶垂下来的一圈草帘 + 崖面上嵌着的几块突出的石头（沿草地、高台的轮廓找"往外一步就掉下去"的地方）
   {
     const fr = [], rocks = [];
-    const edgeScan = (poly, top) => {
+    const edgeScan = (poly, top0) => {
       const pts = [];
       for (let i = 0; i < poly.length; i++) {
         const [ax, az] = poly[i], [bx, bz] = poly[(i + 1) % poly.length], L = Math.hypot(bx - ax, bz - az);
@@ -294,7 +294,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         let nx = nx0, nz = nz0;
         if (mainHeight(x0 + nx * 0.4, z0 + nz * 0.4) > mainHeight(x0 - nx * 0.4, z0 - nz * 0.4)) { nx = -nx; nz = -nz; }
         let x = x0 - nx * 0.4, z = z0 - nz * 0.4, h0 = mainHeight(x, z);
-        if (Math.abs(h0 - top) > 0.06) continue;
+        if (top0 > 1 ? h0 < top0 - 0.08 || h0 > top0 + 0.5 : Math.abs(h0 - top0) > 0.06) continue;
+        const top = top0 > 1 ? h0 : top0; // 高台边上有小山包，崖顶按当地高度算
         let k = 0;
         while (k < 30 && mainHeight(x + nx * 0.03, z + nz * 0.03) > top - 0.04) { x += nx * 0.03; z += nz * 0.03; k++; }
         const below = mainHeight(x + nx * 0.25, z + nz * 0.25);
@@ -309,7 +310,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         }
       }
     };
-    edgeScan(MAP.UPPER, mainHeight(-0.5 * K, -5.0 * K));
+    edgeScan(MAP.UPPER, 1.5); // 高台顶 = island3d 的 UPPER_H
     edgeScan(MAP.MEADOW, 0);
     const blade = new THREE.ConeGeometry(0.05, 0.24, 4);
     blade.rotateX(Math.PI); // 尖朝下
@@ -341,6 +342,35 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     fringe.raycast = () => {};
     fringe.userData.dynamic = true;
     env.add(fringe);
+    // v48：后山大崖换成 Blender 做的"崖段"（一整段 4～6 层圆角岩板一阶阶往后收、层间暗缝、顶上一圈草皮，
+    // 岩层颜色烘在顶点色里），沿崖线一段段并排摆，按当地崖高拉伸，盖住地形上被拉长的岩层条纹。共用一个材质，合批后一次绘制
+    const SEGS = models && models.cliff_a ? ["cliff_a", "cliff_b", "cliff_c"] : null;
+    if (SEGS) {
+      const segMat = toon(0xffffff, { vertexColors: true });
+      let lastX = 1e9, lastZ = 1e9, li = 0;
+      for (const [x, top, z, nx, nz] of fr) {
+        if (top < 1) continue; // 只做后面高台的大崖；草地边上的矮坎保持原样
+        if (Math.hypot(x - lastX, z - lastZ) < 0.62) continue;
+        if (Math.hypot(x - FALL_TOP.x, z - FALL_TOP.z) < 0.55 || Math.abs(x - LADDER.x) < 0.42 && z > -4.6 * K && z < -3.2 * K) continue;
+        // 崖脚：往外走到地势不再往下掉的地方
+        let base = top, run = 0;
+        for (let d = 0.05; d < 1.6; d += 0.05) { const h = mainHeight(x + nx * d, z + nz * d); if (h < base - 0.004) { base = h; run = d; } }
+        base = Math.max(base, SEA_Y - 0.1);
+        const H = top - base;
+        if (H < 0.5 || run > 1.45) continue; // 缓坡（左边上高台的坡）不放
+        lastX = x; lastZ = z;
+        const sx = 0.95 + hash1(li * 1.3 + x) * 0.2, name = SEGS[Math.floor(hash1(li * 3.1 + z) * 3)];
+        // 底边落在崖脚往里一点，整段的前脸大致贴着坡面、稍微凸出来
+        const ax = x + nx * (run * 0.55), az = z + nz * (run * 0.55);
+        const m = new THREE.Mesh(models[name], segMat);
+        m.position.set(ax + (hash1(li + 0.3) - 0.5) * 0.06 * -nz, base - 0.12, az + (hash1(li + 0.3) - 0.5) * 0.06 * nx);
+        m.rotation.y = Math.atan2(nx, nz) + (hash1(li + 0.7) - 0.5) * 0.25;
+        m.scale.set(sx, H + 0.04, 0.85 + run * 0.6);
+        m.receiveShadow = true;
+        m.userData.cliffSeg = 1;
+        env.add(m); li++;
+      }
+    }
     rocks.forEach(([x, y, z, nx, nz], i) => {
       const r = 0.14 + hash1(i + 0.5) * 0.12;
       const m = models ? rockM(r, i + 20, 0.6) : mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], ROCK_LINE, { vertexColors: true });
@@ -437,7 +467,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   updaters.push((t) => { seaU.uT.value = t; });
 
   /* ------------------------------------------------------------ 瀑布、水潭、小河、小桥（island3d.js） */
-  const water = buildWater({ toon, outlined });
+  const water = buildWater({ toon, outlined, models });
   env.add(water.group);
   updaters.push((t) => water.update(t));
 
