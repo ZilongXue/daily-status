@@ -95,11 +95,30 @@ async function networkFirst(req) {
   try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }
   catch (e) { const hit = await c.match(req, { ignoreSearch: req.mode === "navigate" }); if (hit) return hit; throw e; }
 }
+// v37：以前每次打开都在后台把 50 个文件全部重新请求一遍（手机刚打开时和 API 抢网络）。
+// 现在缓存里的副本 6 小时内直接用、不再去问；超过 6 小时才在后台更新一次（忘了改 ?v= 也最多旧 6 小时）。
+// 换了 ?v= 的新文件存进来时，顺手删掉同一路径的旧版本，缓存不再越积越大。
+const REVALIDATE_MS = 6 * 3600 * 1000;
 async function staleWhileRevalidate(req, ev) {
   const c = await caches.open(CACHE), hit = await c.match(req);
-  const net = fetch(req).then((r) => { if (r.ok) c.put(req, r.clone()); return r; }).catch(() => null);
-  if (hit) { ev.waitUntil(net); return hit; }
-  return (await net) || fetch(req);
+  const refresh = () => fetch(req).then((r) => {
+    if (r.ok) ev.waitUntil(c.put(req, r.clone()).then(() => prune(c, req.url)));
+    return r;
+  }).catch(() => null);
+  if (hit) {
+    const at = Date.parse(hit.headers.get("date") || "") || 0;
+    if (Date.now() - at > REVALIDATE_MS) ev.waitUntil(refresh());
+    return hit;
+  }
+  return (await refresh()) || fetch(req);
+}
+async function prune(c, url) {
+  const u = new URL(url);
+  if (!u.search) return;
+  for (const k of await c.keys()) {
+    const o = new URL(k.url);
+    if (o.pathname === u.pathname && o.search !== u.search) await c.delete(k);
+  }
 }
 self.addEventListener("fetch", (ev) => {
   const req = ev.request;

@@ -672,7 +672,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=37").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=38").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -1794,7 +1794,10 @@
     setInterval(() => { if (!document.hidden) loadWorld(); }, 15 * 60000);
     startRealtime().catch(() => {});
     await poll(true);
-    setInterval(() => { if (!document.hidden) poll(); }, 12000);
+    // v37：实时通道连着时，对方一有动作服务器就会推 "ev" 让这里马上拉，定时轮询只当保险（2 分钟一次）；通道断了才 12 秒一次
+    let lastPoll = 0;
+    const pollMaybe = () => { const rt = RT(), gap = rt && rt.connected ? 120000 : 12000; if (!document.hidden && Date.now() - lastPoll >= gap - 500) { lastPoll = Date.now(); poll(); } };
+    setInterval(() => { if (Date.now() - lastPoll < 11500) return; if (RT() && RT().connected && !document.hidden) render(); pollMaybe(); }, 12000); // 不拉网络的那几次也照常按时间刷新状态（饱腹、睡觉…）
     document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });
   }
   addEventListener("nest:update", start);
