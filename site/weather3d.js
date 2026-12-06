@@ -137,6 +137,11 @@ const KINDS = {
   fog:    { cloud: 0, rain: 0, snow: 0, fog: 1, color: 0xffffff },
 };
 
+// v31：第三人称镜头离雪花很近，雪花会变成一团团大白点，游戏模式里把雪花缩小
+const SNOW_MATS = new Set();
+let snowK = 1;
+export function setSnowScale(k) { snowK = k; for (const m of SNOW_MATS) m.size = m.userData.base * k; }
+
 export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5, seaY = -0.85, toon, landR, flashLight = true, seed = 1 } = {}) {
   const T = textures();
   const R = rng(seed * 7919 + 13);
@@ -242,6 +247,7 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
   const fGeo = new THREE.BufferGeometry();
   fGeo.setAttribute("position", new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage));
   const snowMat = new THREE.PointsMaterial({ size: 0.3 * Math.max(0.6, S), map: T.flake, transparent: true, opacity: 0, depthWrite: false, color: 0xffffff });
+  snowMat.userData.base = snowMat.size; SNOW_MATS.add(snowMat); snowMat.size = snowMat.userData.base * snowK;
   const snow = noRay(new THREE.Points(fGeo, snowMat));
   snow.frustumCulled = false;
   snow.renderOrder = 2;
