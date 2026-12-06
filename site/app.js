@@ -210,7 +210,7 @@ function lines(d) {
   const out = [];
   const mood = moodOf(d);
   if (mood === "sleep") out.push("呼…呼…（他那边是半夜，恐龙在床上睡觉）", "嘘——小声点，它在做梦 🌙");
-  else if (mood === "happy") out.push("今天心情超好，想去钓鱼！🎣", "出货箱今晚会结算，记得把好东西放进去 📦");
+  else if (mood === "happy") out.push("今天心情超好，想去钓鱼！🎣", "出货箱每个整点来收货，记得把好东西放进去 📦");
   else out.push("慢悠悠的一天，适合在小岛上逛逛 🌿", "菜地浇水了吗？🥕");
   out.push("戳我一下试试 👉", "按住我可以摸头哦", "点草地我会跑过去～", "做成菜再卖比直接卖鱼值钱哦 🍳", "今天也想你了 💌");
   return out;
@@ -282,7 +282,7 @@ addEventListener("nest:tap", (ev) => {
   if (what === "ground-sleep") { say("嘘——小声点，它在充电中 🌙"); return; }
   let text = "";
   if (what === "crystal") {
-    text = "魔法水晶 💎：每天半夜出货箱结算的时候，它会悄悄亮一下";
+    text = "魔法水晶 💎：每天半夜第一班收货的时候，它会悄悄亮一下";
   } else if (what === "flowers") {
     text = "小花们在晒太阳 🌼";
   } else if (what === "bed") {

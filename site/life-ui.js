@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=56";
-import * as L from "./lifedata.js?v=56";
-import * as DB from "./derbydata.js?v=56";
+import { FISH, FISH_IDS } from "./fishdata.js?v=57";
+import * as L from "./lifedata.js?v=57";
+import * as DB from "./derbydata.js?v=57";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -64,7 +64,7 @@ function boot() {
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
   window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
-  import("./loop-ui.js?v=56").catch((e) => console.warn("loop-ui", e));
+  import("./loop-ui.js?v=57").catch((e) => console.warn("loop-ui", e));
   refresh();
 }
 async function token() { return S.token(); }
@@ -383,7 +383,8 @@ async function handle(k, d, el) {
   switch (k) {
     case "shipopen": shipModal(); break;
     case "closem": closeModal(); break;
-    case "ship": await act("ship", { item: d.v, n: Number(d.n) || 1, q: d.q != null ? Number(d.q) : undefined }, (j) => { S.sfx("pop"); S.say(`放进出货箱：${itemInfo(j.item).emoji}×${j.n}，今晚结算 🪙${fmt(j.each * j.n)}`); }); shipModal(); break;
+    case "ship": await act("ship", { item: d.v, n: Number(d.n) || 1, q: d.q != null ? Number(d.q) : undefined }, (j) => { S.sfx("pop"); S.say(`放进出货箱：${itemInfo(j.item).emoji}×${j.n}，${pickTime(j.ship)}收货 🪙${fmt(j.each * j.n)}`); }); shipModal(); break;
+    case "sell": await act("sell", { item: d.v, n: Number(d.n) || 1, q: d.q != null ? Number(d.q) : undefined }, (j) => { S.sfx("chime"); S.say(`卖掉了 ${itemInfo(j.item).emoji}×${j.n}，到手 🪙${fmt(j.gain)}`); }); shipModal(); break;
     case "unship": await act("unship", { item: d.v }, (j) => { S.say(`拿回来了 ${itemInfo(j.item).emoji}×${j.n}`); }); shipModal(); break;
     case "coinbuy": { const it = L.COIN_SHOP[d.v]; if (!it) break; if (life.coins < it.price) { S.say(`金币不够哦，还差 🪙${fmt(it.price - life.coins)}`); break; } if (!confirm(`花 🪙${fmt(it.price)} 买${it.name}？`)) break; await act("coinbuy", { what: d.v }, () => { S.sfx("chime"); card(it.emoji, it.name, `<p>${esc(it.desc)}</p>`); }); break; }
     case "sub": homeSub = d.v; renderHome(); if (R().homeFocus) R().homeFocus(d.v); break;
@@ -686,7 +687,7 @@ function renderBag() {
   const cell = (k) => `<div class="item"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}${qtag(k)}${itemInfo(k).kind === "dish" ? " · " + tagName(itemInfo(k).tag) : ""} · 🪙${price(k)}</small></div>`;
   const sh = life.ship || { items: {}, value: 0 };
   const nShip = Object.values(sh.items).reduce((a, n) => a + n, 0);
-  el.innerHTML = `<div class="coin-bar"><b>🪙 ${fmt(life.coins)}</b><span class="muted small">两个人共用的金币 · 出货箱${nShip ? `里 ${nShip} 件，今晚结算约 🪙${fmt(sh.value)}` : "还是空的"}</span><button data-l="shipopen">📦 出货箱</button></div>
+  el.innerHTML = `<div class="coin-bar"><b>🪙 ${fmt(life.coins)}</b><span class="muted small">两个人共用的金币 · 出货箱${nShip ? `里 ${nShip} 件，${pickTime(sh)}收货约 🪙${fmt(sh.value)}` : "还是空的"}</span><button data-l="shipopen">📦 出货箱</button></div>
     <p class="muted small">🥈 银星卖 1.25 倍、🥇 金星卖 1.5 倍。做成菜、放进工坊加工都更值钱；心愿清单和咖啡馆也要用到这些东西</p>
     <h4>📦 加工品</h4>${grp.prod.length ? `<div class="shop">${grp.prod.map(cell).join("")}</div>` : `<p class="muted small">在 🌱 农场 → 🛠 工坊 里买机器，蔬菜、鱼、水果放进去会变成更值钱的东西</p>`}
     <h4>🍽 做好的菜</h4>${grp.dish.length ? `<div class="shop">${grp.dish.map(cell).join("")}</div>` : `<p class="muted small">还没有，去 🏡 小屋的灶台做一道</p>`}
@@ -700,6 +701,10 @@ function qtag(k) { const q = (life && life.q && life.q[k]) || [0, 0]; return (q[
 /* ------------------------------------------------------------ v27 金币：出货箱 + 每晚结算 + 工具店 */
 const fmt = (n) => Number(n || 0).toLocaleString();
 const price = (k) => L.sellPrice(k, FISH);
+// v57：整点收货。"14:00" / "还有 12 分钟"（老后端没给 next 就按整点算）
+function pickAt(sh) { const t = (sh && sh.next) || L.shipNext(); return new Date(t + 8 * 3600000).toISOString().slice(11, 16); }
+function pickMin(sh) { const t = (sh && sh.next) || L.shipNext(); return Math.max(1, Math.ceil((t - Date.now()) / 60000)); }
+function pickTime(sh) { const m = pickMin(sh); return m <= 30 ? `${m} 分钟后` : `${pickAt(sh)} `; }
 function showCoins() { const c = $("#coins"); if (c && life) c.textContent = fmt(life.coins); }
 function toolShop() {
   const T = life.tools || {};
@@ -719,11 +724,11 @@ function shipModal() {
   // 每样东西按品质分开几行（普通 / 银星 / 金星），可以留着好的去交清单
   const bagRows = (k) => {
     const q = (life.q && life.q[k]) || [0, 0], cnt = [life.bag[k] - q[0] - q[1], q[0], q[1]];
-    return cnt.map((n, qi) => !n ? "" : `<div class="ship-row"><span>${itemInfo(k).emoji} ${L.QICON[qi]}${esc(itemInfo(k).name)} ×${n}</span><span class="muted">🪙${Math.round(price(k) * L.QMUL[qi] * (k.startsWith("d:") ? life.dishBonus || 1 : 1))}/个</span><button data-l="ship" data-v="${k}" data-q="${qi}" data-n="1" class="mini">放 1 个</button>${n > 1 ? `<button data-l="ship" data-v="${k}" data-q="${qi}" data-n="${n}" class="mini">全放</button>` : ""}</div>`).join("");
+    return cnt.map((n, qi) => !n ? "" : `<div class="ship-row"><span>${itemInfo(k).emoji} ${L.QICON[qi]}${esc(itemInfo(k).name)} ×${n}</span><span class="muted">🪙${Math.round(price(k) * L.QMUL[qi] * (k.startsWith("d:") ? life.dishBonus || 1 : 1))}/个</span><button data-l="ship" data-v="${k}" data-q="${qi}" data-n="1" class="mini">放 1 个</button>${n > 1 ? `<button data-l="ship" data-v="${k}" data-q="${qi}" data-n="${n}" class="mini">全放</button>` : ""}<button data-l="sell" data-v="${k}" data-q="${qi}" data-n="${n}" class="mini quick" title="马上到账，八折">⚡卖 🪙${fmt(Math.max(1, Math.round(n * Math.round(price(k) * L.QMUL[qi] * (k.startsWith("d:") ? life.dishBonus || 1 : 1)) * L.QUICK_MUL)))}</button></div>`).join("");
   };
   const fest = life.fest;
   modal(`<h3>📦 出货箱</h3>
-    <p class="small">放进去的东西今晚（北京时间零点）一起卖掉，下次打开时看结算。今天之内还能拿回来。${fest ? `<br><b>${fest.emoji} 今天是${esc(fest.name)}，出货多卖 ${Math.round((fest.mul - 1) * 100)}%！</b>` : ""}</p>
+    <p class="small">收购商每个整点来收一次货，下一班 <b>${pickAt(sh)}</b>（还有 ${pickMin(sh)} 分钟），收货前还能拿回来。急用钱就点 ⚡卖：马上到账，但只给八折。${fest ? `<br><b>${fest.emoji} 今天是${esc(fest.name)}，出货多卖 ${Math.round((fest.mul - 1) * 100)}%！</b>` : ""}</p>
     <div class="ship-sum">箱子里 <b>🪙 ${fmt(sh.value)}</b>　钱包 <b>🪙 ${fmt(life.coins)}</b></div>
     ${(sh.lines || []).length ? `<div class="ship-list">${sh.lines.map(binRow).join("")}</div>` : `<p class="muted small">箱子还是空的</p>`}
     <h4>🎒 背包里能卖的</h4>${ks.length ? `<div class="ship-list">${ks.map(bagRows).join("")}</div>` : `<p class="muted small">背包里没有能卖的东西，去钓鱼、种菜吧</p>`}
@@ -732,13 +737,15 @@ function shipModal() {
 let reportShown = null;
 function maybeReport() {
   const r = life && life.report;
-  if (!r || reportShown === r.day) return;
-  reportShown = r.day;
+  const rk = r && (r.slot || r.day);
+  if (!r || reportShown === rk) return;
+  reportShown = rk;
   const nm = (w) => (w === S.me() ? "你" : w === "her" ? "她" : "他");
   const lines = r.lines.slice(0, 8).map((x) => `<div class="ship-row"><span>${itemInfo(x.key).emoji} ${esc(itemInfo(x.key).name)} ×${x.n}${x.q && x.q[1] ? " 🥈" + x.q[1] : ""}${x.q && x.q[2] ? " 🥇" + x.q[2] : ""}</span><span>🪙${fmt(x.sum)}</span></div>`).join("") + (r.lines.length > 8 ? `<p class="muted small">……还有 ${r.lines.length - 8} 样</p>` : "");
   const who = ["me", "her"].filter((w) => r.by[w]).map((w) => `${nm(w)}卖了 🪙${fmt(r.by[w])}`).join(" · ");
-  const [, m, dd] = r.day.split("-");
-  card("🌙", `${Number(m)}月${Number(dd)}日的出货结算`, `<div class="ship-list">${lines}</div>${r.luck ? `<p class="first">✨ ${esc(r.luck.name)}：${esc(r.luck.line)}</p>` : ""}${r.fest ? `<p class="first">${r.fest.emoji} ${esc(r.fest.name)}：出货多卖 ${Math.round((r.fest.mul - 1) * 100)}%</p>` : ""}${r.cafe ? `<p class="first">☕ 海边咖啡馆的进账 🪙${fmt(r.cafe)}</p>` : ""}<p class="gain">+🪙 ${fmt(r.total)}</p><p class="muted small">${who}${who ? " · " : ""}钱包现在 🪙${fmt(life.coins)}</p>`);
+  const [, m, dd] = r.day.split("-"), hh = r.slot && r.slot.length > 10 ? Number(r.slot.slice(11, 13)) : null;
+  // 结算单写的是收货那一刻（这一班结束的整点）
+  card(hh == null ? "🌙" : "📦", hh == null ? `${Number(m)}月${Number(dd)}日的出货结算` : `${Number(m)}月${Number(dd)}日 ${hh} 点那班的出货结算`, `<div class="ship-list">${lines}</div>${r.luck ? `<p class="first">✨ ${esc(r.luck.name)}：${esc(r.luck.line)}</p>` : ""}${r.fest ? `<p class="first">${r.fest.emoji} ${esc(r.fest.name)}：出货多卖 ${Math.round((r.fest.mul - 1) * 100)}%</p>` : ""}${r.cafe ? `<p class="first">☕ 海边咖啡馆的进账 🪙${fmt(r.cafe)}</p>` : ""}<p class="gain">+🪙 ${fmt(r.total)}</p><p class="muted small">${who}${who ? " · " : ""}钱包现在 🪙${fmt(life.coins)}</p>`);
   api("report_seen").catch(() => {});
 }
 
