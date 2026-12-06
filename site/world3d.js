@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=40";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=41";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=40";
-import { cloudGeometry } from "./weather3d.js?v=40";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=40";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=41";
+import { cloudGeometry } from "./weather3d.js?v=41";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=41";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -199,11 +199,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`
 }
 
 const SEASON = season();
-export function createWorld({ scene, world, toon, outlined, tag }) {
+export function createWorld({ scene, world, toon, outlined, tag, models = null }) {
   const env = new THREE.Group();
   world.add(env);
   const updaters = [];
   const mk = (geo, color, line = 0.03, extra) => outlined(new THREE.Mesh(geo, toon(color, extra)), line);
+  // v41：Blender 模型（顶点色里已经烘焙了暗部）。材质色 = 白，合批时和顶点色相乘
+  const modelMat = models ? toon(0xffffff, { vertexColors: true }) : null;
+  const model = (name, cast = true) => { const m = new THREE.Mesh(models[name], modelMat); m.castShadow = cast; m.receiveShadow = true; return m; };
+  const ROCKS = ["rock_a", "rock_b", "rock_c"];
+  // 石头：模型是半径 1、平底在 y = 0；r = 半径，squash = 压扁程度（和以前 softRock 一样）
+  const rockM = (r, seed, squash = 0.75) => { const m = model(ROCKS[Math.abs(Math.round(seed * 7)) % 3], r > 0.12); m.scale.set(r, r * squash * 1.3, r); return m; };
 
   /* ------------------------------------------------------------ 地形 */
   // decor3d 下雪时会把 top.material.color 往白色插值；这里用一个"代理"颜色接住它，反推出积雪比例
@@ -221,14 +227,14 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     if (angDist(a, DOCK_A) < 0.2 || isl.riverD(x, z) < 0.8 || y > SEA_Y + 0.3) return null;
     return { x, y, z };
   };
-  const rockCols = [0xc2b6a8, 0xb3a596, 0xd0c5b8];
+  const rockCols = [0xa9b1bb, 0x9ca2ad, 0xbcc1c8]; // v40：沙滩上用偏冷的灰石头，和暖沙子拉开
   [0.9, 2.2, 3.3, 4.4, 5.6].forEach((a0, gi) => { // 5 小堆，每堆 2–3 块
     for (let k = 0; k < 2 + (gi % 2); k++) {
       const p = onBeach(a0 + k * 0.07, 0.35 + k * 0.12);
       if (!p) continue;
       const r = (k === 0 ? 0.17 : 0.09) + hash1(gi * 5 + k) * 0.06;
-      const m = mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], 0.02);
-      m.position.set(p.x, p.y + r * 0.35, p.z);
+      const m = models ? rockM(r, gi * 3 + k) : mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], ROCK_LINE, { vertexColors: true });
+      m.position.set(p.x, p.y + (models ? -0.01 : rockLift(r)), p.z);
       m.rotation.y = gi + k;
       env.add(m);
     }
@@ -268,15 +274,9 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   });
   // 海里几块大圆石（有的半露出水面），两块顶上长了苔藓
   for (const [x, z, s, moss] of [[-5.9, -2.2, 0.5, 1], [-5.4, -3.6, 0.32, 0], [4.9, -4.6, 0.45, 1], [5.8, -3.2, 0.3, 0], [-4.2, 3.9, 0.35, 0]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
-    const m = mk(softRock(s, x * 3, 0.72), 0xb5a797, 0.03);
-    m.position.set(x, SEA_Y + s * 0.12, z);
+    const m = models ? rockM(s, x * 3, 0.9) : mk(softRock(s, x * 3, 0.72), 0xa9adb3, ROCK_LINE * 1.3, { vertexColors: true });
+    m.position.set(x, SEA_Y + (models ? -s * 0.25 : s * 0.12), z);
     m.rotation.y = x;
-    if (moss) {
-      const cap = mk(new THREE.SphereGeometry(s * 0.72, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.32), 0x7cb565, 0.015);
-      cap.position.y = s * 0.72 * 0.62 - s * 0.72 * 0.95 + s * 0.5;
-      cap.scale.y = 0.8;
-      m.add(cap);
-    }
     env.add(m);
   }
 
@@ -343,7 +343,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     env.add(fringe);
     rocks.forEach(([x, y, z, nx, nz], i) => {
       const r = 0.14 + hash1(i + 0.5) * 0.12;
-      const m = mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], 0.02);
+      const m = models ? rockM(r, i + 20, 0.6) : mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], ROCK_LINE, { vertexColors: true });
       m.position.set(x - nx * r * 0.3, y, z - nz * r * 0.3);
       m.rotation.y = Math.atan2(nx, nz);
       env.add(m);
@@ -498,7 +498,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     [2.3, -5.55, "p", 1.1], [-1.1, -5.6, "p", 0.9], [-2.6, -5.4, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
-    const t = kind === "r" ? roundTree(0.48, tint ? tint[0] : 0x5cb86d, tint ? tint[1] : 0x6fcf86) : pine(1.3, 0x4fa86a);
+    const t = models && !tint ? model(kind === "r" ? ["tree_a", "tree_b", "tree_c"][Math.abs(Math.round(x * 3 + z)) % 3] : "pine")
+      : kind === "r" ? roundTree(0.48, tint ? tint[0] : 0x5cb86d, tint ? tint[1] : 0x6fcf86) : pine(1.3, 0x4fa86a);
     t.position.set(x, mainHeight(x, z) - 0.03, z);
     t.scale.setScalar(s);
     t.rotation.y = x * 3;
@@ -514,13 +515,38 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
 
   /* ------------------------------------------------------------ 码头 */
   const dock = new THREE.Group();
-  const plankMat = [0xc99a6b, 0xb88a5c];
   const len = DOCK.tip.length() - DOCK.base.length() + 0.5;
-  for (let i = 0; i < Math.round(len / 0.24); i++) {
-    const p = mk(new THREE.BoxGeometry(0.62, 0.07, 0.2), plankMat[i % 2], 0.015);
-    p.position.set(0, -0.02, 0.12 + i * 0.24);
-    p.rotation.z = (hash1(i) - 0.5) * 0.04;
-    dock.add(p);
+  // v41 木板：不描边以后木板之间分不清、显得平，所以给木板画一张木纹贴图（深色板边 + 几道木纹 + 钉子），
+  // 每块颜色略不同、高低略不齐；所有木板合成一个网格（一次绘制）
+  {
+    const c = document.createElement("canvas"); c.width = 256; c.height = 64;
+    const g = c.getContext("2d");
+    g.fillStyle = "#d9b48a"; g.fillRect(0, 0, 256, 64);
+    let sd = 5; const r = () => (sd = (sd * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 9; i++) { // 木纹：横向的波浪细线
+      const y0 = 6 + r() * 52, a = 1.5 + r() * 3, f = 0.02 + r() * 0.03, ph = r() * 6;
+      g.strokeStyle = `rgba(120,78,44,${0.18 + r() * 0.2})`; g.lineWidth = 1 + r() * 1.5;
+      g.beginPath(); for (let x = 0; x <= 256; x += 8) g.lineTo(x, y0 + Math.sin(x * f + ph) * a); g.stroke();
+    }
+    g.fillStyle = "rgba(110,70,40,.45)"; g.beginPath(); g.ellipse(70 + r() * 120, 20 + r() * 24, 7, 4, 0, 0, Math.PI * 2); g.fill(); // 木节
+    const eg = (x0, y0, x1, y1) => g.createLinearGradient(x0, y0, x1, y1);
+    let gr = eg(0, 0, 0, 64); gr.addColorStop(0, "rgba(255,240,215,.45)"); gr.addColorStop(0.12, "rgba(255,240,215,0)"); gr.addColorStop(0.82, "rgba(90,55,30,0)"); gr.addColorStop(1, "rgba(90,55,30,.75)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 64); // 上沿亮、下沿暗：木板之间有缝
+    gr = eg(0, 0, 256, 0); gr.addColorStop(0, "rgba(90,55,30,.55)"); gr.addColorStop(0.04, "rgba(90,55,30,0)"); gr.addColorStop(0.96, "rgba(90,55,30,0)"); gr.addColorStop(1, "rgba(90,55,30,.55)");
+    g.fillStyle = gr; g.fillRect(0, 0, 256, 64);
+    g.fillStyle = "#6b5a4a"; for (const x of [14, 242]) for (const y of [22, 42]) { g.beginPath(); g.arc(x, y, 2.6, 0, Math.PI * 2); g.fill(); } // 钉子
+    const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+    const geos = [], m4 = new THREE.Matrix4(), tint = [[1, 1, 1], [0.92, 0.88, 0.84], [1.04, 1.0, 0.95], [0.96, 0.93, 0.9]];
+    for (let i = 0; i < Math.round(len / 0.24); i++) {
+      const b = new THREE.BoxGeometry(0.62, 0.07, 0.21);
+      b.applyMatrix4(m4.makeRotationZ((hash1(i) - 0.5) * 0.04).setPosition(0, -0.02 + (hash1(i + 9) - 0.5) * 0.012, 0.12 + i * 0.24));
+      const t = tint[Math.floor(hash1(i * 3.3) * 4)], n = b.attributes.position.count;
+      b.setAttribute("color", new THREE.BufferAttribute(new Float32Array(Array.from({ length: n * 3 }, (_, k) => t[k % 3])), 3));
+      geos.push(b);
+    }
+    const planks = new THREE.Mesh(mergeGeometries(geos), toon(0xffffff, { map: tex, vertexColors: true }));
+    planks.receiveShadow = true;
+    dock.add(planks);
   }
   const postZ = []; for (let z = 0.5; z < len - 0.6; z += 1.1) postZ.push(z); postZ.push(len - 0.1); // v26：码头变长，柱子按间距排
   for (const s of [-1, 1]) for (const z of postZ) {
@@ -569,9 +595,10 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   grassMat.onBeforeCompile = (sh) => {
     sh.uniforms.uWind = windU;
     sh.uniforms.uSnow = snowU;
-    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <color_fragment>",
-      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.68, 1.18, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
-    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal = normalize(vNormal); // 正反面都朝上受光").replace("#include <color_fragment>",
+      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.6, 1.12, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.15, 0.72), vH * vH * 0.55);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
+    // v41：草叶的法线一律朝上（和地面一样受光）。以前用叶片自己的弯曲法线，柔和光一照一条亮一条暗，像塑料片
+    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(1.0, 0.0, 0.0);\n#endif").replace("#include <begin_vertex>", `#include <begin_vertex>
       vH = clamp(position.y / 0.3, 0., 1.);
       vec3 ip = vec3(0.);
       #ifdef USE_INSTANCING
@@ -620,7 +647,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   for (const [x, z, s] of [[-3.75, 0.35, 0.9], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-0.35, -4.0, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
     const b = new THREE.Group();
     b.userData.clusters = [];
-    for (const [dx, dy, dz, r, c] of [[0, 0.2, 0, 0.3, 0x5fae5f], [0.24, 0.14, 0.06, 0.22, 0x6fc06a], [-0.2, 0.13, 0.08, 0.2, 0x58a85a]]) {
+    if (models) b.add(model(Math.round(x * 5) % 2 ? "bush_a" : "bush_b"));
+    else for (const [dx, dy, dz, r, c] of [[0, 0.2, 0, 0.3, 0x5fae5f], [0.24, 0.14, 0.06, 0.22, 0x6fc06a], [-0.2, 0.13, 0.08, 0.2, 0x58a85a]]) {
       const m = canopyCore(toon, r, c);
       m.position.set(dx, dy, dz);
       b.add(m);
@@ -679,7 +707,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     const SEASON_TREE = { autumn: [0xe9a03b, 0xf2c14e], spring: [0xf7a8c4, 0xffc4d8] }[SEASON];
     const g = new THREE.Group();
     GROVE.forEach(([x, z, kind, s2], i) => {
-      const t = kind === "r" ? roundTree(0.5, SEASON_TREE && i % 2 ? SEASON_TREE[0] : 0x5cb86d, SEASON_TREE && i % 2 ? SEASON_TREE[1] : 0x6fcf86) : pine(1.35, 0x4fa86a);
+      const t = models && !(SEASON_TREE && i % 2) ? model(kind === "r" ? ["tree_b", "tree_a", "tree_c"][i % 3] : "pine")
+        : kind === "r" ? roundTree(0.5, SEASON_TREE && i % 2 ? SEASON_TREE[0] : 0x5cb86d, SEASON_TREE && i % 2 ? SEASON_TREE[1] : 0x6fcf86) : pine(1.35, 0x4fa86a);
       t.position.set(x, mainHeight(x, z) - 0.03, z);
       t.scale.setScalar(s2 * 1.1);
       t.rotation.y = i * 1.7;

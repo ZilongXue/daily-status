@@ -1,7 +1,7 @@
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=40";
+import { ISLE_K as K } from "./island3d.js?v=41";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -197,13 +197,22 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     } catch { catalog = catalog || {}; }
   }
 
-  function toonify(root) {
-    root.traverse((o) => {
-      if (!o.isMesh) return;
+  // v40：外部模型的节点常带缩放（有的 ×100、有的 ×0.01），描边以前按节点自己的坐标给 0.02，所以有的粗得像毛笔、有的看不见。
+  // 现在按最终摆到岛上的大小换算，所有装饰的描边都是同一个世界粗细
+  const DECOR_LINE = 0.016;
+  function toonify(root, scale = 1) {
+    root.updateMatrixWorld(true);
+    const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), rel = new THREE.Matrix4(), sv = new THREE.Vector3();
+    const meshes = [];
+    root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+    for (const o of meshes) {
       const m = Array.isArray(o.material) ? o.material[0] : o.material;
       o.material = toon(m && m.color ? m.color.getHex() : 0xffffff, m && m.map ? { map: m.map } : {});
-      if (o.geometry && o.geometry.attributes.position.count < 4000) outlined(o, 0.02);
-    });
+      if (!o.geometry || o.geometry.attributes.position.count >= 4000) continue;
+      sv.setFromMatrixScale(rel.multiplyMatrices(inv, o.matrixWorld));
+      const k = ((Math.abs(sv.x) + Math.abs(sv.y) + Math.abs(sv.z)) / 3) * scale;
+      if (k > 1e-6) outlined(o, DECOR_LINE / k);
+    }
     return root;
   }
 
@@ -220,7 +229,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     } else if (c && gltfLoader && id !== "lights") {
       try {
         const gltf = await new gltfLoader().loadAsync("vendor/decor/" + c.file);
-        const m = toonify(gltf.scene);
+        const m = toonify(gltf.scene, c.scale || 1);
         m.scale.setScalar(c.scale || 1);
         m.position.y = c.y || 0;
         m.rotation.y = c.rotY || 0;
