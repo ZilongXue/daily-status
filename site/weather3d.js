@@ -105,7 +105,7 @@ export function cloudGeometry(seed = 1, size = 1) {
     puffs.push([side * (0.42 + k * 0.32 + R() * 0.1), 0.02 + R() * 0.16 - k * 0.07, (R() - 0.5) * 0.35, 0.5 - k * 0.1 + R() * 0.06]);
   }
   puffs.push([0.18 * (R() > 0.5 ? 1 : -1), 0.38, -0.05, 0.42]);
-  const geo = new THREE.SphereGeometry(1, 56, 28);
+  const geo = new THREE.SphereGeometry(1, 40, 20); // v37：56×28 → 40×20，面数少一半，远处看不出区别
   const p = geo.attributes.position, d = new V3(), c = new V3();
   for (let i = 0; i < p.count; i++) {
     d.fromBufferAttribute(p, i).normalize();
