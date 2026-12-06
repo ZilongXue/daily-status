@@ -1,7 +1,7 @@
 // v29 核心循环的界面：技能、工坊（加工机器）、小岛复兴（心愿清单）、海边咖啡馆、金币店、节日礼物。
 // 状态都在 /life（worker/src/life.js），这里只画面板、发操作。life-ui.js 拉到新状态时会发 "nest:life"。
-import { FISH } from "./fishdata.js?v=29";
-import * as L from "./lifedata.js?v=29";
+import { FISH } from "./fishdata.js?v=30";
+import * as L from "./lifedata.js?v=30";
 
 const S = window.NEST_SOCIAL, N = window.NEST_LIFE;
 const $ = (q, el = document) => el.querySelector(q);
@@ -104,7 +104,60 @@ function pickModal(id) {
   N.modal(`<h3>${M.emoji} ${M.name}</h3><p class="muted small">能放：${M.takes}。${M.hours} 小时左右做好。</p>${rows ? `<div class="shop">${rows}</div>` : `<p class="muted">背包里没有能放进去的东西</p>`}<p><button data-l="closem">算了</button></p>`);
 }
 
+const collect = () => N.act("mcollect", {}, (j) => { S.sfx("chime"); S.burst && S.burst(); S.say(`收了 ${Object.entries(j.got).map(([k, n]) => N.chip(k, n)).join("、")} 放进背包 🎒${(j.ups || []).map((u) => ` · 🍳 料理升到 ${u.lv} 级！`).join("")}`); });
+
 /* ------------------------------------------------------------ 清单（小岛复兴 / 咖啡馆共用） */
+// 交完以后的庆祝：修好一处 / 交齐一张 / 咖啡馆盖好一期。返回 true = 已经说过了
+function giveMsg(isCafe, j) {
+  if (isCafe && j.built) {
+    const C = L.CAFE.stages[j.stage - 1];
+    N.card("☕", j.done ? "海边咖啡馆开张啦！" : `咖啡馆第 ${j.stage} 期「${C.name}」完工！`, `<p>${j.done ? "岛民们都来了，以后每天都有进账" : C.income ? `从今天起每天进账 🪙${fmt(C.income)}` : "地基打好了，岛上已经能看到工地啦"}</p><p class="gain">+${5 + j.stage * 2} ⭐</p>`);
+    S.burst && S.burst();
+    return true;
+  }
+  if (!isCafe && j.siteDone) {
+    const S0 = L.SITES[j.site];
+    N.card(S0.emoji, `${S0.name}修好啦！`, `<p>${esc(S0.perk)}</p><p class="gain">+🪙${fmt(j.reward.coins)}${j.reward.stars ? ` +${j.reward.stars} ⭐` : ""}</p><p class="muted small">回到小岛上看看，新的${S0.name}已经立起来了</p>`);
+    S.burst && S.burst();
+    return true;
+  }
+  if (!isCafe && j.boardDone) { N.card("📜", "清单交齐啦！", `<p class="gain">+🪙${fmt(j.reward.coins)}${j.reward.stars ? ` +${j.reward.stars} ⭐` : ""}</p>`); return true; }
+  return false;
+}
+// 现在能交的格子（不含金币格：金币要自己决定投多少）
+function giveList(st, which) {
+  const out = [];
+  if (!st) return out;
+  if (which !== "cafe") {
+    const open = L.SITE_ORDER.find((k) => !(st.repaired || {})[k]);
+    if (open) {
+      const S0 = L.SITES[open], W = (st.wish && st.wish[open]) || [];
+      S0.boards.forEach((B, bi) => B.need.forEach((sp, i) => { const have = (W[bi] || [])[i] || 0; if (sp.k !== "coins" && have < sp.n && canGive(st, sp) > 0) out.push({ op: "wish_give", body: { site: open, board: bi, slot: i } }); }));
+    }
+  }
+  if (which !== "wish" && st.cafe && st.cafe.stage < L.CAFE.stages.length) {
+    const stg = L.CAFE.stages[st.cafe.stage], got = st.cafe.got || [];
+    stg.need.forEach((sp, i) => { if (sp.k !== "coins" && (got[i] || 0) < sp.n && canGive(st, sp) > 0) out.push({ op: "cafe_give", body: { slot: i } }); });
+  }
+  return out;
+}
+// 走到告示板 / 咖啡馆跟前：一口气把能交的都交了（每格交到够数为止）
+let giving = false;
+async function giveAll(which) {
+  if (giving) return;
+  const list = giveList(life(), which);
+  if (!list.length) return S.say("背包里暂时没有清单上要的东西");
+  giving = true;
+  let n = 0, said = false;
+  try {
+    for (const x of list) {
+      try { const j = await N.api(x.op, x.body); n += j.gave || 0; said = giveMsg(x.op === "cafe_give", j) || said; } catch (e) { /* 前面交的可能已经把东西用掉了，跳过这一格 */ }
+    }
+  } finally { giving = false; }
+  await N.refresh();
+  S.sfx("pop");
+  if (!said) S.say(n ? `交了 ${n} 个 📜 清单又近了一步` : "没交上…再看看清单");
+}
 function canGive(st, sp) {
   if (sp.k === "coins") return st.coins;
   let n = 0;
@@ -198,7 +251,7 @@ async function onClick(ev) {
     }
     case "mpick": return pickModal(Number(d.id));
     case "mload": N.closeModal(); return N.act("mload", { id: Number(d.id), item: d.v, q: Number(d.q) }, (j) => { S.sfx("pop"); S.say(`开工啦，${hm(j.machine.done - Date.now())}后来收`); });
-    case "mcollect": return N.act("mcollect", {}, (j) => { S.sfx("chime"); S.burst && S.burst(); S.say(`收了 ${Object.entries(j.got).map(([k, n]) => N.chip(k, n)).join("、")} 放进背包 🎒${(j.ups || []).map((u) => ` · 🍳 料理升到 ${u.lv} 级！`).join("")}`); });
+    case "mcollect": return collect();
     case "wish": case "cafe": {
       const isCafe = d.loop === "cafe";
       let n;
@@ -211,24 +264,53 @@ async function onClick(ev) {
         if (!(n > 0)) return;
       }
       const body = isCafe ? { slot: Number(d.s), n } : { site: d.site, board: Number(d.b), slot: Number(d.s), n };
-      return N.act(isCafe ? "cafe_give" : "wish_give", body, (j) => {
-        S.sfx("pop");
-        if (isCafe && j.built) {
-          const C = L.CAFE.stages[j.stage - 1];
-          N.card("☕", j.done ? "海边咖啡馆开张啦！" : `咖啡馆第 ${j.stage} 期「${C.name}」完工！`, `<p>${j.done ? "岛民们都来了，以后每天都有进账" : C.income ? `从今天起每天进账 🪙${fmt(C.income)}` : "地基打好了，岛上已经能看到工地啦"}</p><p class="gain">+${5 + j.stage * 2} ⭐</p>`);
-          S.burst && S.burst();
-        } else if (!isCafe && j.siteDone) {
-          const S0 = L.SITES[j.site];
-          N.card(S0.emoji, `${S0.name}修好啦！`, `<p>${esc(S0.perk)}</p><p class="gain">+🪙${fmt(j.reward.coins)}${j.reward.stars ? ` +${j.reward.stars} ⭐` : ""}</p><p class="muted small">回到小岛上看看，新的${S0.name}已经立起来了</p>`);
-          S.burst && S.burst();
-        } else if (!isCafe && j.boardDone) {
-          N.card("📜", "清单交齐啦！", `<p class="gain">+🪙${fmt(j.reward.coins)}${j.reward.stars ? ` +${j.reward.stars} ⭐` : ""}</p>`);
-        } else S.say(`交了 ${sp.k === "coins" ? "🪙" + fmt(j.gave) : j.gave + " 个"} 📜`);
-      });
+      return N.act(isCafe ? "cafe_give" : "wish_give", body, (j) => { S.sfx("pop"); if (!giveMsg(isCafe, j)) S.say(`交了 ${sp.k === "coins" ? "🪙" + fmt(j.gave) : j.gave + " 个"} 📜`); });
     }
     case "forage": return N.act("forage", {}, (j) => { S.sfx("pop"); S.say(`在桥那头采到了 ${Object.entries(j.got).map(([k, n]) => N.chip(k, n)).join("、")} 🧺`); });
     case "fest": return N.act("fest_claim", {}, (j) => { const f = st.fest || {}; N.card(f.emoji || "🎁", `${f.name || "节日"}快乐！`, `<p>${Object.entries(j.items).map(([k, n]) => N.chip(k, n)).join(" · ")}</p><p class="gain">+${j.stars} ⭐</p>`); S.burst && S.burst(); });
   }
 }
+
+/* ------------------------------------------------------------ v30：岛上的出货箱 / 工坊 / 告示板 / 咖啡馆（loop3d.js 摆的实物） */
+const openPanel = (k) => (S.openGroupPanel ? S.openGroupPanel(k) : S.openPanel(k));
+window.NEST_LOOP = {
+  open: (id) => ({ shipbin: () => N.shipModal(), workshop: () => openPanel("workshop"), wishboard: () => openPanel("revive"), cafe: () => openPanel("dream") }[id] || (() => {}))(),
+  giveable: (st) => giveList(st, "wish").length,
+};
+window.NEST_ACTIONS = window.NEST_ACTIONS || {};
+Object.assign(window.NEST_ACTIONS, {
+  shipbin: () => {
+    const st = life(), v = (st && st.ship && st.ship.value) || 0;
+    return [{ label: v ? `📦 放东西（今晚 🪙${fmt(v)}）` : "📦 往出货箱里放东西", use: () => N.shipModal() }];
+  },
+  workshop: () => {
+    const st = life();
+    if (!st) return null;
+    const T = Date.now(), ms = st.machines || [], A = [];
+    const ready = ms.filter((m) => m.done && T >= m.done && (m.item || L.MACHINES[m.kind].auto)).length;
+    if (ready) A.push({ label: `✨ 收成品 ×${ready}`, use: collect });
+    const idle = ms.filter((m) => !m.item && !L.MACHINES[m.kind].auto && Object.keys(st.bag).some((k) => st.bag[k] > 0 && L.canProcess(m.kind, k, FISH)));
+    if (idle.length) A.push({ label: `${L.MACHINES[idle[0].kind].emoji} 放原料${idle.length > 1 ? `（空着 ${idle.length} 台）` : ""}`, use: () => pickModal(idle[0].id) });
+    A.push({ label: ms.length ? "🛠 看看工坊" : "🛠 买一台机器", use: () => openPanel("workshop") });
+    return A;
+  },
+  wishboard: () => {
+    const st = life();
+    if (!st) return null;
+    const n = giveList(st, "wish").length, A = [];
+    if (n) A.push({ label: `📜 交清单（${n} 格能交）`, use: () => giveAll("wish") });
+    A.push({ label: "📜 看小岛复兴清单", use: () => openPanel("revive") });
+    if (st.cafe && st.cafe.stage === 0) A.push({ label: "☕ 咖啡馆工程", use: () => openPanel("dream") });
+    return A;
+  },
+  cafe: () => {
+    const st = life();
+    if (!st || !st.cafe) return null;
+    const n = giveList(st, "cafe").length, A = [];
+    if (n) A.push({ label: `☕ 交材料（${n} 格能交）`, use: () => giveAll("cafe") });
+    A.push({ label: st.cafe.stage >= L.CAFE.stages.length ? "☕ 坐一会儿" : "☕ 咖啡馆进度", use: () => openPanel("dream") });
+    return A;
+  },
+});
 
 boot();

@@ -1,9 +1,9 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=29";
-import * as L from "./lifedata.js?v=29";
-import * as DB from "./derbydata.js?v=29";
+import { FISH, FISH_IDS } from "./fishdata.js?v=30";
+import * as L from "./lifedata.js?v=30";
+import * as DB from "./derbydata.js?v=30";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -63,8 +63,8 @@ function boot() {
     if (!e.target.closest("[data-species]")) return;
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
-  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, modal, card, closeModal, chip, qtag, fmt, esc, errText };
-  import("./loop-ui.js?v=29").catch((e) => console.warn("loop-ui", e));
+  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
+  import("./loop-ui.js?v=30").catch((e) => console.warn("loop-ui", e));
   refresh();
 }
 async function token() { return S.token(); }
@@ -126,7 +126,7 @@ Object.assign(window.NEST_ACTIONS, {
       : [{ label: `${want} 它想要这个（还没有）`, use: () => { visitFocus = id; S.openGroupPanel ? S.openGroupPanel("visit") : S.openPanel("visit"); renderVisit(); } }];
   },
   door: () => {
-    const A = [{ label: "🚪 进屋", use: () => enterHome() }, { label: "📦 出货箱", use: () => shipModal() }];
+    const A = [{ label: "🚪 进屋", use: () => enterHome() }];
     const ready = life && (life.machines || []).filter((m) => m.done && Date.now() >= m.done && (m.item || (L.MACHINES[m.kind] || {}).auto)).length;
     if (ready) A.push({ label: `🛠 收工坊 ×${ready}`, use: () => act("mcollect", {}, (j) => { S.sfx("chime"); S.say(`收了 ${Object.entries(j.got).map(([k, n]) => chip(k, n)).join("、")} 🎒`); }) });
     if (life && life.mailReady) A.push({ label: "📮 收信", use: () => handle("mail", {}) });
