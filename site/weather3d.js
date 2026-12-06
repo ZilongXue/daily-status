@@ -248,6 +248,8 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
   fGeo.setAttribute("position", new THREE.BufferAttribute(fPos, 3).setUsage(THREE.DynamicDrawUsage));
   const snowMat = new THREE.PointsMaterial({ size: 0.3 * Math.max(0.6, S), map: T.flake, transparent: true, opacity: 0, depthWrite: false, color: 0xffffff });
   snowMat.userData.base = snowMat.size; SNOW_MATS.add(snowMat); snowMat.size = snowMat.userData.base * snowK;
+  // v32：离镜头很近的雪花不许变成一大团：屏幕上最多约 7 像素（按设备像素比）
+  snowMat.onBeforeCompile = (sh) => { sh.vertexShader = sh.vertexShader.replace("#include <fog_vertex>", `#include <fog_vertex>\n  gl_PointSize = min(gl_PointSize, ${(7 * Math.min(3, window.devicePixelRatio || 1)).toFixed(1)});`); };
   const snow = noRay(new THREE.Points(fGeo, snowMat));
   snow.frustumCulled = false;
   snow.renderOrder = 2;

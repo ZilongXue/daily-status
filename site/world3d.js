@@ -2,10 +2,10 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=31";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=32";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=31";
-import { cloudGeometry } from "./weather3d.js?v=31";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=32";
+import { cloudGeometry } from "./weather3d.js?v=32";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -360,11 +360,14 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   shoreTex.needsUpdate = true;
   // 太阳 / 月亮在天上的"画面位置"（低低地挂在天边），海面上的倒影光带、天空里的日月都用它
   const SUN_DIR = new THREE.Vector3(-0.42, 0.26, -1).normalize();
+  const SUN_EL = { day: 0.42, dawn: 0.09, dusk: 0.08, night: 0.12 }; // 日月离海平线多高（弧度）
+  let sunEl = 0.25, sunAz = Math.atan2(SUN_DIR.x, -SUN_DIR.z);
   const seaU = {
     uT: { value: 0 }, uShore: { value: shoreTex },
     uShallow: { value: new THREE.Color(0x7ce6d8) }, uDeep: { value: new THREE.Color(0x3d9ee6) },
     uFoam: { value: new THREE.Color(0xffffff) }, uFar: { value: new THREE.Color(0xbfe8ff) },
     uSunDir: { value: SUN_DIR }, uSpec: { value: new THREE.Color(0xfff6d8) }, uSpecK: { value: 0.6 }, uGlint: { value: 0.7 },
+    uCamAz: { value: 0 }, uNear: { value: 0 },
   };
   // [浅水, 深水, 远处(=天边), 倒影颜色, 倒影强度, 闪点强度, 浪花]
   const SEA_COLS = {
@@ -376,29 +379,54 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     vertexShader: `varying vec2 vP; varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xz; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       varying vec2 vP; varying vec3 vW; uniform float uT; uniform sampler2D uShore; uniform vec3 uShallow, uDeep, uFoam, uFar;
-      uniform vec3 uSunDir, uSpec; uniform float uSpecK, uGlint;
+      uniform vec3 uSunDir, uSpec; uniform float uSpecK, uGlint, uCamAz, uNear;
+      float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      // 一格里一道细细的横向短线（长度、位置随机，慢慢一闪一闪）；thr 越小线越多
+      float dashes(vec2 g, float thr, float tt){
+        vec2 cell = floor(g), f = fract(g) - 0.5;
+        float rn = hh(cell), life = 0.5 + 0.5 * sin(tt * (0.8 + rn * 1.5) + rn * 40.0);
+        float len = (0.18 + 0.22 * hh(cell + 3.1)) * life * step(thr, rn);
+        return (1.0 - smoothstep(0.05, 0.11, abs(f.y + (hh(cell + 5.7) - 0.5) * 0.5))) * (1.0 - smoothstep(len - 0.06, len, abs(f.x + (rn - 0.5) * 0.4)));
+      }
       void main(){
         float r = length(vP), a = atan(vP.y, vP.x);
         float n = sin(vP.x*1.3 + uT*0.7)*0.5 + sin(vP.y*1.6 - uT*0.55)*0.5;
         float d = r - texture2D(uShore, vec2((a + 3.14159265) / 6.2831853, 0.5)).r;
         float depth = clamp((d + n*0.35) / 5.0, 0., 1.);
-        depth = floor(depth*4.0 + 0.5) / 4.0;             // 卡通色阶
+        depth = floor(depth*5.0 + 0.5) / 5.0;             // 卡通色阶
         vec3 col = mix(uShallow, uDeep, depth);
         float edge = 0.18 + 0.07*sin(a*9.0 + uT*1.4) + 0.04*sin(a*23.0 - uT);
         float foam = (1.0 - step(edge, d)) * step(-0.05, d); // 贴着沙滩的白浪
-        float ph = fract(uT*0.22);
-        float ring = (1.0 - step(0.045, abs(d - 0.32 - ph*1.1))) * step(0.5, fract(a*6.0/6.2832 + uT*0.05 + n*0.1)) * (1.0 - ph);
-        float glint = step(0.93, sin(vP.x*3.1 + uT*1.1 + n) * sin(vP.y*2.7 - uT*0.9)) * (1.0 - smoothstep(4., 14., d));
-        col = mix(col, uFoam, max(foam, max(ring*0.9, glint*uGlint)));
-        // 日 / 月的倒影：小浪的法线 + 反射，量化成一块块亮斑，连成一条朝着日月的光带
-        vec3 nw = normalize(vec3(cos(vP.x*2.3 + uT*1.2)*0.09 + cos(vP.y*3.1 - uT*0.8)*0.06, 1.0, cos(vP.y*2.1 + uT)*0.09 + cos((vP.x+vP.y)*2.7 - uT*1.3)*0.05));
-        vec3 R = reflect(normalize(vW - cameraPosition), nw);
-        float sp = pow(max(dot(R, uSunDir), 0.0), 40.0);
-        float streak = step(0.35, sp * (0.75 + 0.25 * sin(vP.x*9.0 + vP.y*7.0 + uT*2.0))) * step(0.0, d);
-        col = mix(col, uFar, smoothstep(10.0, 32.0, r) * 0.8);
-        col = mix(col, uSpec, streak * uSpecK);
+        // 第二道浅浪线：离岸一点、跟着呼吸一进一退
+        float ph = 0.5 + 0.5 * sin(uT * 0.8);
+        float foam2 = (1.0 - step(0.035, abs(d - 0.34 - ph * 0.22 - 0.05 * sin(a * 13.0 + uT)))) * (0.35 + 0.4 * (1.0 - ph));
+        // v32 小波纹：和画面水平方向平行的一道道短线（像手绘的水纹），每道慢慢出现、消失；远处淡掉免得闪
+        float ca = cos(uCamAz), sa = sin(uCamAz);
+        vec2 q = vec2(vP.x * ca - vP.y * sa, vP.x * sa + vP.y * ca);   // 转到"画面水平 = x"
+        q += vec2(uT * 0.08, uT * 0.03);
+        float wav = dashes(q * vec2(0.9, 2.4), 0.45, uT);
+        float camD = length(vW.xz - cameraPosition.xz);
+        wav *= (1.0 - smoothstep(8.0 + uNear * 4.0, 18.0 + uNear * 6.0, camD)) * step(0.3, d);
+        col = mix(col, uFoam, wav * 0.22 * (0.5 + 0.5 * uGlint));
+        col = mix(col, uFoam, max(foam, foam2 * step(0.0, d)));
+        // 日 / 月的倒影：一条朝着日月、碎成一片片的光带（宽一点的柔光 + 闪烁的亮片）
+        vec3 nw = normalize(vec3(cos(vP.x*2.3 + uT*1.2)*0.2 + cos(vP.y*3.1 - uT*0.8)*0.14 + cos(vP.x*7.1 - uT*2.1)*0.07, 1.0, cos(vP.y*2.1 + uT)*0.2 + cos((vP.x+vP.y)*2.7 - uT*1.3)*0.12 + cos(vP.y*6.3 + uT*1.7)*0.07));
+        vec3 V = normalize(vW - cameraPosition), R = reflect(V, nw);
+        float sd = max(dot(R, uSunDir), 0.0);
+        float soft = pow(sd, 14.0);
+        float tw = dashes(q * vec2(1.3, 4.5) + vec2(0.0, uT * 0.05), 0.25, uT * 2.5);
+        // 倒影光带：从日月正下方的海平线一直铺到镜头跟前（宽度按真实距离算，近处宽、远处窄成一条线）
+        vec2 hv = vW.xz - cameraPosition.xz, sh = normalize(uSunDir.xz);
+        float along = dot(hv, sh), lat = abs(hv.x * sh.y - hv.y * sh.x);
+        float wid = 0.9 + along * 0.05;
+        float column = step(0.0, along) * (1.0 - smoothstep(wid * 0.55, wid, lat + 0.25 * sin(along * 1.7 + uT * 1.3))) * (0.55 + 0.45 * smoothstep(0.0, 0.5, uSunDir.y < 0.3 ? 1.0 : 0.3));
+        float sparkle = tw * max(step(0.5, pow(sd, 40.0) * 1.3), column) * step(0.0, d);
+        col += uSpec * column * 0.18 * uSpecK * step(0.0, d);
+        col = mix(col, uFar, smoothstep(14.0, 40.0, r) * 0.75);
+        col += uSpec * soft * 0.16 * uSpecK;
+        col = mix(col, uSpec, sparkle * uSpecK);
         float a0 = max(foam, mix(0.42, 0.95, smoothstep(0.0, 3.0, d)));
-        gl_FragColor = vec4(col, max(streak * uSpecK, (1.0 - smoothstep(30.0, 46.0, r)) * a0));
+        gl_FragColor = vec4(col, max(sparkle * uSpecK, (1.0 - smoothstep(30.0, 46.0, r)) * a0));
       }`,
   }));
   sea.rotation.x = -Math.PI / 2;
@@ -735,26 +763,33 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   const skyU = {
     uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
     uSunDir: { value: SUN_DIR }, uDiskC: { value: new THREE.Color() }, uGlowC: { value: new THREE.Color() },
-    uDisk: { value: 0.9992 }, uMoon: { value: 0 }, uStars: { value: 0 }, uT: { value: 0 },
+    uDisk: { value: 0.9992 }, uMoon: { value: 0 }, uStars: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0.6 }, uDip: { value: 0 },
   };
   const SKY_COLS = { // 顶、中、（天边取 SEA_COLS 的远处色）、日月、光晕、日月大小
     day: [0x5aaeef, 0x9dd4ff, 0xfff8dc, 0xfff1c0, 0.9994],
-    dawn: [0x8aa0dc, 0xf3b9ae, 0xffe6b8, 0xffc49a, 0.9991],
-    dusk: [0x5560b4, 0xf09888, 0xffc48a, 0xff9a6b, 0.999],
+    dawn: [0x8aa0dc, 0xf3b9ae, 0xffe6b8, 0xffc49a, 0.9994],
+    dusk: [0x5560b4, 0xf2ae98, 0xffc48a, 0xff9a6b, 0.9994],
     night: [0x0b1032, 0x1a2156, 0xfdf6d8, 0x8f9ad8, 0.9993],
   };
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(56, 40, 20), new THREE.ShaderMaterial({
     uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: "varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
-    fragmentShader: `varying vec3 vW; uniform vec3 uTop, uMid, uHor, uSunDir, uDiskC, uGlowC; uniform float uDisk, uMoon, uStars, uT;
+    fragmentShader: `varying vec3 vW; uniform vec3 uTop, uMid, uHor, uSunDir, uDiskC, uGlowC; uniform float uDisk, uMoon, uStars, uT, uCloud, uDip;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       void main(){
         vec3 d = normalize(vW - cameraPosition);
-        float h = d.y;
+        float h = d.y + uDip; // 海面是一块有边的圆盘，镜头越高、海的边缘越往下沉，天边的颜色跟着它走
         vec3 c = mix(uHor, uMid, smoothstep(-0.01, 0.16, h));
         c = mix(c, uTop, smoothstep(0.16, 0.62, h));
         float sd = dot(d, uSunDir);
-        c += uGlowC * pow(max(sd, 0.0), 10.0) * 0.45 + uGlowC * pow(max(sd, 0.0), 80.0) * 0.35;
+        c += uGlowC * pow(max(sd, 0.0), 14.0) * 0.3 + uGlowC * pow(max(sd, 0.0), 120.0) * 0.3;
+        // v32 天边几缕薄云：被日月那边照亮（傍晚是橘粉色的）
+        float az = atan(d.z, d.x);
+        float cl = sin(az * 7.0 + 1.3) * 0.5 + sin(az * 13.0 - 0.7) * 0.3 + sin(az * 29.0 + 2.1) * 0.2;
+        float band = smoothstep(0.25, 0.75, cl) * smoothstep(0.012, 0.05, h) * (1.0 - smoothstep(0.07, 0.16, h + 0.03 * sin(az * 5.0)));
+        float band2 = smoothstep(0.4, 0.9, sin(az * 5.0 - 2.0) * 0.6 + sin(az * 17.0) * 0.4) * smoothstep(0.1, 0.14, h) * (1.0 - smoothstep(0.15, 0.2, h));
+        vec3 cc = mix(mix(uMid, vec3(1.0), 0.35), uGlowC, clamp(pow(max(sd, 0.0), 2.0) * 1.2, 0.0, 1.0));
+        c = mix(c, cc, (band * 0.75 + band2 * 0.45) * uCloud);
         float disk = smoothstep(uDisk - 0.00025, uDisk, sd);
         // 月牙：再挖掉一个错开一点的圆
         float bite = smoothstep(uDisk - 0.00025, uDisk, dot(d, normalize(uSunDir + vec3(0.016, 0.012, 0.0)))) * uMoon;
@@ -781,14 +816,15 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
 
   /* ------------------------------------------------------------ 云：蓬松的一整团（和天气里的云同一个生成器），远远地绕着岛飘 */
   const clouds = new THREE.Group();
-  const cloudMat = toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.25 });
-  for (let i = 0; i < 7; i++) {
+  // v32：不吃雾（以前远处的云被雾糊成一团团色块），抬高、放远、放大，低机位时像天边一排积云
+  const cloudMat = toon(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.25, fog: false });
+  for (let i = 0; i < 9; i++) {
     const c = new THREE.Mesh(cloudGeometry(i + 3, 1), cloudMat);
     c.raycast = () => {};
-    const a = (i / 7) * Math.PI * 2 + 0.4, R = 17 + (i % 3) * 4;
-    c.position.set(Math.cos(a) * R, 3.2 + (i % 3) * 1.1, Math.sin(a) * R);
+    const a = (i / 9) * Math.PI * 2 + 0.4, R = 24 + (i % 3) * 5;
+    c.position.set(Math.cos(a) * R, 6.5 + (i % 3) * 1.6, Math.sin(a) * R);
     c.lookAt(0, c.position.y, 0);
-    c.scale.setScalar(1.3 + (i % 2) * 0.7);
+    c.scale.set(2.4 + (i % 2) * 1.1, 1.6 + (i % 3) * 0.3, 2.4);
     clouds.add(c);
   }
   clouds.userData.dynamic = true;
@@ -863,6 +899,8 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     skyU.uTop.value.setHex(top); skyU.uMid.value.setHex(mid); skyU.uHor.value.setHex(f);
     skyU.uDiskC.value.setHex(dc); skyU.uGlowC.value.setHex(gc); skyU.uDisk.value = dk;
     skyU.uMoon.value = k === "night" ? 1 : 0;
+    skyU.uCloud.value = k === "night" ? 0.35 : k === "day" ? 0.55 : 0.9;
+    sunEl = SUN_EL[k] || SUN_EL.day; aimSun();
     skyU.uStars.value = k === "night" ? 1 : k === "dusk" ? 0.25 : 0;
     cloudMat.color.setHex(k === "night" ? 0x8c94c8 : k === "dusk" ? 0xffd6c8 : 0xffffff);
     cloudMat.emissive.setHex(k === "night" ? 0x2a3060 : 0xffffff);
@@ -962,7 +1000,15 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   const farInfo = { group: far, center: new THREE.Vector3(4 * K, 0, -15.5 * K), topY: far.userData.topY, mesh: far.children[0], radius: 3.4 };
   // v26：游戏模式镜头往下看，背景只有海，这圈云只会飘到岛上面挡住小屋，所以游戏模式里不画
   function cloudsFor(show) { clouds.visible = show; }
-  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, field: FIELD, grove: GROVE };
+  // v32：镜头朝哪边，日月就挂在那边天上偏一点（傍晚太阳贴着海平线），海面倒影光带才看得到
+  let dip = 0;
+  function aimSun() { const el = sunEl - dip, ce = Math.cos(el); SUN_DIR.set(Math.sin(sunAz) * ce, Math.sin(el), -Math.cos(sunAz) * ce); }
+  function setView(camAz, near, sunWant, k = 1, camY = 5) {
+    seaU.uCamAz.value = camAz; seaU.uNear.value = near ? 1 : 0;
+    dip = Math.atan2(Math.max(0, camY - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); if (sunWant == null) aimSun();
+    if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
+  }
+  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE };
 }
 
 function makeGull(mk) {
