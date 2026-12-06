@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=52";
-import { FISH } from "./fishdata.js?v=52";
-import { POOL, ISLE_K as K } from "./island3d.js?v=52";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=52";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=52";
+import { buildFish } from "./fishgen3d.js?v=53";
+import { FISH } from "./fishdata.js?v=53";
+import { POOL, ISLE_K as K } from "./island3d.js?v=53";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=53";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=53";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -454,8 +454,14 @@ export function createCast(ctx) {
     if (sl.state !== "idle") return null;
     // 比赛里换钓点（码头 ⇄ 水潭）：先收竿走回去，再走到新地方
     if (sl.atDock && opts.spot && (opts.spot === "pool") !== !!sl.atPool) await leaveDock(who);
+    // v53：人已经走离钓位了（还挂着"在码头"）：先收竿，再老老实实走回钓位去甩，不在草地上隔空甩
+    if (sl.atDock && !opts.derby && awayFrom(sl)) await leaveDock(who);
     if (sl.state !== "idle") return null;
     sl.state = "walking";
+    // v53 走开就收竿：abort() 一来，剩下的等待（飞竿、等咬钩、等"拉"）立刻结束
+    sl.abort = false;
+    const ab = new Promise((r) => { sl.abortNow = r; });
+    const w = (s) => Promise.race([wait(s), ab]);
     sl.local = opts.local !== false;
     sl.session = !!opts.session; // 自己点的"连续钓"：钓完站在原地等下一竿
     if (who === "her") getUp();
@@ -485,7 +491,7 @@ export function createCast(ctx) {
     sl.bob.root.scale.setScalar(sl.atPool ? 1.6 : 2.6);
     sl.rod.tip.getWorldPosition(sl.bobFrom); world.worldToLocal(sl.bobFrom);
     sl.bob.root.visible = true; sl.line.visible = true;
-    await wait(CAST_WIND + CAST_FLY);
+    await w(CAST_WIND + CAST_FLY);
     W.splash(sl.bobTo, 1.1);
     sl.landT = T; sl.nibs = [];
     sl.state = "waiting";
@@ -510,13 +516,13 @@ export function createCast(ctx) {
       if (result.error) { await wait(0.8); await endFishing(sl, opts.stay); return result; }
       const biteIn = opts.biteIn != null ? opts.biteIn : 1.6 + Math.random() * 2.4;
       planNibbles(sl, biteIn);
-      await wait(biteIn);
+      await w(biteIn);
       sl.state = "bite";
       sl.biteT = T;
       W.splash(sl.bobTo, 1);
-      if (sl.local) dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who, ...screenOf(world.localToWorld(sl.bobTo.clone())) } }));
+      if (sl.local && !sl.abort) dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who, ...screenOf(world.localToWorld(sl.bobTo.clone())) } }));
       // 等"拉"：最多 2.2 秒，不拉也会自己拉上来（差点跑了）
-      pulled = await Promise.race([new Promise((r) => { sl.pull = () => r(true); }), wait(opts.local === false ? 0.4 : 2.2).then(() => false)]);
+      pulled = await Promise.race([new Promise((r) => { sl.pull = () => r(true); }), wait(opts.local === false ? 0.4 : 2.2).then(() => false), ab.then(() => false)]);
       sl.pull = null;
       // v33 稀有以上：拉住以后进入拉竿小游戏，赢了才算钓到；没拉 = 跑了
       if (result.pending && result.land) {
@@ -567,6 +573,7 @@ export function createCast(ctx) {
     for (const d of sl.trail) d.visible = false;
     sl.glow.intensity = 0; sl.beam.visible = false;
     if (stay) { sl.state = "idle"; return; } // 比赛：竿还拿着，人留在码头
+    sl.abort = false;
     dropRod(sl);
     // v33 游戏模式里自己收竿：人就停在原地（自己用摇杆走），不再自动走回家
     if (sl.local && document.body.classList.contains("immersive")) {
@@ -595,13 +602,14 @@ export function createCast(ctx) {
     await endFishing(sl, false);
   }
   // 连续钓：本机玩家现在站在哪个钓点（"sea" 码头 / "pool" 水潭 / null）、是不是正忙着、收竿回家
-  const sessionSlots = () => slotList.filter((sl) => sl.session && sl.local && sl.atDock);
+  // （走开收竿中的不算：钓鱼按钮马上让位给岛上的互动按钮）
+  const sessionSlots = () => slotList.filter((sl) => sl.session && sl.local && sl.atDock && !sl.abort);
   function localSpot() { const sl = sessionSlots()[0]; return sl ? (sl.atPool ? "pool" : "sea") : null; }
   function localBusy() { return slotList.some((sl) => sl.local && sl.state !== "idle"); }
   function leaveLocal() { return Promise.all(sessionSlots().map((sl) => leaveDock(sl.actor))); }
   // 镜头对准哪：有人在水潭钓 → 水潭；码头上有人 → 码头
   function fishFocus() {
-    const on = slotList.filter((sl) => sl.state !== "idle" || sl.atDock);
+    const on = slotList.filter((sl) => (sl.state !== "idle" || sl.atDock) && !sl.abort);
     if (!on.length) return null;
     return on.every((sl) => sl.atPool) ? "pool" : "dock";
   }
@@ -621,6 +629,21 @@ export function createCast(ctx) {
     kingShadow.position.set(c.x + Math.cos(a) * r, SEA_Y + 0.02, c.z + Math.sin(a) * r);
     kingShadow.rotation.z = -a - Math.PI / 2;
     if (kingOn && t > kingSplash) { W.splash(kingShadow.position.clone(), 1.2); kingSplash = t + 2.5 + Math.random() * 2; }
+  }
+  // v53 走开就收竿：自己连续钓时用摇杆走离钓位，竿收起来、钓鱼按钮让给岛上的互动；
+  // 还在飞竿 / 等鱼时走开 = 马上收线（已经抽到的普通鱼照样拉上来，稀有鱼没拉住就跑了）
+  const WALK_AWAY = 1.6;
+  const posOf = (sl) => (sl.actor === "her" ? herPos() : dinoPos());
+  function awayFrom(sl) { const p = posOf(sl); return Math.hypot(p.x - sl.stand.x, p.z - sl.stand.z) > WALK_AWAY; }
+  function walkAwayTick() {
+    for (const sl of slotList) {
+      if (!sl.session || !sl.local || !sl.atDock || sl.abort || !awayFrom(sl)) continue;
+      if (sl.state === "idle") { leaveDock(sl.actor); dispatchEvent(new CustomEvent("nest:fish-walkaway", { detail: { who: sl.actor } })); }
+      else if (sl.state === "casting" || sl.state === "waiting" || sl.state === "bite") {
+        sl.abort = true; if (sl.abortNow) sl.abortNow();
+        dispatchEvent(new CustomEvent("nest:fish-walkaway", { detail: { who: sl.actor, mid: true } }));
+      }
+    }
   }
   function pull() { for (const sl of slotList) if (sl.pull && sl.local) { sl.pull(); return true; } return false; }
 
@@ -935,6 +958,7 @@ export function createCast(ctx) {
 
     // ---- 钓鱼
     for (const sl of slotList) updateSlot(sl, t, cameraLocal);
+    walkAwayTick();
 
     // ---- 浅水区的鱼
     schoolTick(t);
