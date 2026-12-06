@@ -1,9 +1,9 @@
-// v41 Blender 做的模型（树、松树、灌木、石头；v44 加小木屋、码头）：顶点色 = 底色 × 烘焙的环境光遮蔽（缝隙、树冠底下提前算好的暗部）。
+// v41 Blender 做的模型（树、松树、灌木、石头；v44 加小木屋、码头；v47 加花草）：顶点色 = 底色 × 烘焙的环境光遮蔽（缝隙、树冠底下提前算好的暗部）。
 // 生成脚本在 tools/blender/（assets.py、house.py）。启动时先加载（共约 0.7 MB），失败就退回代码拼的模型。
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "cabin", "dock"];
+const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft"];
 export async function loadIsleModels(v = "") {
   const L = new GLTFLoader(), out = {};
   await Promise.all(NAMES.map(async (n) => {

@@ -188,7 +188,7 @@ export const BOOK_MILESTONES = [
   { n: 40, reward: { egg: "star" }, text: "一颗星星花纹的蛋" },
   { n: 50, reward: { stars: 50 }, text: "50 颗星星" },
   { n: 60, reward: { pet: "starpuff" }, text: "一只闪光的星星团子" },
-  { n: 80, reward: { stars: 80 }, text: "80 颗星星" }, // v47：图鉴扩到 137 种
+  { n: 80, reward: { stars: 80 }, text: "80 颗星星" }, // v48：图鉴扩到 137 种
   { n: 100, reward: { stars: 100 }, text: "100 颗星星" },
   { n: 120, reward: { stars: 150 }, text: "150 颗星星" },
 ];

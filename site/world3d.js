@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=47";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=48";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=47";
-import { cloudGeometry } from "./weather3d.js?v=47";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=47";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=48";
+import { cloudGeometry } from "./weather3d.js?v=48";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=48";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -611,7 +611,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       transformed.z += cos(uWind*1.5 + ip.z*1.9) * hh*hh * 0.02;`);
   };
   const TUFTS = 1700; // v37：草密一点，一丛 5 片
-  const grass = new THREE.InstancedMesh(tuftGeo, grassMat, TUFTS);
+  // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
+  const grass = new THREE.InstancedMesh(models && models.grass_tuft ? models.grass_tuft : tuftGeo, grassMat, TUFTS);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const gc = [0x63b45a, 0x72c264, 0x84cc6c, 0x58a852, 0x8fd073].map((c) => new THREE.Color(c));
   let n = 0, seed = 1;
@@ -675,7 +676,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     const cupG = new THREE.SphereGeometry(0.06, 9, 7, 0, Math.PI * 2, 0, Math.PI * 0.62); cupG.scale(1, 1.25, 1); cupG.translate(0, 0.25, 0);
     const leafG = new THREE.SphereGeometry(0.05, 6, 5); leafG.scale(0.45, 1.5, 0.2); leafG.translate(0, 0.07, 0.02);
     const n = ROWS.length * PER;
-    const stems = new THREE.InstancedMesh(stemG, toon(0x5fae55), n), cups = new THREE.InstancedMesh(cupG, toon(0xffffff), n), lvs = new THREE.InstancedMesh(leafG, toon(0x6fbf5e), n);
+    // v47：有 Blender 郁金香（三内三外六片杯形花瓣、两片长叶）就用它
+    const TM = models && models.tu_cup ? models : null, vc = TM ? { vertexColors: true } : undefined;
+    const stems = new THREE.InstancedMesh(TM ? TM.tu_stem : stemG, toon(0x5fae55, vc), n), cups = new THREE.InstancedMesh(TM ? TM.tu_cup : cupG, toon(0xffffff, vc), n), lvs = new THREE.InstancedMesh(TM ? TM.tu_leaf : leafG, toon(0x6fbf5e, vc), n);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), ps = new THREE.Vector3(), sc = new THREE.Vector3(), cc = new THREE.Color();
     let i = 0;
     ROWS.forEach((col, r) => {
