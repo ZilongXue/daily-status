@@ -1,11 +1,11 @@
-# main 上 worker/ 有改动时自动部署 Cloudflare Worker（nest-api @ api.hizilo.com）。
+# main 上 worker/（或者 worker 引用的 site/ 数据文件）有改动时自动部署 Cloudflare Worker（nest-api @ api.hizilo.com）。
 # 需要仓库 secrets：CLOUDFLARE_API_TOKEN（用 "Edit Cloudflare Workers" 模板建）、CLOUDFLARE_ACCOUNT_ID。
 # Worker 自己的密钥（ACCESS_HASH、VAPID_PRIVATE_JWK）已经存在 Cloudflare 上，部署不会动它们。
 name: 部署 Worker
 on:
   push:
     branches: [main]
-    paths: ["worker/**"]
+    paths: ["worker/**", "site/fishdata.js", "site/lifedata.js", "site/derbydata.js"]
   workflow_dispatch:
 concurrency:
   group: worker-deploy

@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=50";
-import { FISH } from "./fishdata.js?v=50";
-import { POOL, ISLE_K as K } from "./island3d.js?v=50";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=50";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=50";
+import { buildFish } from "./fishgen3d.js?v=51";
+import { FISH } from "./fishdata.js?v=51";
+import { POOL, ISLE_K as K } from "./island3d.js?v=51";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=51";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=51";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -746,13 +746,13 @@ export function createCast(ctx) {
 
   /* ------------------------------------------------------------ 浅水区游泳的鱼（钓到过的鱼都会在这里） */
   const swimmers = [];
-  // v15：60 种鱼。海里的（码头 / 远洋）在浅水区绕岛游，水潭的在水潭里打转；传说级和物件不出来
+  // v15：60 种鱼（v50：137 种）。海里的（码头 / 远洋）在浅水区绕岛游，水潭的在水潭里打转；传说级和物件不出来
   const swimOk = (id) => FISH[id] && FISH[id].kind === "fish" && FISH[id].rarity !== "legend" && id !== "mermaid";
   function addSwimmer(id) {
     if (!swimOk(id) || swimmers.filter((s) => s.id === id).length >= 2) return;
     const inPool = FISH[id].spot === "pool";
     if (inPool ? swimmers.filter((s) => s.pool).length >= 4 : swimmers.filter((s) => !s.pool).length >= 14) return;
-    const it = buildFish(id, { toon, outlined });
+    const it = buildFish(id, { toon, outlined, lod: "low" }); // v50：海里游的鱼用低细节模型
     it.root.scale.setScalar(inPool ? 0.42 : id === "whale" ? 1.6 : 1.1);
     it.root.traverse((o) => { o.raycast = () => {}; });
     world.add(it.root);
@@ -847,7 +847,7 @@ export function createCast(ctx) {
     let y = 0, sx = 1, sy = 1, rx = 0, rz = 0, ry = 0;
     if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12)) * 0.12; rz = Math.sin(t * 12) * 0.08; }
     else if (sleepy) { const b = Math.sin(t * 1.5) * 0.5 + 0.5; sy = 0.95 + b * 0.04; rx = S.inBed ? 0 : 0.35; }
-    else if (S.mood === "happy") { const p = (t * 1.2) % 1; y = Math.max(0, Math.sin(p * Math.PI)) * 0.25; }
+    else if (S.mood === "happy") { rz = Math.sin(t * 2) * 0.07; sy = 1 + Math.sin(t * 4) * 0.02; } // v47：开心不再原地蹦，轻轻晃 + 呼吸
     else if (S.mood === "tired" || S.mood === "sleepy") { rx = 0.12; sy = 0.95 + Math.sin(t * 1.4) * 0.02; }
     else if (S.mood === "angry") { const b = Math.sin(t * 9) * 0.5 + 0.5; sx = 1.05 + b * 0.03; sy = 0.97; }
     else { rz = Math.sin(t * 1.7) * 0.05; sy = 1 + Math.sin(t * 3.4) * 0.015; }
@@ -876,13 +876,14 @@ export function createCast(ctx) {
       else if (act === "give" || (act === "kiss" && i === 1)) { z = s * 0.6; x = -1.2; }
       else if (act === "poke" && i === 1) { z = 0.8; x = -1.3 + Math.sin(since * 20) * 0.2; }
       else if ((SLOTS.her.atDock || (busyFishing("her") && SLOTS.her.state !== "walking")) && i === 1) { z = 0.5; x = -0.6; }
-      else if (S.mood === "happy" && !sleepy) { z = base + s * (0.25 + Math.sin(t * 7 + i) * 0.2); }
+      else if (S.mood === "happy" && !sleepy && her.walking) { z = base + s * (0.25 + Math.sin(t * 7 + i) * 0.2); }
+      else if (S.mood === "happy" && !sleepy) { z = base + s * (0.12 + Math.sin(t * 2 + i) * 0.06); } // v47：站着手轻轻摆
       if (S.riding && !act) return;
       a.rotation.z = lerp(a.rotation.z, z, 0.3);
       a.rotation.x = lerp(a.rotation.x, x, 0.3);
     });
     // 头：看镜头，偶尔歪头；想你的时候看恐龙
-    let yawT = Math.sin(t * 0.45) * 0.2;
+    let yawT = !her.walking && window.NEST_IDLE_LOOK ? window.NEST_IDLE_LOOK(t + 3, 0.2) : Math.sin(t * 0.45) * 0.2; // v47：站着偶尔张望
     if (S.mood === "miss" && !S.busy) {
       const lp = K.body.worldToLocal(dino.root().getWorldPosition(new THREE.Vector3()));
       yawT = Math.max(-0.8, Math.min(0.8, Math.atan2(lp.x, lp.z)));
