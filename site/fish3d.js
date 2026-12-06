@@ -203,10 +203,11 @@ function addSparkles(o, n, rad, color = 0xfff6b0, seed = 3) {
 // 半透明的东西（水母、玻璃瓶）：描边放到透明队列里、排在本体之后，就只在轮廓上可见
 function glassy(mesh, outlined, line) {
   mesh.renderOrder = 2;
+  const n = mesh.children.length;
   outlined(mesh, line);
-  const ol = mesh.children[mesh.children.length - 1];
-  ol.material.transparent = true;
-  ol.renderOrder = 3;
+  // v41 起默认不描边（outlined 什么都不加），这时没有描边网格可调；以前这里会抛错，害得图鉴缩略图整批画不出来、全退回 🐟
+  const ol = mesh.children.length > n ? mesh.children[mesh.children.length - 1] : null;
+  if (ol && ol.material) { ol.material.transparent = true; ol.renderOrder = 3; }
   return mesh;
 }
 
