@@ -1,7 +1,7 @@
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=43";
+import { ISLE_K as K } from "./island3d.js?v=46";
 
 export const HOME = { x: -0.7 * K, z: -4.45 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
@@ -36,7 +36,7 @@ export function glowSprite(color = 0xffc870, size = 1) {
   return s;
 }
 
-export function buildHome({ toon, outlined, heightAt, tag }) {
+export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   const mk = (geo, color, line = 0.025, extra) => outlined(new THREE.Mesh(geo, toon(color, extra)), line);
   const root = new THREE.Group();
   const y0 = heightAt(HOME.x, HOME.z);
@@ -102,7 +102,7 @@ export function buildHome({ toon, outlined, heightAt, tag }) {
   house.add(heart);
   // 窗户：白天是淡蓝玻璃，晚上亮暖黄灯（发光 + 光晕）
   const winMat = new THREE.MeshToonMaterial({ color: 0xcfeaff, gradientMap: toon(0xffffff).gradientMap, emissive: 0xffc35a, emissiveIntensity: 0 });
-  const windows = [];
+  const windows = [], winStatic = [];
   const addWindow = (x, y, z, ry) => {
     const g = new THREE.Group();
     const frame = mk(new THREE.BoxGeometry(0.24, 0.24, 0.035), 0xffffff, 0.012);
@@ -111,16 +111,17 @@ export function buildHome({ toon, outlined, heightAt, tag }) {
     const barH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 0.045), toon(0xffffff));
     glass.userData.dynamic = true;
     g.add(frame, glass, barV, barH);
+    winStatic.push(frame, barV, barH);
     g.position.set(x, y, z);
     g.rotation.y = ry;
     // 窗台花箱
     const box = mk(new THREE.BoxGeometry(0.26, 0.06, 0.07), 0xb07e52, 0.01);
     box.position.set(0, -0.15, 0.04);
-    g.add(box);
+    g.add(box); winStatic.push(box);
     [0xff8fab, 0xffd166, 0xc3a6ff].forEach((c, i) => {
       const f = mk(new THREE.SphereGeometry(0.03, 8, 6), c, 0.006);
       f.position.set(-0.07 + i * 0.07, -0.1, 0.05);
-      g.add(f);
+      g.add(f); winStatic.push(f);
     });
     const glow = glowSprite(0xffc35a, 0.75);
     glow.position.set(0, 0, 0.12);
@@ -144,6 +145,16 @@ export function buildHome({ toon, outlined, heightAt, tag }) {
   lanternGlow.position.copy(lanternBulb.position);
   house.add(lanternPole, lanternBulb, lanternGlow);
 
+  // v44：Blender 做的小木屋（瓦片屋顶、木框架、砖烟囱、木板门、花箱，暗部烘焙在顶点色里）替换上面拼的静态部分；
+  // 玻璃（夜里亮）、光晕、灯泡还是这里的
+  if (models && models.cabin) {
+    for (const o of [...house.children]) if (!o.isGroup && o !== lanternBulb && o !== lanternGlow) house.remove(o);
+    for (const o of winStatic) o.parent.remove(o);
+    const m = new THREE.Mesh(models.cabin, toon(0xffffff, { vertexColors: true }));
+    m.castShadow = m.receiveShadow = true;
+    house.add(m);
+    chimTop.position.y = 1.53;
+  }
   house.position.set(HOME.x, y0 - 0.02, HOME.z);
   house.rotation.y = HOME.rotY;
   house.scale.setScalar(HOME.s);

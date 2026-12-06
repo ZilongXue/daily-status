@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=43";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=46";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=43";
-import { cloudGeometry } from "./weather3d.js?v=43";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=43";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=46";
+import { cloudGeometry } from "./weather3d.js?v=46";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=46";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -509,7 +509,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   }
 
   /* ------------------------------------------------------------ 高台上的小木屋 + 木梯 + 踏脚石（home3d.js） */
-  const home = buildHome({ toon, outlined, heightAt: mainHeight, tag });
+  const home = buildHome({ toon, outlined, heightAt: mainHeight, tag, models });
   env.add(home.root);
   updaters.push((t, dt) => home.update(t, dt));
 
@@ -518,6 +518,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const len = DOCK.tip.length() - DOCK.base.length() + 0.5;
   // v41 木板：不描边以后木板之间分不清、显得平，所以给木板画一张木纹贴图（深色板边 + 几道木纹 + 钉子），
   // 每块颜色略不同、高低略不齐；所有木板合成一个网格（一次绘制）
+  // v44：木板下面的结构（纵梁、带青苔和绳圈的桩、斜撑）和尽头的绳卷、小木桶、灯杆用 Blender 做的模型
+  if (models && models.dock) dock.add(model("dock"));
   {
     const c = document.createElement("canvas"); c.width = 256; c.height = 64;
     const g = c.getContext("2d");
@@ -549,7 +551,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     dock.add(planks);
   }
   const postZ = []; for (let z = 0.5; z < len - 0.6; z += 1.1) postZ.push(z); postZ.push(len - 0.1); // v26：码头变长，柱子按间距排
-  for (const s of [-1, 1]) for (const z of postZ) {
+  if (!(models && models.dock)) for (const s of [-1, 1]) for (const z of postZ) {
     const post = mk(new THREE.CylinderGeometry(0.05, 0.06, 1.6, 7), 0x9a6f4a, 0.015);
     post.position.set(s * 0.3, -0.75, z);
     dock.add(post);
@@ -564,7 +566,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const lGlow = glowSprite(0xffc870, 1.1);
   lGlow.position.y = 0.58;
   lBox.userData.dynamic = true;
-  lantern.add(lPole, lBox, lLight, lGlow);
+  lantern.add(...(models && models.dock ? [] : [lPole]), lBox, lLight, lGlow);
   lantern.position.set(0.3, 0, len - 0.1);
   dock.add(lantern);
   dock.position.copy(DOCK.base);

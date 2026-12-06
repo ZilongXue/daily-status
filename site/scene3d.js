@@ -4,19 +4,19 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildPet, SPECIES } from "./pet3d.js?v=43";
-import { buildDino } from "./dino3d.js?v=43";
-import { createDecor, encodePos } from "./decor3d.js?v=43";
-import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=43";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=43";
-import { setAmbient, ambientFx } from "./ambient.js?v=43";
-import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K } from "./island3d.js?v=43";
+import { buildPet, SPECIES } from "./pet3d.js?v=46";
+import { buildDino } from "./dino3d.js?v=46";
+import { createDecor, encodePos } from "./decor3d.js?v=46";
+import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=46";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=46";
+import { setAmbient, ambientFx } from "./ambient.js?v=46";
+import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K } from "./island3d.js?v=46";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildNav } from "./navgrid.js?v=43";
-import { createBatcher } from "./batch3d.js?v=43";
-import { loadIsleModels } from "./models3d.js?v=43";
-import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=43";
-import { glowSprite, season, HOME } from "./home3d.js?v=43";
+import { buildNav } from "./navgrid.js?v=46";
+import { createBatcher } from "./batch3d.js?v=46";
+import { loadIsleModels } from "./models3d.js?v=46";
+import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=46";
+import { glowSprite, season, HOME } from "./home3d.js?v=46";
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -125,7 +125,7 @@ scene.add(world);
 const tappables = [];
 const tag = (obj, what) => { obj.traverse((o) => { o.userData.what = what; }); tappables.push(obj); return obj; };
 // v41：先加载 Blender 做的树 / 石头（?nomodels 用回代码拼的，方便对比）
-const ISLE_MODELS = params.has("nomodels") ? null : await loadIsleModels("?v=43").catch((e) => { console.warn("models", e); return null; });
+const ISLE_MODELS = params.has("nomodels") ? null : await loadIsleModels("?v=46").catch((e) => { console.warn("models", e); return null; });
 const W = createWorld({ scene, world, toon, outlined, tag, models: ISLE_MODELS });
 { const sp = W.splash; W.splash = (p, big) => { sp(p, big); ambientFx("plop"); }; } // v32：浮漂落水 / 点海面时"咚"一声
 // 寻路网格（v19）：空闲时分批算好；算好之前角色还是老办法（中间那块平地上直线走）
@@ -603,15 +603,15 @@ const ISLE_DECOR = {
 };
 async function buildIsleDecor(id) {
   const k = ISLE_DECOR[id];
-  if (k === "jp") return (await import("./sakura3d.js?v=43")).buildJapanDecor(id, { toon, outlined });
-  if (k === "snow") return (await import("./snow3d.js?v=43")).buildWinterDecor(id, { toon, outlined });
-  return (await import("./volcano3d.js?v=43")).buildTikiDecor(id, { toon, outlined });
+  if (k === "jp") return (await import("./sakura3d.js?v=46")).buildJapanDecor(id, { toon, outlined });
+  if (k === "snow") return (await import("./snow3d.js?v=46")).buildWinterDecor(id, { toon, outlined });
+  return (await import("./volcano3d.js?v=46")).buildTikiDecor(id, { toon, outlined });
 }
 const REVIVE = new Set(["greenhouse", "workshop", "lighthouse", "stone_bridge", "cafe_site", "cafe"]); // v29 小岛复兴 / 咖啡馆
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id) || !!ISLE_DECOR[id] || REVIVE.has(id),
-  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=43")).buildReviveDecor(id, { toon, outlined })
-    : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=43")).buildGachaDecor(id, { toon, outlined })),
+  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=46")).buildReviveDecor(id, { toon, outlined })
+    : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=46")).buildGachaDecor(id, { toon, outlined })),
 } });
 
 /* ---------------------------------------------------------------- state from data */
@@ -702,6 +702,7 @@ renderer.domElement.addEventListener("pointermove", (e) => {
 renderer.domElement.addEventListener("pointerleave", () => { pointer.active = false; });
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (edit) { editDown(e); return; }
+  if (touches.size > 1) return; // v44：第二根手指不算点按
   downAt = [e.clientX, e.clientY];
   const r = renderer.domElement.getBoundingClientRect();
   pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
@@ -720,39 +721,79 @@ const ZOOM_MIN = 0.38, ZOOM_MAX = 1.2;
 const touches = new Map();
 let pinch = null;
 const setZoom = (z) => { userZoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, z)); if (userZoom < 0.98) { controls.autoRotate = false; clearTimeout(resumeTimer); } };
+// v44/v46 游戏模式双摇杆（手游标准操作）：屏幕左半边按下拖 = 浮动摇杆走路，右半边按下拖 = 转视角（左右转身、上下抬头低头），
+// 两只手可以同时用。哪根手指干什么在按下时按左右半边定死，不会因为先后顺序把摇杆弹到右手下面。
+// 一边已经有手指占着时，同一边再按的那根改当另一种用。两根手指同时按下、一起动 = 捏合缩放 + 两指一起挪转视角。
+// 手动转过以后，走路时"自动转到身后"先停 2.5 秒，再慢慢恢复。单指点按（不拖）照旧是点按交互。
+let look = null, lookAt = 0, pitchAdj = 0;
+const LOOK_YAW = Math.PI * 1.15, LOOK_PITCH = 1.6; // 拖过一整个屏幕宽 ≈ 转 207°；拖过一整个屏幕高 ≈ 抬 / 低 92°
+const lookOk = () => gameOn() && !edit && !mapMode && !(life3d && life3d.inside()) && !document.body.classList.contains("photo-on");
+function lookBy(dx, dy) {
+  const w = host.clientWidth || 400, h = host.clientHeight || 700;
+  gameYaw -= (dx / w) * LOOK_YAW; // 往右拖 = 往右看
+  pitchAdj = Math.max(-0.45, Math.min(0.22, pitchAdj - (dy / h) * LOOK_PITCH)); // 往上拖 = 抬头往远处看（镜头放低）
+  lookAt = performance.now();
+  viewTarget = null; if (followWho) { followWho = null; syncViewBtns(null); }
+}
+const STICK_R = 56; // 拖多远算推满（像素）
+let dragPan = null, stick = null;
 renderer.domElement.addEventListener("pointerdown", (e) => {
   touches.set(e.pointerId, [e.clientX, e.clientY]);
-  if (touches.size === 2) {
+  if (!lookOk()) { // 普通模式：双指捏缩放 + 两指一起挪平移
+    if (touches.size === 2) {
+      const [a, b] = [...touches.values()];
+      pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z0: userZoom, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], game: false, mode: "two" };
+      clearTimeout(holdTimer); stopHold(); downAt = null;
+    }
+    return;
+  }
+  if (e.pointerType === "mouse") { if (e.button === 0 && !e.shiftKey) dragPan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false }; return; } // 电脑：左键拖走路，右键拖转视角
+  if (touches.size > 1) { clearTimeout(holdTimer); stopHold(); downAt = null; }
+  if (pinch) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  const right = e.clientX > r.left + r.width / 2;
+  const asLook = () => { look = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, on: false }; };
+  const asMove = () => { dragPan = { id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false }; };
+  if (right ? !look : !dragPan) (right ? asLook : asMove)();
+  else if (right ? !dragPan : !look) (right ? asMove : asLook)();
+  // 两根手指都刚按下、都还没开始拖：先当成可能的捏合，等动起来再分
+  if (touches.size === 2 && !(dragPan && dragPan.on) && !(look && look.on)) {
     const [a, b] = [...touches.values()];
-    pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z0: userZoom, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
-    clearTimeout(holdTimer); stopHold(); downAt = null;
+    pinch = { d0: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, z0: userZoom, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], game: true, mode: null, p0: new Map(touches) };
   }
 }, true);
 renderer.domElement.addEventListener("pointermove", (e) => {
   if (!touches.has(e.pointerId)) return;
   touches.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pinch && touches.size >= 2) {
+  if (pinch && !pinch.mode && touches.size === 2) {
+    // 只有一根在动 = 各干各的（摇杆 / 转视角）；两根一起动 = 捏合 / 两指转
+    const mv = [...pinch.p0].map(([id, p0]) => { const q = touches.get(id) || p0; return Math.hypot(q[0] - p0[0], q[1] - p0[1]); });
+    if (Math.max(...mv) < 10) return;
+    if (Math.min(...mv) < 5) pinch = null;
+    else { pinch.mode = "two"; dragPan = null; look = null; endStick(); }
+  }
+  if (pinch && pinch.mode && touches.size >= 2) {
     const [a, b] = [...touches.values()];
     setZoom(pinch.z0 * pinch.d0 / (Math.hypot(a[0] - b[0], a[1] - b[1]) || 1));
-    // 两指一起挪 = 平移镜头
+    // 两指一起挪 = 平移镜头（游戏模式里 = 转视角）
     const c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
-    panBy(c[0] - pinch.c[0], c[1] - pinch.c[1]);
+    if (pinch.game) lookBy(c[0] - pinch.c[0], c[1] - pinch.c[1]); else panBy(c[0] - pinch.c[0], c[1] - pinch.c[1]);
     pinch.c = c;
+    return;
+  }
+  if (look && look.id === e.pointerId && !pinch) {
+    if (!look.on) {
+      if (Math.hypot(e.clientX - look.x0, e.clientY - look.y0) < 8) return;
+      look.on = true; clearTimeout(holdTimer); stopHold(); downAt = null;
+    }
+    lookBy(e.clientX - look.x, e.clientY - look.y); look.x = e.clientX; look.y = e.clientY;
   }
 });
-// 游戏模式（v26）：单指（或鼠标左键）在屏幕上任意地方按住拖 = 浮动摇杆，按下的地方就是摇杆中心，往哪拖就往哪走；
-// 松手停下。以前单指拖是"看看别处"，现在看别处用两指拖（或者 🗺 地图）；电脑上右键拖照旧平移。
-const STICK_R = 56; // 拖多远算推满（像素）
-let dragPan = null, stick = null;
-renderer.domElement.addEventListener("pointerdown", (e) => {
-  dragPan = gameOn() && !edit && !mapMode && !(life3d && life3d.inside()) && !document.body.classList.contains("photo-on") && (e.pointerType !== "mouse" || (e.button === 0 && !e.shiftKey)) ? { id: e.pointerId, x0: e.clientX, y0: e.clientY, on: false } : null;
-}, true);
 renderer.domElement.addEventListener("pointermove", (e) => {
-  if (!dragPan || dragPan.id !== e.pointerId) return;
-  if (touches.size > 1 || pinch) { endStick(); dragPan = null; return; }
+  if (!dragPan || dragPan.id !== e.pointerId || pinch) return;
   const dx = e.clientX - dragPan.x0, dy = e.clientY - dragPan.y0;
   if (!dragPan.on && Math.hypot(dx, dy) < 10) return;
-  if (!dragPan.on) { dragPan.on = true; clearTimeout(holdTimer); stopHold(); }
+  if (!dragPan.on) { dragPan.on = true; clearTimeout(holdTimer); stopHold(); downAt = null; }
   const l = Math.hypot(dx, dy), k = l > STICK_R ? STICK_R / l : 1;
   stick = { x: (dx * k) / STICK_R, y: -(dy * k) / STICK_R };
   dispatchEvent(new CustomEvent("nest:stick", { detail: { on: true, x0: dragPan.x0, y0: dragPan.y0, dx: dx * k, dy: dy * k } }));
@@ -765,16 +806,20 @@ function endStick() {
 }
 addEventListener("pointerup", (e) => { if (dragPan && dragPan.id === e.pointerId) { dragPan = null; endStick(); } });
 addEventListener("pointercancel", (e) => { if (dragPan && dragPan.id === e.pointerId) { dragPan = null; endStick(); } });
-addEventListener("nest:view", () => { dragPan = null; endStick(); });
+addEventListener("nest:view", () => { dragPan = null; look = null; pinch = null; endStick(); });
 // 鼠标右键 / Shift + 左键拖 = 平移（电脑上）
 let mousePan = null;
 renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
 renderer.domElement.addEventListener("pointerdown", (e) => {
   if (e.pointerType === "mouse" && (e.button === 2 || e.shiftKey)) { mousePan = [e.clientX, e.clientY]; controls.enabled = false; downAt = null; }
 }, true);
-addEventListener("pointermove", (e) => { if (mousePan) { panBy(e.clientX - mousePan[0], e.clientY - mousePan[1]); mousePan = [e.clientX, e.clientY]; } });
+addEventListener("pointermove", (e) => { if (mousePan) { const dx = e.clientX - mousePan[0], dy = e.clientY - mousePan[1]; if (lookOk()) lookBy(dx, dy); else panBy(dx, dy); mousePan = [e.clientX, e.clientY]; } }); // v44：游戏模式里右键拖 = 转视角
 addEventListener("pointerup", () => { if (mousePan) { mousePan = null; if (!edit) controls.enabled = true; } });
-const liftTouch = (e) => { touches.delete(e.pointerId); if (pinch) { downAt = null; if (touches.size < 2) pinch = null; } };
+const liftTouch = (e) => {
+  touches.delete(e.pointerId);
+  if (look && look.id === e.pointerId) { if (look.on) { lookAt = performance.now(); downAt = null; } look = null; }
+  if (pinch) { downAt = null; if (touches.size < 2) pinch = null; }
+};
 renderer.domElement.addEventListener("pointerup", liftTouch, true);
 renderer.domElement.addEventListener("pointercancel", liftTouch, true);
 renderer.domElement.addEventListener("wheel", (e) => {
@@ -1379,7 +1424,7 @@ function clearPh(t, th, dist, ph) {
 let snowSet = -1;
 function setFov(want, dt) {
   const sk = want === TP_FOV ? 0.7 : 1;
-  if (sk !== snowSet) { snowSet = sk; import("./weather3d.js?v=43").then((m) => m.setSnowScale(snowSet)).catch(() => {}); }
+  if (sk !== snowSet) { snowSet = sk; import("./weather3d.js?v=46").then((m) => m.setSnowScale(snowSet)).catch(() => {}); }
   if (Math.abs(camera.fov - want) < 0.05) { if (camera.fov !== want) { camera.fov = want; camera.updateProjectionMatrix(); } return; }
   camera.fov += (want - camera.fov) * damp(3, dt);
   camera.updateProjectionMatrix();
@@ -1402,7 +1447,7 @@ function gameCamera(ff) {
     const out = m ? bob.clone().sub(m).setY(0) : DOCK.dir.clone().setY(0);
     if (out.lengthSq() < 1e-4) out.copy(DOCK.dir).setY(0);
     out.normalize();
-    gameYaw = lerpAngle(gameYaw, Math.atan2(-out.x, -out.z) + 0.3, damp(1.2, dt));
+    if (!(look && look.on) && now - lookAt > 2500) gameYaw = lerpAngle(gameYaw, Math.atan2(-out.x, -out.z) + 0.3, damp(1.2, dt));
     const sea = ff !== "pool";
     wantT = m ? m.clone().addScaledVector(out, sea ? 3.5 : 1.6) : bob;
     wantT.y = m ? m.y + (sea ? 1.3 : 0.9) : 0.3;
@@ -1417,12 +1462,14 @@ function gameCamera(ff) {
     viewTarget = null;
     // 看向角色头顶稍前一点：角色在画面中间偏下，前方留出空间
     wantT = m ? m.clone().add(new THREE.Vector3(0, 1.1 + 0.4 * tp.zk, 0)).addScaledVector(fwd, 0.9 + 1.6 * tp.zk).addScaledVector(camVel, 0.22) : baseTarget;
-    // 慢慢转到走路方向的后面
-    if (moving && m) {
+    // 慢慢转到走路方向的后面；v44：手动转过视角（或手指还按着在转）就先不自动转，2.5 秒后再在 1.5 秒里慢慢恢复
+    const yieldK = look && look.on ? 0 : Math.max(0, Math.min(1, (now - lookAt - 2500) / 1500));
+    if (moving && m && yieldK > 0) {
       const d = wrapA(Math.atan2(camVel.x, camVel.z) + Math.PI - gameYaw);
-      if (Math.abs(d) < 2.3) gameYaw += d * damp(0.7, dt) * Math.min(1, camVel.length() / 1.5);
+      if (Math.abs(d) < 2.3) gameYaw += d * damp(0.7, dt) * Math.min(1, camVel.length() / 1.5) * yieldK;
     }
   }
+  if (!ff && !mapMode && !skyReq) wantPh = Math.max(0.3, Math.min(1.45, wantPh + pitchAdj)); // v44 手动抬头 / 低头
   setFov(fov, dt);
   controls.autoRotate = false;
   const off = camera.position.clone().sub(controls.target);
@@ -1436,7 +1483,7 @@ function gameCamera(ff) {
 }
 function enterGame(on) {
   controls.enableRotate = !on;
-  mapMode = false; viewTarget = null; followWho = null; topDown = false; tiltReq = null;
+  mapMode = false; viewTarget = null; followWho = null; topDown = false; tiltReq = null; pitchAdj = 0; look = null;
   if (on) { setZoom(0.62); controls.autoRotate = false; } // v31：第三人称，默认离角色 ~11.5
   else { setZoom(1); resumeTimer = setTimeout(() => { controls.autoRotate = !REDUCED; }, 3000); }
   applyPolar();
@@ -1523,7 +1570,7 @@ const dinoApi = {
     dinoGoal(p); arriveCb = res;
   }),
 };
-const castReady = import("./cast3d.js?v=43").then(({ createCast }) => {
+const castReady = import("./cast3d.js?v=46").then(({ createCast }) => {
   cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav, bed: { root: bed, slot: bedSlot } });
   castActors.push(cast.kitten.root, cast.pony.root);
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.__cast = cast; // 本地测试用
@@ -1658,7 +1705,7 @@ const isleCache = {}, isleState = {}, where = { me: "home", her: "home" };
 const viewerWho = () => (window.NEST_WHO === "her" ? "her" : "me");
 const otherWho = () => (viewerWho() === "her" ? "me" : "her");
 async function makeModel(who) {
-  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=43"); return { model: buildKitten({ toon, outlined }), scale: 0.68 }; }
+  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=46"); return { model: buildKitten({ toon, outlined }), scale: 0.68 }; }
   return { model: kind === "dino" ? buildDino({ toon, outlined }) : buildPet(kind, { toon, outlined }), scale: PET_SCALE };
 }
 function fadeIsle(text) {
@@ -1673,8 +1720,8 @@ async function goIsle(k) {
   try {
     if (!isleCache[k]) {
       // 每座岛自己的场景模块（v21 樱花岛、v25 雪岛 / 火山岛）；加载失败就退回天边模型放大
-      const MOD = { sakura: "./sakura3d.js?v=43", snow: "./snow3d.js?v=43", volcano: "./volcano3d.js?v=43" };
-      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=43"), import("./critters3d.js?v=43"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
+      const MOD = { sakura: "./sakura3d.js?v=46", snow: "./snow3d.js?v=46", volcano: "./volcano3d.js?v=46" };
+      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=46"), import("./critters3d.js?v=46"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
       const mine = await makeModel(viewerWho());
       const NPC = { kitsune: "狐狸巫女", tanuki: "狸猫茶师", maneki: "招财猫", penguin: "企鹅店长", polarbear: "北极熊大叔", reindeer: "驯鹿向导", parrot: "鹦鹉老板", capybara: "水豚", trike: "三角龙博士" };
       isleCache[k] = createIsle(k, { toon, outlined, SEA_Y, glowSprite, textSprite, screenOf, buildBoat: crit.buildBoat, makeMe: () => mine.model, meScale: mine.scale,
@@ -1966,11 +2013,11 @@ window.NEST3D = {
   // v15 小岛生活：宠物 / 岛民 / 小船 / 突发事件 / 远方小岛 / 小木屋室内 / 拍照
   lifeReady: castReady.then(() => warmUp()).then(idle).then(async () => {
     try {
-      const { createLife3D } = await import("./life3d.js?v=43");
+      const { createLife3D } = await import("./life3d.js?v=46");
       life3d = createLife3D({ scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       try { // v30：出货箱 / 工坊机器 / 心愿告示板 摆到岛上
-        const { createLoop3D } = await import("./loop3d.js?v=43");
+        const { createLoop3D } = await import("./loop3d.js?v=46");
         loop3d = createLoop3D({ world, toon, outlined, W, DOCK, textSprite, decor, walkable, addTappable: (o) => tappables.push(o) });
         if (lastLife) loop3d.setState(lastLife);
       } catch (e) { console.warn("loop3d", e); }
@@ -1997,7 +2044,7 @@ window.NEST3D = {
   extrasReady: castReady.then(async (c) => {
     await window.NEST3D.lifeReady; await idle(); // 一个一个来，别挤在同一帧里初始化
     try {
-      const { createExtras } = await import("./extras3d.js?v=43");
+      const { createExtras } = await import("./extras3d.js?v=46");
       extras = await createExtras({ world, toon, outlined, tag, W, cast: c, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
       await warmUp();
     } catch (e) { console.warn("extras", e); }
@@ -2016,7 +2063,7 @@ window.NEST3D = {
     if (!c) return null;
     await window.NEST3D.extrasReady; await idle();
     try {
-      const { createPlay } = await import("./play3d.js?v=43");
+      const { createPlay } = await import("./play3d.js?v=46");
       play = createPlay({ world, toon, outlined, W, cast: c, dino: dinoApi, setFocus, clearFocus, DOCK });
       castShadows();
       await warmUp();
