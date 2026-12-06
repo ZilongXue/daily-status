@@ -33,17 +33,38 @@ const CREEK = [...k2([[-1.6, -4.45], [-1.42, -4.05]]), [FALL_TOP.x, FALL_TOP.z -
 export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
 export const FARM = { x: 0.95 * ISLE_K, z: -4.75 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
 // 圆润的石头：球体按噪声轻轻鼓包、压扁一点（和树、云一个"软"风格，不要棱角分明的多面体）
+// 所有石头同一个描边粗细（世界单位），不再随石头大小 / 缩放变
+export const ROCK_LINE = 0.016;
+// 石头放在地上的高度：平底 + 一点点（让描边在底边也露出来）
+export const rockLift = (r, squash = 0.75) => r * squash * 0.3 + ROCK_LINE;
 export function softRock(r, seed = 1, squash = 0.75) {
-  const g = new THREE.SphereGeometry(1, 12, 9);
+  // v40 石头重做：以前是噪声捏的圆球（像随手涂的颜料团）。现在是"切出来的鹅卵石"：
+  // 先拉成不规则的椭球，再用几刀平面削出大切面，底部削平；切面之间保留圆角（平滑法线），卡通光一照亮暗面分明
+  const R = (k) => { const x = Math.sin(seed * 91.7 + k * 37.3) * 43758.5453; return x - Math.floor(x); };
+  const g = mergeVertices(new THREE.IcosahedronGeometry(1, r > 0.1 ? 2 : 1));
   const p = g.attributes.position, v = new THREE.Vector3();
+  const sx = 1 + (R(1) - 0.5) * 0.4, sz = 1 + (R(2) - 0.5) * 0.4;
+  const cuts = [];
+  for (let i = 0; i < 7; i++) {
+    const th = (i / 7 + R(10 + i) * 0.12) * Math.PI * 2, ph = 0.35 + R(20 + i) * 0.85; // 切面多在侧上方
+    cuts.push([new THREE.Vector3(Math.cos(th) * Math.sin(ph), Math.cos(ph), Math.sin(th) * Math.sin(ph)), 0.6 + R(30 + i) * 0.14]);
+  }
+  cuts.push([new THREE.Vector3((R(40) - 0.5) * 0.5, 1, (R(41) - 0.5) * 0.5).normalize(), 0.62 + R(42) * 0.12]); // 顶上一个平面
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const k = 1 + 0.16 * (vnoise(v.x * 1.7 + seed * 3.1, v.z * 1.7 + v.y * 1.3 - seed) - 0.5) * 2;
-    p.setXYZ(i, v.x * k * r, v.y * k * r * squash, v.z * k * r);
+    for (const [n, d] of cuts) { const k = v.dot(n) - d; if (k > 0) v.addScaledVector(n, -k); }
+    if (v.y < -0.3) v.y = -0.3 + (v.y + 0.3) * 0.1; // y = -0.3 是底 // 底部压平，放在地上稳
+    p.setXYZ(i, v.x * sx * r, v.y * r * squash, v.z * sz * r);
   }
-  const m = mergeVertices(g);
-  m.computeVertexNormals();
-  return m;
+  g.computeVertexNormals();
+  // 顶点色：顶上受光偏暖偏亮、底部压暗偏冷（像手绘的石头），材质要开 vertexColors
+  const col = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const t = Math.max(0, Math.min(1, (p.getY(i) / (r * squash) + 0.3) / 1.0));
+    col[i * 3] = 0.72 + t * 0.4; col[i * 3 + 1] = 0.74 + t * 0.36; col[i * 3 + 2] = 0.8 + t * 0.26;
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return g;
 }
 // 土路：家 → 码头，家 → 床，家 → 小桥
 const PATHS = [[[0.35, 0.75], [0.5, 1.6], [0.6, 2.45], [0.75, 3.4]], [[0.35, 0.75], [-0.4, 0.15], [-1.1, -0.35], [-2.0, -0.95], [-2.65, -1.35]], [[0.35, 0.75], [1.2, 0.2], [2.0, -0.2]]].map(k2);
@@ -348,10 +369,9 @@ export function buildWater({ toon, outlined }) {
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2 + 0.3;
     if (Math.abs(((a - Math.atan2(CREEK[1][1] - SPRING.z, CREEK[1][0] - SPRING.x) + Math.PI * 3) % (Math.PI * 2)) - Math.PI) < 0.45) continue; // 出水口空着
-    const r = outlined(new THREE.Mesh(softRock(0.09 + (i % 3) * 0.035, i, 1), toon(i % 2 ? 0xc4bab0 : 0xb1a69b)), 0.018);
+    const r = outlined(new THREE.Mesh(softRock(0.09 + (i % 3) * 0.035, i, 0.75), toon(i % 2 ? 0xc4bab0 : 0xb1a69b, { vertexColors: true })), ROCK_LINE);
     r.position.set(SPRING.x + Math.cos(a) * (SPRING.r + 0.08), sy - 0.03, SPRING.z + Math.sin(a) * (SPRING.r + 0.08));
-    r.rotation.set(i, i * 2, 0);
-    r.scale.y = 0.75;
+    r.rotation.y = i * 2; // 只绕竖轴转：压扁烤进几何体，描边才不会一边粗一边细
     g.add(r);
   }
 
@@ -365,9 +385,10 @@ export function buildWater({ toon, outlined }) {
       for (const side of [-1, 1]) {
         if (rnd() < 0.35) continue;
         const off = w + 0.06 + rnd() * 0.12, bx = x - (tz / L) * off * side, bz = z + (tx / L) * off * side;
-        const r = outlined(new THREE.Mesh(softRock(0.045 + rnd() * 0.06, i + side, 1), toon(pebbleCols[Math.floor(rnd() * 4)])), 0.012);
-        r.position.set(bx, yOf(bx, bz) - 0.01, bz);
-        r.scale.y = 0.6; r.rotation.set(rnd() * 3, rnd() * 3, 0);
+        const rr = 0.045 + rnd() * 0.06;
+        const r = outlined(new THREE.Mesh(softRock(rr, i * 2 + side, 0.6), toon(pebbleCols[Math.floor(rnd() * 4)], { vertexColors: true })), ROCK_LINE * 0.8);
+        r.position.set(bx, yOf(bx, bz) + rockLift(rr, 0.6) - 0.012, bz);
+        r.rotation.y = rnd() * 6;
         g.add(r);
       }
     }

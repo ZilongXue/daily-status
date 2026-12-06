@@ -16,7 +16,7 @@ const SETTLE = 2.5; // 秒（动画时间）
 
 function plainToon(m) {
   return m && m.isMeshToonMaterial && m.visible && !m.map && !m.bumpMap && !m.normalMap && !m.alphaMap && !m.emissiveMap
-    && !m.transparent && m.opacity === 1 && !m.vertexColors && !m.wireframe && m.side === THREE.FrontSide
+    && !m.transparent && m.opacity === 1 && !m.wireframe && m.side === THREE.FrontSide
     && m.onBeforeCompile === DEFAULT_OBC && m.emissive.getHex() === 0;
 }
 const isOutline = (o) => o.isMesh && o.material && o.material.userData && o.material.userData.outline != null;
@@ -114,7 +114,11 @@ function prepSolid(src, matrix, color) {
   g.applyMatrix4(matrix);
   if (matrix.determinant() < 0) flipWinding(g);
   const n = g.attributes.position.count, col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { col[i * 3] = color.r; col[i * 3 + 1] = color.g; col[i * 3 + 2] = color.b; }
+  const vc = src.attributes.color; // v40：自带顶点色（石头的上亮下暗）就和材质色相乘
+  for (let i = 0; i < n; i++) {
+    const k = vc ? [vc.getX(i), vc.getY(i), vc.getZ(i)] : [1, 1, 1];
+    col[i * 3] = color.r * k[0]; col[i * 3 + 1] = color.g * k[1]; col[i * 3 + 2] = color.b * k[2];
+  }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   return g;
 }

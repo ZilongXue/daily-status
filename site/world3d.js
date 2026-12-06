@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ISLE_K } from "./island3d.js?v=39";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K } from "./island3d.js?v=41";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=39";
-import { cloudGeometry } from "./weather3d.js?v=39";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=39";
+import { buildHome, glowSprite, STONE_PATH, HOME, season } from "./home3d.js?v=41";
+import { cloudGeometry } from "./weather3d.js?v=41";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=41";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -221,14 +221,14 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     if (angDist(a, DOCK_A) < 0.2 || isl.riverD(x, z) < 0.8 || y > SEA_Y + 0.3) return null;
     return { x, y, z };
   };
-  const rockCols = [0xc2b6a8, 0xb3a596, 0xd0c5b8];
+  const rockCols = [0xa9b1bb, 0x9ca2ad, 0xbcc1c8]; // v40：沙滩上用偏冷的灰石头，和暖沙子拉开
   [0.9, 2.2, 3.3, 4.4, 5.6].forEach((a0, gi) => { // 5 小堆，每堆 2–3 块
     for (let k = 0; k < 2 + (gi % 2); k++) {
       const p = onBeach(a0 + k * 0.07, 0.35 + k * 0.12);
       if (!p) continue;
       const r = (k === 0 ? 0.17 : 0.09) + hash1(gi * 5 + k) * 0.06;
-      const m = mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], 0.02);
-      m.position.set(p.x, p.y + r * 0.35, p.z);
+      const m = mk(softRock(r, gi * 3 + k), rockCols[(gi + k) % 3], ROCK_LINE, { vertexColors: true });
+      m.position.set(p.x, p.y + rockLift(r), p.z);
       m.rotation.y = gi + k;
       env.add(m);
     }
@@ -268,15 +268,9 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
   });
   // 海里几块大圆石（有的半露出水面），两块顶上长了苔藓
   for (const [x, z, s, moss] of [[-5.9, -2.2, 0.5, 1], [-5.4, -3.6, 0.32, 0], [4.9, -4.6, 0.45, 1], [5.8, -3.2, 0.3, 0], [-4.2, 3.9, 0.35, 0]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
-    const m = mk(softRock(s, x * 3, 0.72), 0xb5a797, 0.03);
+    const m = mk(softRock(s, x * 3, 0.72), 0xa9adb3, ROCK_LINE * 1.3, { vertexColors: true });
     m.position.set(x, SEA_Y + s * 0.12, z);
     m.rotation.y = x;
-    if (moss) {
-      const cap = mk(new THREE.SphereGeometry(s * 0.72, 14, 6, 0, Math.PI * 2, 0, Math.PI * 0.32), 0x7cb565, 0.015);
-      cap.position.y = s * 0.72 * 0.62 - s * 0.72 * 0.95 + s * 0.5;
-      cap.scale.y = 0.8;
-      m.add(cap);
-    }
     env.add(m);
   }
 
@@ -343,7 +337,7 @@ export function createWorld({ scene, world, toon, outlined, tag }) {
     env.add(fringe);
     rocks.forEach(([x, y, z, nx, nz], i) => {
       const r = 0.14 + hash1(i + 0.5) * 0.12;
-      const m = mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], 0.02);
+      const m = mk(softRock(r, i + 20, 0.6), [0xb59a80, 0xc8a882, 0xa89080][i % 3], ROCK_LINE, { vertexColors: true });
       m.position.set(x - nx * r * 0.3, y, z - nz * r * 0.3);
       m.rotation.y = Math.atan2(nx, nz);
       env.add(m);
