@@ -679,7 +679,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=59").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=60").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -743,7 +743,7 @@
     const atSpot = window.NEST3D && window.NEST3D.fishSpot && window.NEST3D.fishSpot();
     card.className = "catch-card r-" + (d.rarity || c[2]) + (lite ? " lite" : "");
     card.innerHTML = `<div class="cc-in"><small style="color:${rar[1]}">${"★".repeat({ common: 1, rare: 2, epic: 3, legend: 4 }[d.rarity] || 1)} ${rar[0]}</small>
-      <div class="cc-emo">${c[1]}</div><b>${c[0]}</b>
+      <div class="cc-emo">${(window.NEST_FISHICON && window.NEST_FISHICON.fishIcon(d.catch)) || c[1]}</div><b>${c[0]}</b>
       ${d.first ? `<p class="first">第一次钓到！收进图鉴 📖</p>` : ""}
       ${d.cm ? `<p class="muted">${d.cm} cm${d.record ? ` · <b style="color:#e0752d">新纪录！</b>` : ""}${d.bag ? " · 放进背包了 🎒" : ""}</p>` : ""}
       ${d.q ? `<p class="first">${d.q === 2 ? "🥇 金星品质！卖 1.5 倍" : "🥈 银星品质，卖 1.25 倍"}</p>` : ""}${d.n > 1 ? `<p class="first">一竿钓上来两条！</p>` : ""}${(d.ups || []).map((u) => `<p class="first">🎣 钓鱼升到 ${u.lv} 级！</p>`).join("")}

@@ -1,7 +1,7 @@
 // v29 核心循环的界面：技能、工坊（加工机器）、小岛复兴（心愿清单）、海边咖啡馆、金币店、节日礼物。
 // 状态都在 /life（worker/src/life.js），这里只画面板、发操作。life-ui.js 拉到新状态时会发 "nest:life"。
-import { FISH } from "./fishdata.js?v=59";
-import * as L from "./lifedata.js?v=59";
+import { FISH } from "./fishdata.js?v=60";
+import * as L from "./lifedata.js?v=60";
 
 const S = window.NEST_SOCIAL, N = window.NEST_LIFE;
 const $ = (q, el = document) => el.querySelector(q);
@@ -98,7 +98,7 @@ function pickModal(id) {
   const ks = Object.keys(st.bag).filter((k) => st.bag[k] > 0 && L.canProcess(m.kind, k, FISH));
   const rows = ks.flatMap((k) => {
     const q = (st.q && st.q[k]) || [0, 0], cnt = [st.bag[k] - q[0] - q[1], q[0], q[1]];
-    return cnt.map((n, qi) => (n ? `<button class="item" data-loop="mload" data-id="${id}" data-v="${k}" data-q="${qi}"><span class="emo">${itemInfo(k).emoji}</span><b>${L.QICON[qi]}${esc(itemInfo(k).name)}</b><small>×${n} → 🪙${fmt(Math.round(L.sellPrice(`p:${m.kind}:${k}`, FISH) * L.QMUL[qi]))}</small></button>` : ""));
+    return cnt.map((n, qi) => (n ? `<button class="item" data-loop="mload" data-id="${id}" data-v="${k}" data-q="${qi}">${N.itemIcon(k, itemInfo(k).emoji)}<b>${L.QICON[qi]}${esc(itemInfo(k).name)}</b><small>×${n} → 🪙${fmt(Math.round(L.sellPrice(`p:${m.kind}:${k}`, FISH) * L.QMUL[qi]))}</small></button>` : ""));
   }).join("");
   const M = L.MACHINES[m.kind];
   N.modal(`<h3>${M.emoji} ${M.name}</h3><p class="muted small">能放：${M.takes}。${M.hours} 小时左右做好。</p>${rows ? `<div class="shop">${rows}</div>` : `<p class="muted">背包里没有能放进去的东西</p>`}<p><button data-l="closem">算了</button></p>`);
