@@ -992,3 +992,13 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
   linear-gradient(180deg, rgba(255, 200, 170, .10) 0%, transparent 35%),
   radial-gradient(120% 90% at 50% 46%, transparent 55%, rgba(80, 60, 100, .22) 100%); }
 .scene3d[data-sky="night"]::after { background: radial-gradient(115% 85% at 50% 48%, transparent 45%, rgba(8, 12, 40, .45) 100%); }
+
+/* v60 鱼图集（fishicons.js）：一格一条鱼，背景定位切出来；sil = 还没钓到的剪影 */
+.fico { display: inline-block; width: 30px; height: 30px; background-repeat: no-repeat; vertical-align: middle; }
+.fico.sil { filter: brightness(0) opacity(0.45); }
+.fico.emo { width: 34px; height: 34px; margin-right: 6px; vertical-align: -10px; font-size: 0; }
+.shop .item .fico.emo { width: 52px; height: 52px; margin: -6px auto -4px; display: block; }
+.fishgrid .item .fico.fth { width: 64px; height: 64px; display: block; margin: 0 auto; }
+.fdetail .fico.big { width: 180px; height: 180px; display: block; margin: 0 auto; }
+.catch-card .cc-emo .fico { width: 156px; height: 156px; display: block; margin: -24px auto -20px; }
+.catch-card.lite .cc-emo .fico { width: 84px; height: 84px; margin: -8px auto -6px; }

@@ -1,9 +1,10 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=59";
-import * as L from "./lifedata.js?v=59";
-import * as DB from "./derbydata.js?v=59";
+import { FISH, FISH_IDS } from "./fishdata.js?v=60";
+import * as L from "./lifedata.js?v=60";
+import { fishIcon, itemIcon, hasFishIcon } from "./fishicons.js?v=60";
+import * as DB from "./derbydata.js?v=60";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -63,8 +64,8 @@ function boot() {
     if (!e.target.closest("[data-species]")) return;
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
-  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
-  import("./loop-ui.js?v=59").catch((e) => console.warn("loop-ui", e));
+  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, itemIcon, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
+  import("./loop-ui.js?v=60").catch((e) => console.warn("loop-ui", e));
   refresh();
 }
 async function token() { return S.token(); }
@@ -178,7 +179,7 @@ async function sakuraAct(d) {
     const dishes = Object.keys(life.bag).filter((k) => k.startsWith("d:") && life.bag[k] > 0);
     if (!dishes.length) return S.say("背包里没有做好的菜，先去做一道再来野餐吧 🍳");
     return modal(`<h3>🧺 赏花野餐</h3><p class="muted">选一道菜带去樱花树下（越好吃星星越多${sk.picnic[S.me() === "me" ? "her" : "me"] ? "，对方今天也野餐过了，再 +3 ⭐" : "；两个人同一天都来野餐再 +3 ⭐"}）</p>
-      <div class="shop">${dishes.map((k) => `<button class="item" data-l="picnic2" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}</small></button>`).join("")}</div>`);
+      <div class="shop">${dishes.map((k) => `<button class="item" data-l="picnic2" data-v="${k}">${itemIcon(k, itemInfo(k).emoji)}<b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}</small></button>`).join("")}</div>`);
   }
 }
 // ---------------- 雪岛 2.0（v25）：滑雪橇、篝火烤棉花糖、热可可屋、看极光
@@ -245,7 +246,7 @@ async function volcAct(d) {
     const fish = Object.keys(life.bag).filter((k) => k.startsWith("f:") && life.bag[k] > 0 && FISH[k.slice(2)] && FISH[k.slice(2)].food);
     if (!fish.length) return S.say("🍖 背包里没有能烤的鱼，先去码头钓一条吧");
     return modal(`<h3>🍖 熔岩烧烤</h3><p class="muted">在滚烫的熔岩石上烤，只要一条鱼（烤得好 +${L.GRILL.star} ⭐）</p>
-      <div class="shop">${fish.map((k) => `<button class="item" data-l="grill2" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}</small></button>`).join("")}</div>`);
+      <div class="shop">${fish.map((k) => `<button class="item" data-l="grill2" data-v="${k}">${itemIcon(k, itemInfo(k).emoji)}<b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}</small></button>`).join("")}</div>`);
   }
   if (d.act === "crater") {
     if (Date.now() - craterAt < 6000) return;
@@ -282,7 +283,7 @@ function nativeModal(id) {
   if (x.done) return modal(`<h3>${N.emoji} ${N.name}</h3><p>「${esc(N.thanks)}」</p><p class="muted">今天的委托${x.done === S.me() ? "你" : "对方"}已经帮它完成啦</p>`);
   const ok = bagMatches(x.want);
   modal(`<h3>${N.emoji} ${N.name}</h3><p>「${esc(N.hi[new Date().getDate() % N.hi.length])}」</p><p>今天想要：<b>${wantName(x.want)}</b></p>
-    ${ok.length ? `<div class="shop">${ok.map((k) => `<button class="item" data-l="native2" data-v="${k}" data-n="${id}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>给它</small></button>`).join("")}</div>`
+    ${ok.length ? `<div class="shop">${ok.map((k) => `<button class="item" data-l="native2" data-v="${k}" data-n="${id}">${itemIcon(k, itemInfo(k).emoji)}<b>${esc(itemInfo(k).name)}</b><small>给它</small></button>`).join("")}</div>`
       : `<p class="muted">背包里还没有。${x.want.startsWith("f:") ? "在码头钓钓看" : x.want.startsWith("d:") ? "去小屋做一道" : "去采集点、菜地或者出海找找"}</p>`}
     <p class="muted small">帮了它：+${L.NATIVE_REWARD.stars} ⭐ 和一份回礼，偶尔还有一颗${N.egg === "snow" ? "雪花" : N.egg === "flame" ? "火焰" : "花花"}蛋</p>`);
 }
@@ -327,12 +328,14 @@ const bagLeft = () => { const b = {}; for (const [k, n] of Object.entries(life.b
 const chip = (k, n) => { const i = itemInfo(k); return `${i.emoji} ${esc(i.name)}${n > 1 ? " ×" + n : ""}`; };
 const hours = (ms) => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? `${Math.floor(m / 60)} 小时 ${m % 60} 分` : `${m} 分钟`; };
 const petLook = (p) => { const looks = R().petLooks && R().petLooks(); const v = looks && looks[p.species] && looks[p.species].variants[p.variant]; return v ? v.name : ["一号色", "二号色", "三号色", "闪光"][p.variant]; };
-const fishThumb = async (ids, silhouette) => {
+// 只给图集里没有的鱼用（见 fishicons.js）。一次只拍一批：两批同时拍会抢同一个 renderer，以前会整批失败退回 ❔
+let thumbQ = Promise.resolve();
+const fishThumb = (ids, silhouette) => (thumbQ = thumbQ.then(async () => {
   const cache = silhouette ? sils : thumbs;
   const need = ids.filter((id) => !cache.has(id));
   if (need.length && R().fishThumbs) { try { const m = await R().fishThumbs(need, { silhouette }); for (const [k, v] of m) cache.set(k, v); } catch {} }
   return cache;
-};
+}));
 
 /* ------------------------------------------------------------ 日记 / 对方的动作 */
 function line(e, w) {
@@ -411,7 +414,7 @@ async function handle(k, d, el) {
       const foods = Object.keys(life.bag).filter((x) => life.bag[x] > 0 && L.feedTag(x, FISH)).sort((a, b) => (b.startsWith("d:") - a.startsWith("d:")) || life.bag[b] - life.bag[a]);
       if (!foods.length) { S.say("背包里没有能喂的东西：去菜地收菜、钓鱼，或者做一道菜 🍳"); break; }
       modal(`<h3>喂这颗蛋吃什么？</h3><p class="muted small">菜、作物、鱼都能喂。孵出什么宠物看喂的口味：海鲜→小海豹、蔬菜→小兔、甜的→小刺猬、花→小鹿、冰的→北极狐、辣的→小火蜥、星星→星星团子、水潭的鱼→六角恐龙</p>
-        <div class="shop">${foods.map((x) => `<button class="item" data-l="feed2" data-egg="${d.egg}" data-v="${x}"><span class="emo">${itemInfo(x).emoji}</span><b>${esc(itemInfo(x).name)}</b><small>${tagName(L.feedTag(x, FISH).tag)} ×${life.bag[x]}</small></button>`).join("")}</div>`);
+        <div class="shop">${foods.map((x) => `<button class="item" data-l="feed2" data-egg="${d.egg}" data-v="${x}">${itemIcon(x, itemInfo(x).emoji)}<b>${esc(itemInfo(x).name)}</b><small>${tagName(L.feedTag(x, FISH).tag)} ×${life.bag[x]}</small></button>`).join("")}</div>`);
       break;
     }
     case "feed2": closeModal(); await act("feed", { egg: Number(d.egg), dish: d.v }, (j) => { R().lifeFx && R().lifeFx("feed", { egg: Number(d.egg) }); S.say(j.ready ? "吃饱啦！可以孵化了 🐣" : `喂好了（${j.feeds}/${L.EGG_FEEDS}）${j.feeds >= L.EGG_FEEDS ? `，${hours(j.readyAt - Date.now())}后就能孵` : ""}`); }); break;
@@ -607,7 +610,7 @@ function cookView() {
   leads.sort((a, b) => (!!b.fill - !!a.fill) || a.missing.length - b.missing.length);
   const useful = new Set();
   for (const l of leads) if (l.fill) for (const m of l.missing) for (const k of items) if (countLeft(k) > 0 && L.itemTags(k, FISH).tags.includes(m)) useful.add(k);
-  const cell = (k) => `<button class="item ${countLeft(k) <= 0 ? "poor" : ""} ${pot.length && useful.has(k) ? "hintme" : ""}" data-l="pot" data-v="${k}"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${countLeft(k)}</small></button>`;
+  const cell = (k) => `<button class="item ${countLeft(k) <= 0 ? "poor" : ""} ${pot.length && useful.has(k) ? "hintme" : ""}" data-l="pot" data-v="${k}">${itemIcon(k, itemInfo(k).emoji)}<b>${esc(itemInfo(k).name)}</b><small>×${countLeft(k)}</small></button>`;
   let btn = `🔥 开火`, cls = "", hint = "";
   if (exact && exact !== "dark") { btn = known(exact) ? `🔥 做${R0[exact].name}` : `🔥 做一道新菜！`; cls = "go"; }
   else if (exact === "dark") { btn = `🌑 开火（会做成黑暗料理）`; cls = "dark"; }
@@ -684,7 +687,7 @@ function renderBag() {
   const ks = Object.keys(life.bag).filter((k) => life.bag[k] > 0);
   const grp = { good: [], fish: [], dish: [], prod: [] };
   for (const k of ks) grp[itemInfo(k).kind].push(k);
-  const cell = (k) => `<div class="item"><span class="emo">${itemInfo(k).emoji}</span><b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}${qtag(k)}${itemInfo(k).kind === "dish" ? " · " + tagName(itemInfo(k).tag) : ""} · 🪙${price(k)}</small></div>`;
+  const cell = (k) => `<div class="item">${itemIcon(k, itemInfo(k).emoji)}<b>${esc(itemInfo(k).name)}</b><small>×${life.bag[k]}${qtag(k)}${itemInfo(k).kind === "dish" ? " · " + tagName(itemInfo(k).tag) : ""} · 🪙${price(k)}</small></div>`;
   const sh = life.ship || { items: {}, value: 0 };
   const nShip = Object.values(sh.items).reduce((a, n) => a + n, 0);
   el.innerHTML = `<div class="coin-bar"><b>🪙 ${fmt(life.coins)}</b><span class="muted small">两个人共用的金币 · 出货箱${nShip ? `里 ${nShip} 件，${pickTime(sh)}收货约 🪙${fmt(sh.value)}` : "还是空的"}</span><button data-l="shipopen">📦 出货箱</button></div>
@@ -802,7 +805,7 @@ function renderVoyage() {
       ? `<button class="dest ${voyDest === k ? "on" : ""}" data-l="dest" data-v="${k}">${d.emoji} ${d.name}<small>${d.hours} 小时 · ${d.loot.slice(0, 3).map((g) => itemInfo(g).emoji).join("")}${d.fish ? " · 远洋鱼" : ""}</small></button>`
       : `<span class="dest locked">🔒 ？？？<small>航行 ${d.unlock} 海里后发现</small></span>`).join("")}</div>
     <h4>带上补给（1–3 道菜，越好吃带回来越多）</h4>
-    ${dishes.length ? `<div class="shop">${dishes.map((x) => `<button class="item ${voyPick.includes(x) ? "on" : ""}" data-l="vdish" data-v="${x}"><span class="emo">${itemInfo(x).emoji}</span><b>${esc(itemInfo(x).name)}</b><small>×${countFree(x)}${voyPick.filter((y) => y === x).length ? ` · 带 ${voyPick.filter((y) => y === x).length}` : ""}</small></button>`).join("")}</div>` : `<p class="muted small">背包里没有菜，先去小屋做几道 🍳</p>`}
+    ${dishes.length ? `<div class="shop">${dishes.map((x) => `<button class="item ${voyPick.includes(x) ? "on" : ""}" data-l="vdish" data-v="${x}">${itemIcon(x, itemInfo(x).emoji)}<b>${esc(itemInfo(x).name)}</b><small>×${countFree(x)}${voyPick.filter((y) => y === x).length ? ` · 带 ${voyPick.filter((y) => y === x).length}` : ""}</small></button>`).join("")}</div>` : `<p class="muted small">背包里没有菜，先去小屋做几道 🍳</p>`}
     <p><button class="bigbtn" data-l="sail" ${voyPick.length ? "" : "disabled"}>⛵ 出发去${L.VOYAGE[voyDest].name}</button></p>`;
 }
 
@@ -837,11 +840,12 @@ function renderBook(el, wallet) {
     <div class="ltabs">${tabs.map(([k, n]) => `<button data-l="btab" data-v="${k}" class="${bookTab === k ? "on" : ""}">${n}</button>`).join("")}</div>
     <div class="shop fishgrid">${ids.map((k) => {
       const F = FISH[k], c = book[k], r = RAR[F.rarity];
-      return `<button class="item book ${c ? "r-" + F.rarity : "none"}" data-l="fish" data-v="${k}"><img class="fth" data-fth="${k}" alt=""><b>${c ? esc(F.name) : "？？？"}</b><small style="color:${r[1]}">${r[0]}${c ? ` · ×${c}${rec[k] && rec[k].cm ? ` · ${rec[k].cm}cm` : ""}` : ""}</small></button>`;
+      return `<button class="item book ${c ? "r-" + F.rarity : "none"}" data-l="fish" data-v="${k}">${fishIcon(k, { sil: !c, cls: "fth" }) || `<img class="fth" data-fth="${k}" alt="">`}<b>${c ? esc(F.name) : "？？？"}</b><small style="color:${r[1]}">${r[0]}${c ? ` · ×${c}${rec[k] && rec[k].cm ? ` · ${rec[k].cm}cm` : ""}` : ""}</small></button>`;
     }).join("")}</div>`;
-  const caught = ids.filter((k) => book[k]), unc = ids.filter((k) => !book[k]);
-  fishThumb(caught, false).then((m) => fillThumbs(el, m, caught));
-  fishThumb(unc, true).then((m) => fillThumbs(el, m, unc));
+  // v60：图集里有的鱼直接用图集（零开销）；只有图集里没有的才现场 3D 拍
+  const caught = ids.filter((k) => book[k] && !hasFishIcon(k)), unc = ids.filter((k) => !book[k] && !hasFishIcon(k));
+  if (caught.length) fishThumb(caught, false).then((m) => fillThumbs(el, m, caught));
+  if (unc.length) fishThumb(unc, true).then((m) => fillThumbs(el, m, unc));
 }
 function fillThumbs(el, m, ids) {
   for (const k of ids) { const img = el.querySelector(`img[data-fth="${k}"]`); if (img && m.get(k)) img.src = m.get(k); else if (img) img.replaceWith(Object.assign(document.createElement("span"), { className: "emo", textContent: S.wallet() && S.wallet().fishbook[k] ? FISH[k].emoji : "❔" })); }
@@ -849,8 +853,9 @@ function fillThumbs(el, m, ids) {
 async function fishDetail(k) {
   const F = FISH[k], w = S.wallet() || {}, c = (w.fishbook || {})[k], rec = (w.fishrec || {})[k] || {}, r = RAR[F.rarity];
   const cond = F.cond ? [F.cond.time && F.cond.time.map((x) => TIME[x]).join("/"), F.cond.season && F.cond.season.map((x) => SEASON[x]).join("/") + "天", F.cond.weather && F.cond.weather.map((x) => WEATHER[x]).join("/"), F.cond.moon && "满月夜"].filter(Boolean).join(" · ") : "随时";
-  const m = await fishThumb([k], !c);
-  modal(`<div class="fdetail"><img src="${m.get(k) || ""}" alt=""><h3>${c ? esc(F.name) : "？？？"} <small style="color:${r[1]}">${r[0]}</small></h3>
+  const big = fishIcon(k, { sil: !c, cls: "big" });
+  const m = big ? null : await fishThumb([k], !c);
+  modal(`<div class="fdetail">${big || `<img src="${m.get(k) || ""}" alt="">`}<h3>${c ? esc(F.name) : "？？？"} <small style="color:${r[1]}">${r[0]}</small></h3>
     ${c ? `<p>${esc(F.desc || "")}</p><p class="small">📍 ${SPOT[F.spot] || F.spot} · 🕒 ${cond}</p>
       <p class="small">钓到 ${c} 次${rec.cm ? ` · 最大的一条 <b>${rec.cm} cm</b>` : ""}${rec.by ? ` · 第一次是${S.whoName(rec.by)}钓到的（${new Date(rec.ts).toLocaleDateString("zh-CN")}）` : ""}${F.food ? " · 能做菜 🍳" : ""}</p>`
       : `<p class="muted">线索：${esc(F.hint || "还没人见过它")}</p><p class="small">📍 ${SPOT[F.spot] || F.spot}</p>`}

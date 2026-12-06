@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=59";
-import { FISH } from "./fishdata.js?v=59";
-import { POOL, ISLE_K as K } from "./island3d.js?v=59";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=59";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=59";
+import { buildFish } from "./fishgen3d.js?v=60";
+import { FISH } from "./fishdata.js?v=60";
+import { POOL, ISLE_K as K } from "./island3d.js?v=60";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=60";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=60";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -783,12 +783,17 @@ export function createCast(ctx) {
       ? { id, it, pool: true, r: 0.12 + Math.random() * 0.22, a: Math.random() * Math.PI * 2, sp: (0.35 + Math.random() * 0.3) * (Math.random() < 0.5 ? -1 : 1), y: -0.16, ph: Math.random() * 6 }
       : { id, it, r: (4.75 + Math.random() * 0.9) * K, a: Math.random() * Math.PI * 2, sp: (0.12 + Math.random() * 0.1) * (Math.random() < 0.5 ? -1 : 1), y: id === "jelly" ? -0.12 : -0.2, ph: Math.random() * 6 });
   }
+  // v60：要补的鱼排队，每 60ms 造一条，不在开局一帧里把十几条鱼全造完（每条要几到十几毫秒）
+  const swimQ = [];
+  let swimT = 0;
+  const pump = () => { swimT = 0; const id = swimQ.shift(); if (id) addSwimmer(id); if (swimQ.length) swimT = setTimeout(pump, 60); };
   function setBook(book) {
     for (const id of Object.keys(book || {})) {
-      const have = swimmers.filter((s) => s.id === id).length;
+      const have = swimmers.filter((s) => s.id === id).length + swimQ.filter((q) => q === id).length;
       const want = Math.min(2, book[id]);
-      for (let i = have; i < want; i++) addSwimmer(id);
+      for (let i = have; i < want; i++) swimQ.push(id);
     }
+    if (swimQ.length && !swimT) swimT = setTimeout(pump, 60);
   }
 
   const schools = [0xffb27a, 0x8fd3ff, 0xffe17a].map((c, i) => {
