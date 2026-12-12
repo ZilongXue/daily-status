@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Snow isle preview</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 13px system-ui, "PingFang SC", sans-serif; overflow: hidden; background: linear-gradient(#b9d9f2, #e8f2fb); }
+  body.dusk { background: linear-gradient(#f3a98f, #ffd9b8); }
+  body.night { background: linear-gradient(#070c24, #1c2752 70%, #2a3866); }
+  #c { display: block; width: 100%; height: 100%; touch-action: none; }
+  .bar { position: fixed; left: 6px; right: 6px; bottom: 6px; display: flex; flex-wrap: wrap; gap: 4px; justify-content: center; }
+  .bar b { align-self: center; color: #456; font-size: 11px; margin: 0 2px 0 6px; }
+  body.night .bar b { color: #cfd8ff; }
+  button { border: 1px solid #b9cfd8; background: #fff; border-radius: 8px; padding: 4px 8px; cursor: pointer; font-size: 12px; }
+  button.on { background: #e1efff; border-color: #8fb6e8; }
+  #stat { position: fixed; top: 6px; left: 8px; font: 11px/1.35 ui-monospace, monospace; color: #fff; background: rgba(20,30,50,.62); padding: 5px 8px; border-radius: 6px; white-space: pre; pointer-events: none; }
+  #err { position: fixed; top: 6px; right: 8px; max-width: 50%; font: 11px monospace; color: #fff; background: #c0392b; padding: 4px 8px; border-radius: 6px; white-space: pre-wrap; display: none; z-index: 9; }
+  #report { display: none; }
+  #labels { position: fixed; inset: 0; pointer-events: none; }
+  .lb { position: absolute; transform: translate(-50%, -120%); background: rgba(255,255,255,.88); color: #34508a; border-radius: 999px; padding: 1px 6px; font-size: 10px; white-space: nowrap; }
+  .lb.bad { background: #e74c3c; color: #fff; }
+  body.shot .bar, body.shot #stat { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.min.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+<script>
+  // 页面上直接显示报错（无头截图时也能看到）
+  window.__errs = [];
+  const showErr = (m) => { window.__errs.push(String(m)); const b = document.getElementById("err"); if (b) { b.style.display = "block"; b.textContent = window.__errs.join("\n"); } };
+  addEventListener("error", (e) => showErr((e.message || e) + " @" + (e.filename || "") + ":" + (e.lineno || "")));
+  addEventListener("unhandledrejection", (e) => showErr("promise: " + (e.reason && (e.reason.stack || e.reason.message) || e.reason)));
+  const ce = console.error; console.error = (...a) => { showErr(a.join(" ")); ce.apply(console, a); };
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="labels"></div>
+<div id="stat"></div>
+<div id="err"></div>
+<pre id="report"></pre>
+<div class="bar" id="bar"></div>
+<script type="module">
+// 参数：?check&lost（走不到的格子画成红点）  ?sky=day|dusk|night  ?cam=game|arrive|front|top|aurora|cabin|lake|shop|sled|snowman|pier|plaza|fire|igloo  ?at=<站位名>（game 镜头跟着这个站位，像游戏里跟着角色）
+//       ?az=<度> ?el=<度> ?d=<距离>  ?t=<秒>（定格时间）  ?shot（隐藏按钮，截图用）  ?check（跑寻路检查，结果写进 #report 和控制台）
+//       ?spots（标出站位）  ?blk（标出碰撞圈）  ?snowman=0|1|2|done  ?aurora（强制夜里 + 极光加强）  ?sled（滑一次雪橇）
+//       ?npc（放上三位岛民）  ?roast（篝火旺起来）  ?burst（雪人那儿炸一团雪沫）  ?fade（雪松半透明）  ?decor（看主岛的 5 件冬日装饰）
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
+import { glowSprite } from "./home3d.js?v=61";
+import { buildNav } from "./navgrid.js?v=61";
+import { buildSnowIsle, buildWinterDecor, WINTER_DECOR_IDS } from "./snow3d.js?v=1";
+
+const params = new URLSearchParams(location.search);
+if (params.has("shot")) document.body.classList.add("shot");
+const canvas = document.getElementById("c");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.info.autoReset = false;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+
+/* ------------------------------------------------ 和 scene3d.js 一样的 toon / outlined（按几何体缓存外壳） */
+const grad = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = THREE.NearestFilter;
+grad.needsUpdate = true;
+const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
+const outlineGeo = new WeakMap();
+function outlined(mesh, thickness = 0.04) {
+  let m = outlineGeo.get(mesh.geometry);
+  if (!m) {
+    const g = mesh.geometry.clone();
+    for (const k of Object.keys(g.attributes)) if (k !== "position") g.deleteAttribute(k);
+    m = mergeVertices(g, 1e-4);
+    m.computeVertexNormals();
+    outlineGeo.set(mesh.geometry, m);
+  }
+  const mat = new THREE.MeshBasicMaterial({ color: 0x4a2f25, side: THREE.BackSide });
+  mat.userData.outline = thickness;
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.thickness = { value: thickness };
+    sh.vertexShader = "uniform float thickness;\n" + sh.vertexShader.replace(
+      "#include <begin_vertex>", "#include <begin_vertex>\ntransformed += normalize(normal) * thickness;");
+  };
+  const o = new THREE.Mesh(m, mat);
+  o.raycast = () => {};
+  mesh.add(o);
+  return mesh;
+}
+function textSprite(text, color, size = 64) {
+  const c = document.createElement("canvas"); c.width = c.height = size;
+  const g = c.getContext("2d");
+  g.font = `800 ${size * 0.8}px ui-rounded, system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "middle";
+  g.lineWidth = size * 0.1; g.strokeStyle = "#fff"; g.strokeText(text, size / 2, size / 2); g.fillStyle = color; g.fillText(text, size / 2, size / 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false })); s.raycast = () => {};
+  return s;
+}
+
+/* ------------------------------------------------ 光（同 scene3d 的 SKY 表；isles.js 把主场景的灯同步过来） */
+const SEA_Y = -0.85;
+const hemi = new THREE.HemisphereLight(0xdff3ff, 0x6f8f5a, 1.6);
+const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(5, 8, 6);
+const fill = new THREE.DirectionalLight(0xffffff, 0.4); fill.position.set(0, 3, 10);
+scene.add(hemi, sun, fill);
+const SKY = {
+  day: { hemi: [0xd4eaff, 0x8a9a7a, 1.2], sun: [0xfff1dc, 2.75], fill: 0.28, fog: 0xc4e9ff, night: 0 },
+  dusk: { hemi: [0xffb8a6, 0x5e6478, 1.0], sun: [0xff9466, 2.1], fill: 0.45, fog: 0xf0b8a8, night: 0.4 },
+  night: { hemi: [0x5f6cc4, 0x1d2742, 0.85], sun: [0xa3b6ff, 0.8], fill: 0.5, fog: 0x1d2547, night: 1 },
+};
+scene.fog = new THREE.Fog(0xc4e9ff, 24, 46);
+const seaMat = new THREE.MeshToonMaterial({ color: 0x5fb3d9, gradientMap: grad });
+const sea = new THREE.Mesh(new THREE.CircleGeometry(80, 48), seaMat);
+sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
+scene.add(sea);
+
+/* ------------------------------------------------ 岛 */
+const decorMode = params.has("decor");
+const t0 = performance.now();
+const sn = decorMode ? null : buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+const buildMs = performance.now() - t0;
+window.sn = sn; window.scene = scene; window.camera = camera;
+if (sn) scene.add(sn.root);
+let skyKind = "day";
+function applySky(k) {
+  skyKind = SKY[k] ? k : "day";
+  const s = SKY[skyKind];
+  hemi.color.setHex(s.hemi[0]); hemi.groundColor.setHex(s.hemi[1]); hemi.intensity = s.hemi[2];
+  sun.color.setHex(s.sun[0]); sun.intensity = s.sun[1]; fill.intensity = s.fill;
+  scene.fog.color.setHex(s.fog);
+  seaMat.color.setHex(0x5fb3d9).lerp(new THREE.Color(0x1d2c5c), s.night);
+  document.body.className = (params.has("shot") ? "shot " : "") + skyKind;
+  if (sn) sn.setNight(s.night);
+  decorNight = s.night > 0.5;
+  document.querySelectorAll("[data-sky]").forEach((b) => b.classList.toggle("on", b.dataset.sky === skyKind));
+}
+let decorNight = false;
+
+// 主岛装饰：一排摆开
+const decors = [];
+if (decorMode) {
+  const ground = new THREE.Mesh(new THREE.CylinderGeometry(4, 4.2, 0.3, 40), toon(0xeef2fa));
+  ground.position.y = -0.15; scene.add(ground);
+  WINTER_DECOR_IDS.forEach((id, i) => {
+    const d = buildWinterDecor(id, { toon, outlined });
+    d.root.position.set((i - 2) * 1.25, 0, 0);
+    scene.add(d.root);
+    const lb = textSprite(String(i + 1), "#34508a", 64); lb.scale.setScalar(0.3); lb.position.set((i - 2) * 1.25, 1.55, 0); scene.add(lb);
+    // 只量实体网格（光晕小精灵和描边外壳不算）
+    d.root.updateMatrixWorld(true);
+    const box = new THREE.Box3();
+    d.root.traverse((o) => { if (!o.isMesh || o.material.side === THREE.BackSide) return; o.geometry.computeBoundingBox(); box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrixWorld)); });
+    box.translate(new THREE.Vector3(-d.root.position.x, 0, 0));
+    const sz = box.getSize(new THREE.Vector3());
+    let calls = 0; d.root.traverse((o) => { if ((o.isMesh || o.isPoints || o.isSprite) && o.visible) calls++; });
+    decors.push({ id, d, size: [+sz.x.toFixed(2), +sz.y.toFixed(2), +sz.z.toFixed(2)], meshes: calls });
+  });
+}
+
+/* ------------------------------------------------ 镜头（el = 仰角：90° - 极角；game 的极角 0.72–0.98 ≈ el 34–49°） */
+const S = sn ? sn.spots : null;
+const tgt = (v, dy = 0.4) => (v ? [v.x, v.y + dy, v.z] : [0, 0, 0]);
+const CAMS = {
+  game: { t: [0.3, 0.3, -0.4], az: 0, el: 45, d: 17 },
+  arrive: { t: S ? tgt(S.pierTip, 0) : [0, 0, 7], az: 0, el: 32.7, d: 16.6 }, // 刚下船：scene3d 的 goIsle 把镜头放在栈桥尖 + (0, 9, 14)
+  front: { t: [0.2, 0.6, -0.4], az: 0, el: 28, d: 18 },
+  top: { t: [0, 0, -0.6], az: 0, el: 88, d: 19.5 },
+  // 看极光：站在长椅那儿，镜头几乎放平（极角 ≈ 1.35）朝 -z 看，距离 10（游戏里的"抬头看天"）
+  aurora: { t: S ? tgt(S.aurora, 0.5) : [0, 0, 0], az: 0, el: 90 - (1.35 * 180) / Math.PI, d: 10 },
+  cabin: { t: [-3.9, 0.7, -0.2], az: 18, el: 24, d: 6.4 },
+  fire: { t: [-3.9, 0.3, 2.2], az: 15, el: 36, d: 5.0 },
+  lake: { t: [0.4, 0, -0.4], az: 0, el: 52, d: 7.5 },
+  shop: { t: [2.6, 0.8, 2.4], az: -18, el: 22, d: 5.4 },
+  sled: { t: [1.6, 1.4, -3.4], az: 10, el: 30, d: 8.5 },
+  snowman: { t: S ? tgt(S.snowman, 0.5) : [0, 0, 0], az: -10, el: 22, d: 4.2 },
+  igloo: { t: [4.8, 0.4, -0.9], az: -30, el: 28, d: 5.0 },
+  pier: { t: [0.5, 0.0, 5.6], az: 30, el: 30, d: 6.5 },
+  plaza: { t: [-0.6, 0.3, 3.2], az: 5, el: 34, d: 6.5 },
+  decor: { t: [0, 0.55, 0], az: 0, el: 22, d: 8.5 },
+};
+function setCam(k) {
+  const c = { ...(CAMS[k] || CAMS.game) };
+  if (k === "game" && params.has("at") && S) { const v = params.get("at").split(".").reduce((o, kk) => o && o[kk], S); if (v && v.isVector3) c.t = tgt(v, 0.4); }
+  const az = ((params.has("az") ? +params.get("az") : c.az) * Math.PI) / 180, el = ((params.has("el") ? +params.get("el") : c.el) * Math.PI) / 180, d = params.has("d") ? +params.get("d") : c.d;
+  controls.target.set(...c.t);
+  camera.position.set(c.t[0] + Math.sin(az) * Math.cos(el) * d, c.t[1] + Math.sin(el) * d, c.t[2] + Math.cos(az) * Math.cos(el) * d);
+  controls.update();
+}
+setCam(decorMode ? "decor" : params.get("cam") || "game");
+
+/* ------------------------------------------------ 状态 */
+const auroraMode = params.has("aurora");
+if (sn) {
+  const sm = params.get("snowman");
+  if (sm != null) sn.setSnowman(sm === "done" ? { n: 2, done: true } : { n: +sm });
+  if (auroraMode) sn.auroraBoost();
+  if (params.has("sled")) sn.sledRun();
+  if (params.has("roast")) sn.roast();
+  if (params.has("burst")) sn.burstSnow(sn.spots.snowman.clone());
+}
+applySky(auroraMode ? "night" : params.get("sky") || "day");
+
+/* ------------------------------------------------ ?npc：把三位岛民（critters3d 的 buildVisitor，和 isles.js 一样 ×1.7）放到站位上看看 */
+const npcs = [];
+if (sn && params.has("npc")) {
+  import("./critters3d.js?v=61").then(({ buildVisitor }) => {
+    for (const id of ["penguin", "polarbear", "reindeer"]) {
+      try {
+        const v = buildVisitor(id, { toon, outlined });
+        v.root.scale.setScalar(1.7);
+        v.root.position.copy(S.natives[id]);
+        v.root.rotation.y = sn.nativeRot[id];
+        scene.add(v.root); npcs.push(v);
+      } catch (e) { console.warn("npc", id, e); }
+    }
+  }).catch((e) => console.warn("npc import", e));
+}
+
+/* ------------------------------------------------ 调试标记：站位 + 碰撞圈 */
+const labels = document.getElementById("labels");
+const marks = [];
+// 要检查"能不能走到"的站位（iceBob 是浮漂在水里的位置、snowman 是雪人模型的位置，单独检查）
+function spotList() {
+  const L = [];
+  for (const k of ["pierTip", "pierMid", "iceHole", "sledTop", "cabinDoor", "campfire", "snowmanAt", "aurora", "shop", "photo"]) L.push([k, S[k]]);
+  for (const [k, v] of Object.entries(S.natives)) L.push(["npc:" + k, v]);
+  S.residents.forEach((v, i) => L.push(["resident" + i, v]));
+  return L;
+}
+if (sn && params.has("spots")) {
+  for (const [k, v] of [...spotList(), ["iceBob", S.iceBob], ["snowman", S.snowman]]) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), new THREE.MeshBasicMaterial({ color: k === "iceBob" || k === "snowman" ? 0x2d8fff : 0xff2d6f, depthTest: false }));
+    m.position.copy(v).add(new THREE.Vector3(0, 0.05, 0)); m.renderOrder = 10; scene.add(m);
+    const el = document.createElement("div"); el.className = "lb"; el.textContent = k; labels.appendChild(el);
+    marks.push({ v: v.clone().add(new THREE.Vector3(0, 0.15, 0)), el, k });
+  }
+}
+if (sn && params.has("blk")) {
+  const g = new THREE.Group();
+  for (const b of sn.blockers) {
+    const r = new THREE.Mesh(new THREE.RingGeometry(b.r - 0.02, b.r, 24), new THREE.MeshBasicMaterial({ color: 0xff3030, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.8 }));
+    r.rotation.x = -Math.PI / 2; r.position.set(b.x, sn.heightAt(b.x, b.z) + 0.03, b.z); r.renderOrder = 9; g.add(r);
+  }
+  for (const c of sn.canopy) {
+    const r = new THREE.Mesh(new THREE.RingGeometry(c.r - 0.015, c.r, 32), new THREE.MeshBasicMaterial({ color: 0x30a0ff, side: THREE.DoubleSide, depthTest: false, transparent: true, opacity: 0.6 }));
+    r.rotation.x = -Math.PI / 2; r.position.set(c.x, sn.heightAt(c.x, c.z) + 0.04, c.z); r.renderOrder = 9; g.add(r);
+  }
+  scene.add(g);
+}
+
+/* ------------------------------------------------ 按钮 */
+const bar = document.getElementById("bar");
+const btn = (label, fn, data) => { const b = document.createElement("button"); b.textContent = label; b.onclick = fn; if (data) Object.assign(b.dataset, data); bar.appendChild(b); return b; };
+const lab = (t) => { const b = document.createElement("b"); b.textContent = t; bar.appendChild(b); };
+lab("天色"); for (const k of Object.keys(SKY)) btn(k, () => applySky(k), { sky: k });
+if (sn) {
+  lab("玩法");
+  btn("极光+", () => sn.auroraBoost());
+  btn("滑雪橇", () => sn.sledRun());
+  btn("烤棉花糖", () => sn.roast());
+  btn("雪沫", () => sn.burstSnow(sn.spots.snowman.clone()));
+  let st = 0; btn("雪人+1", () => { st = (st + 1) % 4; sn.setSnowman(st === 3 ? { n: 2, done: true } : { n: st }); sn.burstSnow(sn.spots.snowman.clone()); });
+}
+lab("镜头"); for (const k of Object.keys(CAMS)) if (k !== "decor") btn(k, () => setCam(k));
+
+/* ------------------------------------------------ 检查：站位能不能走、互相连不连通（用真的 navgrid，和 isles.js 一样配置） */
+async function runCheck() {
+  const out = { buildMs: +buildMs.toFixed(0), stats: sn.stats(), spots: {}, problems: [] };
+  const nav = await new Promise((res) => {
+    const n = buildNav({ heightAt: sn.heightAt, waterAt: sn.waterAt, deckAt: sn.deckAt, SEA_Y, blockers: sn.blockers, bounds: { x0: -7.5, z0: -7.5, x1: 7.5, z1: 8.6 }, onReady: () => res(n) });
+  });
+  out.nav = nav.stats();
+  // 能点的东西：按 userData.what 数一下（不算描边外壳），再从正上方往每个东西打一条射线看看先碰到什么
+  const tags = {};
+  sn.root.traverse((o) => { if ((o.isMesh) && o.userData.what && o.material.side !== THREE.BackSide) tags[o.userData.what] = (tags[o.userData.what] || 0) + 1; });
+  out.tags = tags;
+  const ray = new THREE.Raycaster(), hitAt = (x, z) => { ray.set(new THREE.Vector3(x, 20, z), new THREE.Vector3(0, -1, 0)); const h = ray.intersectObject(sn.root, true).find((h) => h.object.visible && h.object.material && h.object.material.side !== THREE.BackSide); return h ? h.object.userData.what || h.object.name || "?" : null; };
+  { ray.set(new THREE.Vector3(sn.pier.x, 20, 6.5), new THREE.Vector3(0, -1, 0)); out.pierHits = ray.intersectObject(sn.root, true).map((h) => [h.object.name || h.object.type, h.object.userData.what, +h.point.y.toFixed(2)]); }
+  const N = S.natives;
+  out.rayDown = { cabin: hitAt(-4.1, -0.55), fire: hitAt(-3.65, 2.65), shop: hitAt(2.6, 2.3), sledHut: hitAt(0.75, -5.15), iceHole: hitAt(S.iceBob.x, S.iceBob.z), snowman: hitAt(S.snowman.x, S.snowman.z), bench: hitAt(S.aurora.x, S.aurora.z - 0.62), ice: hitAt(-0.6, -0.2), pier: hitAt(sn.pier.x, 6.5), snow: hitAt(0.6, 2.0), plateau: hitAt(0.0, -4.8) };
+  // 浮漂在冰洞的水里；雪人模型那儿被挡住（玩家站在 snowmanAt）
+  out.iceBob = { x: +S.iceBob.x.toFixed(3), y: +S.iceBob.y.toFixed(3), z: +S.iceBob.z.toFixed(3), water: sn.waterAt(S.iceBob.x, S.iceBob.z) };
+  if (!out.iceBob.water) out.problems.push("iceBob: not in water");
+  out.snowmanBlocked = sn.blockers.some((b) => Math.hypot(S.snowman.x - b.x, S.snowman.z - b.z) < b.r);
+  const tip = S.pierTip;
+  const list = spotList();
+  for (const [k, v] of list) {
+    const deck = sn.deckAt(v.x, v.z);
+    const h = deck ?? sn.heightAt(v.x, v.z);
+    let slope = 0;
+    if (deck == null) for (const [dx, dz] of [[0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15]]) slope = Math.max(slope, Math.abs(sn.heightAt(v.x + dx, v.z + dz) - h));
+    let clear = Infinity, near = null;
+    for (const b of sn.blockers) { const d = Math.hypot(v.x - b.x, v.z - b.z) - b.r; if (d < clear) { clear = d; near = b; } }
+    const p = nav.path(tip, v);
+    const end = p && p.length ? p[p.length - 1] : null;
+    const reach = v === tip || !!(end && Math.hypot(end.x - v.x, end.z - v.z) < 0.2);
+    // 离别的站位最近多远（交互圈 ~0.9，最好 ≥ 1.2）
+    let gap = Infinity, gapK = null;
+    for (const [k2, v2] of list) if (k2 !== k) { const d = Math.hypot(v.x - v2.x, v.z - v2.z); if (d < gap) { gap = d; gapK = k2; } }
+    const r = { x: +v.x.toFixed(2), y: +v.y.toFixed(3), z: +v.z.toFixed(2), deck: deck != null, water: sn.waterAt(v.x, v.z), slope: +slope.toFixed(3), clear: +clear.toFixed(2), near: near && [near.x, near.z, near.r], walk: nav.walkable(v.x, v.z), reach, yErr: +Math.abs(v.y - h).toFixed(3), gap: +gap.toFixed(2), gapK };
+    out.spots[k] = r;
+    const bad = [];
+    if (r.water) bad.push("water"); if (!r.walk) bad.push("notWalkable"); if (!reach) bad.push("unreachable"); if (slope > 0.12) bad.push("steep"); if (clear < 0.12) bad.push("nearBlocker"); if (r.yErr > 0.01) bad.push("yErr");
+    if (gap < 1.2 && !(k.startsWith("pier") && gapK.startsWith("pier")) && k !== "photo" && gapK !== "photo") bad.push("crowded(" + gapK + ")");
+    if (bad.length) out.problems.push(k + ": " + bad.join(","));
+    const m = marks.find((m) => m.k === k); if (m && bad.length) m.el.classList.add("bad");
+  }
+  // 岛民：面前（朝 nativeRot 方向 0.6~0.9 处）要有能走到的空地
+  for (const [k, v] of Object.entries(N)) {
+    const ry = sn.nativeRot[k], ok = [0.6, 0.75, 0.9].some((d) => { const x = v.x + Math.sin(ry) * d, z = v.z + Math.cos(ry) * d, p = nav.walkable(x, z) && nav.path(tip, new THREE.Vector3(x, 0, z)); return p && p.length && Math.hypot(p[p.length - 1].x - x, p[p.length - 1].z - z) < 0.2; });
+    out.spots["npc:" + k].front = ok;
+    if (!ok) out.problems.push("npc:" + k + ": no clear ground in front");
+  }
+  // 连通：从栈桥尖开始洪水填充，看看有多少能走的格子到不了（按 navgrid 的规则：相邻格高差 ≤ 0.22）
+  const C = 0.15, X0 = -7.5, Z0 = -7.5, NX = Math.ceil(15 / C), NZ = Math.ceil(16.1 / C);
+  const ok = new Uint8Array(NX * NZ), hy = new Float32Array(NX * NZ), seen = new Uint8Array(NX * NZ);
+  for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) { const x = X0 + (i + 0.5) * C, z = Z0 + (j + 0.5) * C, k = j * NX + i; ok[k] = nav.walkable(x, z) ? 1 : 0; hy[k] = nav.groundY(x, z); }
+  const si = Math.floor((tip.x - X0) / C), sj = Math.floor((tip.z - Z0) / C), q = [sj * NX + si];
+  seen[q[0]] = 1;
+  while (q.length) {
+    const k = q.pop(), i = k % NX, j = (k / NX) | 0;
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj; if (ni < 0 || nj < 0 || ni >= NX || nj >= NZ) continue;
+      const nk = nj * NX + ni; if (seen[nk] || !ok[nk] || Math.abs(hy[nk] - hy[k]) > 0.22) continue;
+      seen[nk] = 1; q.push(nk);
+    }
+  }
+  let walk = 0, reach = 0; const lost = [];
+  for (let k = 0; k < ok.length; k++) if (ok[k]) { walk++; if (seen[k]) reach++; else lost.push(k); }
+  // ?check&lost：把走不到的格子画成红点（找"口袋"用）
+  if (params.has("lost")) for (const k of lost) { const x = X0 + ((k % NX) + 0.5) * C, z = Z0 + (((k / NX) | 0) + 0.5) * C, m = new THREE.Mesh(new THREE.PlaneGeometry(0.12, 0.12), new THREE.MeshBasicMaterial({ color: 0xff0000, depthTest: false })); m.rotation.x = -Math.PI / 2; m.position.set(x, hy[k] + 0.05, z); m.renderOrder = 11; scene.add(m); }
+  const groups = {};
+  for (const k of lost) { const x = X0 + ((k % NX) + 0.5) * C, z = Z0 + (((k / NX) | 0) + 0.5) * C, key = Math.round(x / 1.5) + "," + Math.round(z / 1.5); (groups[key] ||= { n: 0, x: 0, z: 0 }); groups[key].n++; groups[key].x += x; groups[key].z += z; }
+  out.flood = { walk, reach, lost: lost.length, groups: Object.values(groups).filter((g) => g.n >= 1).map((g) => [+(g.x / g.n).toFixed(1), +(g.z / g.n).toFixed(1), g.n]).sort((a, b) => b[2] - a[2]).slice(0, 12) };
+  // 码头起点的台阶高差
+  out.steps = [["pierStart", +(sn.pier.deckY - sn.heightAt(sn.pier.x, sn.pier.z0 - 0.08)).toFixed(3)]];
+  return out;
+}
+
+/* ------------------------------------------------ 每帧 */
+const stat = document.getElementById("stat");
+const fixedT = params.has("t") ? +params.get("t") : null;
+let last = performance.now() / 1000, frame = 0, report = null;
+function resize() { const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); }
+addEventListener("resize", resize); resize();
+const fadeAt = params.has("fade") ? (sn ? [new THREE.Vector3(4.2, 0, -2.6)] : null) : null;
+const startT = performance.now() / 1000;
+function tick() {
+  requestAnimationFrame(tick);
+  const now = performance.now() / 1000, dt = Math.min(0.1, now - last); last = now;
+  // ?t= 定格时间；?sled / ?roast / ?burst / ?aurora 时让时间从 t 开始往前走（截图能看到动起来的那一刻）
+  const live = params.has("sled") || params.has("roast") || params.has("burst") || params.has("aurora");
+  const t = fixedT != null ? (live ? fixedT + (now - startT) : fixedT) : now;
+  if (sn) sn.update(t, dt, fadeAt);
+  for (const v of npcs) v.update && v.update(t, dt, "idle");
+  for (const d of decors) { if (d.d.root.userData.anim) d.d.root.userData.anim(t); d.d.root.traverse((o) => { if (o.userData.night) o.intensity = decorNight ? 1.6 : 0; }); }
+  controls.update();
+  renderer.info.reset();
+  renderer.render(scene, camera);
+  const ri = renderer.info.render;
+  for (const m of marks) { const p = m.v.clone().project(camera); m.el.style.left = ((p.x + 1) / 2) * innerWidth + "px"; m.el.style.top = ((1 - p.y) / 2) * innerHeight + "px"; m.el.style.display = p.z < 1 ? "" : "none"; }
+  if (frame++ % 15 === 0) {
+    stat.textContent = `${skyKind}  draw calls ${ri.calls}  tris ${(ri.triangles / 1000).toFixed(1)}k  (build ${buildMs.toFixed(0)} ms)` + (sn ? `\nmeshes ${sn.stats().meshes}  blockers ${sn.blockers.length}` : "\n" + decors.map((d) => `${d.id}: ${d.size.join("×")} ${d.meshes} meshes`).join("\n")) + (report && report.problems ? `\ncheck: ${report.problems.length ? report.problems.join(" | ") : "all spots OK"}  flood ${report.flood.reach}/${report.flood.walk}` : "");
+  }
+}
+tick();
+// 白天 / 夜里各量一次绘制次数，再跑检查，结果写进 #report（headless 用 --dump-dom 读）
+if (params.has("check") || params.has("calls")) {
+  setTimeout(async () => {
+    const was = skyKind;
+    const measure = (k) => { applySky(k); if (sn) sn.update(fixedT ?? 1, 1 / 60); renderer.info.reset(); renderer.render(scene, camera); const ri = renderer.info.render; return { calls: ri.calls, tris: ri.triangles }; };
+    const calls = { day: measure("day"), night: measure("night") };
+    applySky(was);
+    report = sn ? await runCheck() : { decors: decors.map((d) => ({ id: d.id, size: d.size, meshes: d.meshes })) };
+    report.calls = calls;
+    report.cam = params.get("cam") || "game";
+    report.errors = window.__errs;
+    const txt = JSON.stringify(report);
+    document.getElementById("report").textContent = txt;
+    console.log("SNOW_REPORT " + txt);
+  }, 300);
+}
+</script>
+</body>
+</html>
