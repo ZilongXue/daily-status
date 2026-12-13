@@ -56,140 +56,363 @@ def wood(base, grain_axis=0, scale=1.0, seed=0):
     return f
 
 # =====================================================================  小木屋
-reset(); random.seed(3)
-W, D, H = 1.0, 0.82, 0.62; parts = []
-# 石头地基：一圈圆润的石块
-stone = hexc(0xd2c6b6)
+reset()
+random.seed(3)
+W, D = 1.0, 0.82
+parts = []
+
+# 截面按逆时针排列。只给露在外面的端面封口，省下的面数留给瓦檐和花饰。
+
+
+def piece(name, verts, faces, color, angle=0):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.update()
+    if angle:
+        for p in me.polygons:
+            p.use_smooth = True
+        me.set_sharp_from_angle(angle=math.radians(angle))
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    if isinstance(color, list):
+        assert len(color) == len(verts)
+        colors = iter(color)
+        color = lambda co, n: next(colors)
+    parts.append(col(obj, color))
+
+
+def loft(name, rings, color, angle=55, caps=(True, True)):
+    n = len(rings[0])
+    faces = []
+    for r in range(len(rings) - 1):
+        for i in range(n):
+            a, b = r*n + i, r*n + (i+1) % n
+            faces.append((a, b, b+n, a+n))
+    if caps[0]:
+        faces.append(tuple(reversed(range(n))))
+    if caps[1]:
+        faces.append(tuple(range((len(rings)-1)*n, len(rings)*n)))
+    piece(name, [v for ring in rings for v in ring], faces, color, angle)
+
+
+def soft_rect(w, h, cut):
+    x, y = w/2, h/2
+    return [(-x+cut, -y), (x-cut, -y), (x, -y+cut), (x, y-cut),
+            (x-cut, y), (-x+cut, y), (-x, y-cut), (-x, -y+cut)]
+
+
+def board(a, b, w, h, tint, bow=0, caps=(False, False)):
+    # 横梁略有挠度，立柱中段稍粗
+    a, b = Vector(a), Vector(b)
+    axis = (b-a).normalized()
+    u = Vector((1, 0, 0)) if abs(axis.z) > 0.96 else Vector((-axis.y, axis.x, 0)).normalized()
+    v = axis.cross(u)
+    rings = []
+    for t in ((0, 0.5, 1) if bow else (0, 1)):
+        p = a.lerp(b, t)
+        k = 1.0
+        if t == 0.5:
+            p += v*bow
+            k = 1.07
+        rings.append([p + u*x + v*y for x, y in soft_rect(w*k, h*k, min(w, h)*0.17)])
+    grain = max(range(3), key=lambda i: abs(axis[i]))
+    loft("timber", rings, wood(tint, grain, seed=random.random()*20), caps=caps)
+
+
+def panel(loop, y, depth, color):
+    # 朝 -Y 的浮雕，轮廓在 XZ 平面
+    loft("panel", [[(x, d, z) for x, z in loop] for d in (y, y-depth)],
+         color, caps=(False, True))
+
+
+# 石基与整块门阶
+DX = -0.18
 for side in range(4):
-    L = W + 0.14 if side % 2 == 0 else D + 0.14
-    n = 7 if side % 2 == 0 else 6
-    for i in range(n):
-        t = -L / 2 + (i + 0.5) * L / n; w = L / n * 1.02
-        if side == 0: loc = (t, -(D + 0.14) / 2 + 0.03, 0.065)
-        elif side == 2: loc = (t, (D + 0.14) / 2 - 0.03, 0.065)
-        elif side == 1: loc = ((W + 0.14) / 2 - 0.03, t, 0.065)
-        else: loc = (-(W + 0.14) / 2 + 0.03, t, 0.065)
-        sx, sy = (w, 0.09) if side % 2 == 0 else (0.09, w)
-        o = box(sx, sy, 0.13 + random.uniform(-0.01, 0.015), loc, bevel=0.028, seg=1)
-        parts.append(col(o, jit(stone, random.uniform(0.88, 1.06))))
-parts.append(col(box(W + 0.06, D + 0.06, 0.12, (0, 0, 0.06), bevel=0.01), jit(stone, 0.85)))
-# 墙：奶油色灰泥，带一点不均匀
-plaster = hexc(0xfff0da)
+    start = len(parts)
+    if side == 0:
+        ends = [-0.568, -0.375, 0.015, 0.195, 0.39, 0.568]
+    else:
+        length, count = (1.136, 6) if side == 2 else (0.76, 4)
+        ends = [length*(i/count - 0.5) for i in range(count+1)]
+    edge = (D if side % 2 == 0 else W)/2
+    for a, b in zip(ends, ends[1:]):
+        step = b-a > 0.3
+        h = 0.124 if step else random.uniform(0.126, 0.144)
+        stone = hexc(random.choice((0xdcc7b0, 0xe0d0ba, 0xd1c0b0, 0xcbbdb1)))
+        front = -edge - (0.084 if step else random.uniform(0.066, 0.081))
+        # 小倒角在石块正面留出一圈柔和的亮边
+        ring = [((a+b)/2+x, front, z+h/2) for x, z in soft_rect(b-a-0.003, h, 0.023)]
+        face = [(x, front-0.018, z) for x, z in
+                ((a+0.022, 0.02), (b-0.022, 0.02), (b-0.022, h-0.019), (a+0.022, h-0.019))]
+        verts = [(x, -edge+0.035, z) for x, _, z in ring] + ring + face
+        faces = [(16, 17, 18, 19)]
+        for j in range(4):
+            i, k = 2*j, 16+j
+            faces += [(i, i+1, i+9, i+8), (i+1, (i+2)%8, (i+2)%8+8, i+9),
+                      (i+8, i+9, 16+(j+1)%4, k), (i+9, (i+2)%8+8, 16+(j+1)%4)]
+        piece("stone", verts, faces, [jit(stone, 0.78)]*8 + [jit(stone, 0.91)]*8 + [stone]*4, 46)
+    for obj in parts[start:]:
+        obj.rotation_euler.z = side*math.pi/2
+parts.append(col(box(1.056, 0.872, 0.12, (0, 0, 0.06), bevel=0), hexc(0xab9081)))
+
+# 灰泥、木框架。墙顶藏进屋板，腰梁避开窗与门。
+
+
 def plaster_fn(co, n):
-    k = 0.96 + 0.035 * noise.noise(co * 14) + 0.02 * noise.noise(co * 40) - 0.05 * max(0, 0.25 - co.z) * 4
-    return jit(plaster, k)
-walls = box(W, D, H, (0, 0, 0.12 + H / 2), bevel=0.01, sub=2)
-parts.append(col(walls, plaster_fn))
-# 山墙三角（左右两侧，屋顶下面）
-ROOF_B, ROOF_T, HALF = 0.72, 1.32, 0.6
-for sx in (-1, 1):
-    bm = bmesh.new()
-    vs = [bm.verts.new((sx * W / 2 * 0.995, y, z)) for y, z in [(-D / 2, 0.12 + H), (D / 2, 0.12 + H), (0, ROOF_T - 0.04)]]
-    bm.faces.new(vs if sx > 0 else vs[::-1]); me = bpy.data.meshes.new("gable"); bm.to_mesh(me); bm.free()
-    o = bpy.data.objects.new("gable", me); bpy.context.collection.objects.link(o); bpy.context.view_layer.objects.active = o
-    m = o.modifiers.new("s", 'SOLIDIFY'); m.thickness = 0.04; apply(o, m)
-    parts.append(col(finish(o, 0.004), plaster_fn))
-# 木框架：角柱、腰线、山墙上的斜撑
-timber = 0xb8834f
-for sx in (-1, 1):
-    for sy in (-1, 1):
-        parts.append(col(box(0.085, 0.085, H + 0.03, (sx * W / 2, sy * D / 2, 0.12 + H / 2), bevel=0.014), wood(timber, 2, seed=sx + sy * 3)))
-for z in (0.12 + 0.02, 0.12 + H * 0.42, 0.12 + H - 0.015):
-    for sy in (-1, 1): parts.append(col(box(W + 0.03, 0.05, 0.045, (0, sy * (D / 2 + 0.008), z), bevel=0.01), wood(timber + 0x080808, 0, seed=z * 9 + sy)))
-    for sx in (-1, 1): parts.append(col(box(0.05, D + 0.03, 0.045, (sx * (W / 2 + 0.008), 0, z), bevel=0.01), wood(timber + 0x080808, 1, seed=z * 7 + sx)))
-for sx in (-1, 1):  # 山墙：中间一根竖木 + 两根斜木
-    x = sx * (W / 2 + 0.012)
-    parts.append(col(box(0.045, 0.045, ROOF_T - 0.12 - H - 0.06, (x, 0, (0.12 + H + ROOF_T) / 2 - 0.03), bevel=0.008), wood(timber, 2)))
-# 屋顶：两片厚板 + 一排排鱼鳞瓦，瓦片颜色深浅不一
-roofc = hexc(0xee7d84)
-slope = math.atan2(ROOF_T - ROOF_B, HALF); sl = math.hypot(ROOF_T - ROOF_B, HALF)
-LEN = W + 0.3
-for sy in (-1, 1):
-    # 底板
-    cy, cz = sy * HALF / 2, (ROOF_T + ROOF_B) / 2 - 0.02
-    parts.append(col(box(LEN, sl + 0.04, 0.05, (0, cy, cz), rot=(-sy * slope, 0, 0), bevel=0.012), jit(roofc, 0.7)))
-    rows, cols = 5, 8
-    for r in range(rows):
-        t = (r + 0.5) / rows; off = 0.5 * (r % 2)
-        tw0 = LEN / cols
-        cells = [(-LEN / 2 + (c + 0.5) * tw0, tw0) for c in range(cols)] if r % 2 == 0 else \
-                [(-LEN / 2 + tw0 / 4, tw0 / 2)] + [(-LEN / 2 + (c + 1) * tw0, tw0) for c in range(cols - 1)] + [(LEN / 2 - tw0 / 4, tw0 / 2)]
-        for x, tw in cells:
-            d = sl * (1 - t) + 0.02   # 从屋脊往下的距离
-            y = sy * (d * math.cos(slope)); z = ROOF_T - d * math.sin(slope) + 0.04
-            o = box(tw * 1.02, sl / rows * 1.45, 0.035, (x, y, z), rot=(-sy * (slope + 0.08) + random.uniform(-0.03, 0.03), random.uniform(-0.03, 0.03), random.uniform(-0.04, 0.04)), bevel=0.012, seg=1)
-            k = random.uniform(0.9, 1.08) * (0.94 + 0.08 * t)
-            parts.append(col(o, (lambda kk: (lambda co, n: jit(roofc, kk * (0.97 + 0.05 * noise.noise(co * 30)))))(k)))
-# 屋脊：圆木
-parts.append(col(cyl(0.05, LEN + 0.06, (0, 0, ROOF_T + 0.05), rot=(0, math.pi / 2, 0), v=14, bevel=0.01), jit(hexc(0xc75d68), 1)))
-# 山墙封檐板
-for sx in (-1, 1):
-    for sy in (-1, 1):
-        parts.append(col(box(0.04, sl + 0.08, 0.07, (sx * (LEN / 2 + 0.01), sy * HALF / 2, (ROOF_T + ROOF_B) / 2 + 0.02), rot=(-sy * slope, 0, 0), bevel=0.01), wood(0xc8915f, 1)))
-# 烟囱：砖砌（顶点色画砖缝）+ 帽
-brick = hexc(0xc8765a)
+    shade = 1 - 0.15*min(1, max(0, (co.z-0.56)/0.29))
+    return jit(hexc(0xffefce), shade + 0.04*noise.noise(co*12))
+
+
+# 灰泥墙与山墙共用上沿，避免交叠的面在远处闪烁
+perimeter = [(-W/2, -D/2), (0, -D/2), (W/2, -D/2), (W/2, 0),
+             (W/2, D/2), (0, D/2), (-W/2, D/2), (-W/2, 0)]
+loft("walls", [[(x, y, z) for x, y in perimeter] for z in (0.119, 0.46, 0.67, 0.922)],
+     plaster_fn, caps=(False, False))
+oak, cedar = 0x995736, 0xb67240
+for s in (-1, 1):
+    x, y = s*W/2, s*D/2
+    piece("gable", [(x, -D/2, 0.922), (x, D/2, 0.922), (x, 0, 1.285)],
+          [(0, 1, 2) if s > 0 else (0, 2, 1)], plaster_fn)
+    for t in (-1, 1):
+        board((x, t*D/2, 0.115), (x*0.984, t*D/2, 0.932), 0.086, 0.085, oak, 0.008*t, caps=(False, True))
+    for z in (0.149, 0.817):
+        board((-0.5, y, z), (0.5, y, z+0.005*s), 0.068, 0.063, cedar, -0.009)
+        board((x, -0.41, z), (x, 0.41, z), 0.068, 0.063, cedar)
+    board((x, 0, 0.83), (x, 0, 1.266), 0.058, 0.063, oak)
+    for t in (-1, 1):
+        board((x, t*0.02, 0.832), (x, t*0.224, 1.086), 0.046, 0.042, cedar)
+board((-0.46, 0.41, 0.44), (0.46, 0.41, 0.44), 0.055, 0.051, cedar, -0.008)
+
+# 屋坡沿檐略翘，两端比中间稍高。屋板、封檐、瓦片共用一张曲面。
+RIDGE, EAVE, SPAN = 1.303, 0.616, 1.274
+
+
+def roof(x, d, h=0):
+    return (x, -d, RIDGE - 0.918*d + 0.177*d*d + 0.032*(x/0.66)**2 + h)
+
+
+def shingle(mid, width, start, end, tint, exposed):
+    tile = hexc(tint, random.uniform(0.975, 1.03))
+    half = width*0.5
+    tip = end + random.uniform(-0.005, 0.005)
+    roll = random.uniform(-0.0045, 0.0045)
+    lift = random.uniform(0.038, 0.046)
+    curve = min(1, width/0.12)*random.uniform(0.93, 1.05)
+    # 瓦面从圆弧中点向两侧展开，亮色集中在瓦尖
+    toe = [(-1, 0.034), (-0.86, 0.016), (-0.5, 0.004), (0, 0),
+           (0.5, 0.004), (0.86, 0.016), (1, 0.034)]
+    verts = [roof(mid-half, start), roof(mid+half, start)]
+    shades = [0.80, 0.80]
+    for u, setback in toe:
+        d = tip - setback*curve + roll*u
+        h = lift - 0.011*u*u + roll*u
+        x = mid+half*u
+        h -= max(0, abs(x)-0.61)*0.7  # 边瓦收在封檐板里
+        verts.append(roof(x, d, h))
+        shades.append(1.05 - 0.115*u*u)
+    # 底缘稍稍缩回，接到下一排；最外一排还需封住悬挑的底面
+    underside = [(-1, 0.034), (-0.55, 0.003), (0.55, 0.003), (1, 0.034)]
+    for u, setback in underside:
+        d = tip - 0.004 - setback*curve + roll*u
+        verts.append(roof(mid+half*u*0.991, d, 0.004))
+        shades.append(0.77)
+    # 0–1 瓦头，2–8 上缘，9–12 下缘；沿圆弧手工布三角面，避免长多边形翻面。
+    faces = [(1, 0, 5), (0, 2, 5), (2, 3, 5), (3, 4, 5), (5, 8, 1), (5, 7, 8), (5, 6, 7),
+             (0, 9, 2), (2, 9, 3), (3, 9, 10, 4), (4, 10, 5), (5, 10, 11), (5, 11, 6), (6, 11, 12, 7),
+             (7, 12, 8), (8, 12, 1)]
+    if exposed:
+        faces.append((12, 11, 10, 9))
+    piece("shingle", verts, faces, [jit(tile, k) for k in shades], 60)
+
+
+def slope():
+    # 深色檐底与向外突出的木檐口
+    profile = [(0, 0), (0.3, 0), (0.592, 0), (0.592, -0.07),
+               (0.575, -0.092), (0.53, -0.09), (0.53, -0.062), (0.3, -0.062), (0, -0.062)]
+    stations = [-0.65, -0.33, 0, 0.33, 0.65]
+    colors = [0x954150]*3 + [0x87412c, 0x72352b, 0x66312a, 0x613129, 0x613129, 0x613129]
+    loft("eave", [[roof(x, d, h) for d, h in profile] for x in stations],
+         [hexc(c) for c in colors]*len(stations), angle=45, caps=(False, False))
+    for s in (-1, 1):
+        loft("rake", [[roof(0.649*s+u, d, v-offset) for u, v in soft_rect(0.057, 0.112, 0.016)]
+                      for d, offset in ((0, 0.031), (0.315, 0.008), (0.599, 0.008))],
+             wood(0xdb8d54, 1), caps=(False, True))
+
+    rows, cols = 7, 10
+    # 各排错开半片；相邻瓦片共用分界，避免随机偏转后出现缝隙。
+    palette = (0xeb7177, 0xe66871, 0xef777d, 0xe86e76, 0xe7626d, 0xf07c73, 0xe26769)
+    for row in range(rows):
+        end = 0.036 + (EAVE-0.036)*(row+1)/rows
+        start = max(0, end-0.128)
+        stagger = row % 2
+        edges = [0] + [i + 0.5*stagger + random.uniform(-0.055, 0.055)
+                       for i in range(1-stagger, cols)] + [cols]
+        for a, b in zip(edges, edges[1:]):
+            width = (b-a)*SPAN/cols
+            mid = ((a+b)/cols-1)*SPAN/2
+            shingle(mid, width, start, end, random.choice(palette), row == rows-1)
+
+
+for side in (0, 1):
+    start = len(parts)
+    slope()
+    for obj in parts[start:]:
+        obj.rotation_euler.z = side*math.pi
+
+# 弧形筒瓦，逐节搭接
+for i in range(8):
+    x0 = (i-4)*0.17
+    rings = []
+    for x, r in ((x0, 0.071), (x0+0.173, 0.063)):
+        z = roof(x, 0)[2]
+        rings.append([(x, r*math.cos(t*math.pi/6), z+r*math.sin(t*math.pi/6)-0.032)
+                      for t in range(7)])
+    loft("ridge", rings, hexc(0xd95158, random.uniform(0.97, 1.04)), caps=(True, i == 7))
+
+# 烟囱：灰浆、错缝圆角砖和内凹的烟道
 CX, CY = 0.28, 0.12
-def brick_fn(co, n_):
-    zz = (co.z - 1.0) / 0.06; row = math.floor(zz); u = (co.x if abs(n_.x) < 0.5 else co.y) / 0.075 + 0.5 * (row % 2)
-    mortar = min(abs(zz - round(zz)), abs(u - round(u))) < 0.09
-    if mortar: return jit(hexc(0xe8d8c4), 0.9)
-    return jit(brick, 0.86 + 0.18 * (noise.noise(Vector((row * 3.1, math.floor(u) * 1.7, 0))) * 0.5 + 0.5))
-o = box(0.16, 0.16, 0.5, (CX, CY, 1.27), bevel=0.006, sub=3); parts.append(col(o, brick_fn))
-parts.append(col(box(0.21, 0.21, 0.05, (CX, CY, 1.53), bevel=0.012), jit(hexc(0xa95f48), 1)))
-# 门：竖木板 + 拱顶 + 门把手 + 小雨棚
-DY = -D / 2 - 0.012
-for i in range(4):
-    x = -0.18 - 0.1 + i * 0.067
-    parts.append(col(box(0.064, 0.035, 0.42, (x, DY, 0.12 + 0.21), bevel=0.006), wood(0xb27b4d, 2, seed=i)))
-bpy.ops.mesh.primitive_cylinder_add(vertices=20, radius=0.135, depth=0.035, location=(-0.18, DY, 0.12 + 0.42), rotation=(math.pi / 2, 0, 0)); a = active()
-bm = bmesh.new(); bm.from_mesh(a.data); bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(0, 0, 0), plane_no=(0, 1, 0), clear_inner=True)  # 只留上半圆（局部 y 为竖直）
-bm.to_mesh(a.data); bm.free()
-parts.append(col(finish(a, 0.006), wood(0xb27b4d, 2)))
-for x, z in ((-0.18 - 0.14, 0.12 + 0.2), (-0.18 + 0.14, 0.12 + 0.2)):
-    pass
-parts.append(col(box(0.04, 0.03, 0.47, (-0.18 - 0.155, DY - 0.005, 0.12 + 0.23), bevel=0.008), wood(timber, 2)))
-parts.append(col(box(0.04, 0.03, 0.47, (-0.18 + 0.155, DY - 0.005, 0.12 + 0.23), bevel=0.008), wood(timber, 2)))
-parts.append(col(ball(0.022, (-0.09, DY - 0.03, 0.32)), hexc(0xffd36b)))
-# 雨棚：一排小波浪布
+
+
+def flue(w, z, r):
+    return [(CX+x, CY+y, z) for x, y in soft_rect(w, w, r)]
+
+
+loft("mortar", [flue(0.164, z, 0.011) for z in (1.07, 1.495)], hexc(0xffd1a1))
+for row in range(5):
+    z = 1.177 + row*0.064
+    for s in (-1, 1):
+        dx, dy = (0.044*s, 0) if row%2 else (0, 0.044*s)
+        w, d = (0.082, 0.172) if row%2 else (0.172, 0.082)
+        brick = hexc(random.choice((0xc76449, 0xd77753, 0xd96f4a, 0xba5949)))
+        loft("brick", [[(CX+dx+x, CY+dy+y, z+t) for x, y in soft_rect(w, d, 0.012)]
+                       for t in (0, 0.055)], brick, caps=(False, False))
+loft("chimney pot", [flue(0.204, 1.482, 0.023), flue(0.219, 1.541, 0.022),
+                     flue(0.196, 1.556, 0.019), flue(0.119, 1.556, 0.016), flue(0.11, 1.513, 0.014)],
+     [hexc(c) for c in (0x9f4437, 0xc86a4e, 0xdb845d, 0xde8158, 0x462029) for _ in range(8)],
+     caps=(False, False))
+piece("soot", flue(0.115, 1.515, 0.014), [tuple(range(8))], hexc(0x412330))
+
+# 拱门。竖板的上端随拱线收口，门心用一片有厚度的心形木牌。
+DY, spring, radius = -D/2, 0.452, 0.14
+
+
+def arch(r, base):
+    return [(DX-r, base), (DX+r, base)] + [
+        (DX+r*math.cos(i*math.pi/12), spring+r*math.sin(i*math.pi/12)) for i in range(13)]
+
+
+panel(arch(0.184, 0.12), DY+0.006, 0.044, wood(0x81432e, 2))
 for i in range(5):
-    x = -0.18 - 0.17 + i * 0.085
-    o = box(0.09, 0.2, 0.025, (x, -D / 2 - 0.09, 0.12 + 0.6), rot=(0.35, 0, 0), bevel=0.01)
-    parts.append(col(o, jit(hexc(0xee7d84) if i % 2 == 0 else hexc(0xfff2e6), 1)))
-# 心形门牌
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.026, location=(-0.198, DY - 0.03, 0.475)); h1 = active()
-bpy.ops.mesh.primitive_uv_sphere_add(radius=0.026, location=(-0.162, DY - 0.03, 0.475)); h2 = active()
-bpy.ops.mesh.primitive_cone_add(vertices=12, radius1=0.04, depth=0.05, location=(-0.18, DY - 0.03, 0.448), rotation=(math.pi, 0, 0)); h3 = active()
-for h in (h1, h2, h3): h.scale.y = 0.4
-heart = join([h1, h2, h3], "heart"); smooth(heart, 60); parts.append(col(heart, hexc(0xff6b8b)))
-# 窗框（玻璃在游戏里另做，晚上会亮）+ 窗台花箱 + 小花
-def window(x, y, z, ry):
-    ps = []
-    for dx, dz, sx, sz in ((0, 0.11, 0.25, 0.035), (0, -0.11, 0.25, 0.035), (-0.11, 0, 0.035, 0.25), (0.11, 0, 0.035, 0.25), (0, 0, 0.018, 0.19), (0, 0, 0.19, 0.018)):
-        ps.append(col(box(sx, 0.04, sz, (dx, 0, dz), bevel=0.006), hexc(0xfffaf2)))
-    ps.append(col(box(0.3, 0.07, 0.025, (0, -0.02, -0.135), bevel=0.008), hexc(0xf2e4d0)))
-    ps.append(col(box(0.27, 0.075, 0.065, (0, -0.045, -0.17), bevel=0.01), wood(0xb07e52, 0)))
-    for i, c in enumerate((0xff8fab, 0xffd166, 0xc3a6ff, 0xff8fab, 0xffffff)):
-        fx = -0.1 + i * 0.05
-        ps.append(col(ball(0.022, (fx, -0.05, -0.12 + 0.012 * (i % 2)), 1), hexc(0x6fae55)))
-        for k in range(4):
-            a = k * 2 * math.pi / 4 + 0.4
-            ps.append(col(ball(0.011, (fx + math.cos(a) * 0.014, -0.075, -0.105 + 0.012 * (i % 2) + math.sin(a) * 0.014), 1), hexc(c)))
-        ps.append(col(ball(0.008, (fx, -0.085, -0.105 + 0.012 * (i % 2)), 1), hexc(0xffe08a)))
-    g = join(ps, "win")
-    g.rotation_euler.z = ry; g.location = (x, y, z)
-    bpy.ops.object.select_all(action='DESELECT'); g.select_set(True); bpy.context.view_layer.objects.active = g
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-    return g
-parts.append(window(0.22, -D / 2 - 0.012, 0.12 + 0.36, 0))
-parts.append(window(W / 2 + 0.012, 0.05 * -1, 0.12 + 0.36, math.pi / 2))
-parts.append(window(-W / 2 - 0.012, 0.05 * -1, 0.12 + 0.36, -math.pi / 2))
-# 门口地垫 + 灯笼杆
-parts.append(col(box(0.32, 0.17, 0.016, (-0.18, -D / 2 - 0.16, 0.03), bevel=0.006, xcuts=12), lambda co, n: jit(hexc(0xe6a96b), 0.85 + 0.15 * (math.sin(co.x * 160) > 0))))
-parts.append(col(cyl(0.016, 0.64, (-0.47, -D / 2 - 0.2, 0.32), v=8), wood(0x7a5a3e, 2)))
-parts.append(col(box(0.11, 0.016, 0.016, (-0.47, -D / 2 - 0.2, 0.585), bevel=0.004), wood(0x7a5a3e, 0)))
+    left = -radius+i*0.056+0.001
+    right = left+0.054
+    plank = [(DX+left, 0.124), (DX+right, 0.124)]
+    for u in (right, (left+right)/2, left):
+        plank.append((DX+u, spring+math.sqrt(radius**2-u*u)))
+    panel(plank, DY-0.036, 0.014, wood(0xd78b48, 2, seed=i))
+
+# 沿拱线的凸边
+
+
+def border(r):
+    path = arch(r, 0.12)
+    return path[1:]+path[:1]
+
+
+rings = [[(x, DY-y, z) for x, z in border(r)]
+         for r, y in ((0.18, 0.036), (0.17, 0.068), (0.147, 0.068), (0.14, 0.045))]
+for a, b in zip(rings, rings[1:]):
+    n = len(a)
+    piece("arch", a+b, [(i, i+1, i+n+1, i+n) for i in range(n-1)], wood(0xad6034, 2), 55)
+
+heart = [(0, -0.057), (0.044, -0.012), (0.055, 0.012), (0.05, 0.033),
+         (0.033, 0.044), (0.014, 0.042), (0, 0.028)]
+heart += [(-x, z) for x, z in heart[-2:0:-1]]
+loft("heart", [[(DX+x*k, DY-y, 0.455+z*k) for x, z in heart]
+               for k, y in ((1, 0.05), (0.94, 0.068), (0.73, 0.077))],
+     [hexc(c) for c in (0xa72941, 0xf53659, 0xff7082) for _ in heart], 68, (False, True))
+parts.append(col(cyl(0.029, 0.014, (DX+0.09, DY-0.056, 0.312), (math.pi/2, 0, 0), v=8), hexc(0x733929)))
+parts.append(col(ball(0.023, (DX+0.09, DY-0.079, 0.313), 1), hexc(0xffc452)))
+
+# 窗玻璃后面垫一层天空色，给游戏另加的夜间玻璃留出原来的位置。
+
+
+def window(x, y, rz):
+    start = len(parts)
+    def rail(w, h, dx, dy, dz, depth, tint):
+        outline = [(dx-w/2, dz-h/2), (dx+w/2, dz-h/2), (dx+w/2, dz+h/2), (dx-w/2, dz+h/2)]
+        panel(outline, dy, depth, hexc(tint))
+
+    piece("sky", [(u, 0.01, v) for u, v in ((-0.11, -0.11), (0.11, -0.11), (0.11, 0.11), (-0.11, 0.11))],
+          [(0, 1, 2, 3)], [hexc(c) for c in (0x9cdacb, 0xa1d6cc, 0x487685, 0x365671)])
+    for s in (-1, 1):
+        rail(0.032, 0.237, s*0.11, 0.014, 0, 0.041, 0xffeac6)
+        sx = 0.163*s
+        shutter = [(u+sx, v+s*u*0.09) for u, v in soft_rect(0.066, 0.231, 0.012)]
+        panel(shutter, 0.014, 0.032, hexc(0x479887))
+        for v in (-0.067, 0.067):
+            rail(0.063, 0.023, sx, -0.017, v, 0.013, 0x7cc4a3)
+    rail(0.016, 0.202, 0, -0.001, 0, 0.019, 0xfff3d8)
+    rail(0.2, 0.016, 0, 0.001, 0, 0.019, 0xfff3d8)
+    rail(0.28, 0.035, 0, 0.014, 0.112, 0.051, 0xffefcb)
+    rail(0.3, 0.03, 0, 0.013, -0.113, 0.059, 0xffedc1)
+    # 上宽下窄的木花箱
+    loft("planter", [[(u, v-0.05, z) for u, v in soft_rect(w, d, 0.015)]
+                     for z, w, d in ((-0.204, 0.27, 0.085), (-0.125, 0.316, 0.103))], wood(0xb25b32))
+    rail(0.32, 0.025, 0, -0.006, -0.127, 0.105, 0xe5a061)
+
+    # 叶片向外翻，花朝向略高的视点
+    for i in range(11):
+        u = (i-5)*0.029
+        s = (-1)**i
+        v = -0.059 + s*0.023
+        dz = random.uniform(0.05, 0.083)
+        leaf = [(u, -0.062, -0.134), (u+0.036, v, -0.105), (u+0.26*u, v-0.03, -0.111+dz),
+                (u-0.032, v, -0.105), (u, v-0.024, -0.1+dz*0.26)]
+        green = hexc(random.choice((0x629941, 0x82b943, 0x549556)))
+        piece("leaf", leaf, [(4, j, (j+1)%4) for j in range(4)],
+              [jit(green, k) for k in (0.67, 0.97, 1.25, 0.96, 1.1)], 90)
+    for i, tint in enumerate((0xff6574, 0xffcc48, 0xfff3ca, 0xf65477, 0xffb23e)):
+        cx, cz = (i-2)*0.059, -0.089 + (i%2)*0.025 + random.uniform(-0.007, 0.007)
+        petals = [(cx, -0.137, cz+0.005)]
+        for j in range(15):
+            t = j*2*math.pi/15+i*1.41
+            r = 0.031 if j%3 else 0.021
+            petals.append((cx+r*math.cos(t), -0.121+r*math.sin(t)*0.45, cz+r*math.sin(t)*0.9))
+        piece("flower", petals, [(0, j+1, 1+(j+1)%15) for j in range(15)],
+              [hexc(0xffb32c)]+[hexc(tint)]*15, 75)
+        piece("pollen", [(cx+0.011*math.cos(t), -0.139+0.005*math.sin(t), cz+0.005+0.01*math.sin(t))
+                        for t in (j*math.pi/3 for j in range(6))], [tuple(range(6))], hexc(0xffde60))
+    for obj in parts[start:]:
+        obj.rotation_euler.z = rz
+        obj.location = (x, y, 0.48)
+
+
+window(0.22, -D/2-0.012, 0)
+for s in (-1, 1):
+    window(s*(W/2+0.012), -0.05, s*math.pi/2)
+
+# 背面腰梁和立柱之间的斜撑
+for s in (-1, 1):
+    board((0.48*s, D/2, 0.449), (0.184*s, D/2, 0.804), 0.051, 0.048, cedar)
+
+# 门口地垫、灯笼杆
+loft("mat", [[(DX+x, y-0.576, z) for x, y in soft_rect(0.33, 0.16, 0.024)]
+             for z in (0, 0.014)], hexc(0xe09751), caps=(False, True))
+for s in (-1, 1):
+    piece("stripe", [(DX+0.128*s+u, v-0.576, 0.015) for u, v in soft_rect(0.013, 0.15, 0.004)],
+          [tuple(range(8))], hexc(0xffda87))
+LX, LY = -0.47, -D/2-0.2
+parts.append(col(cyl(0.019, 0.64, (LX, LY, 0.32), v=8), wood(0x844c30, 2)))
+board((LX-0.041, LY, 0.585), (LX+0.121, LY, 0.585), 0.03, 0.03, 0x8c5131, caps=(True, True))
+for r, r2, z, h, tint in ((0.056, 0.045, 0.555, 0.034, 0x61393a), (0.041, 0.05, 0.489, 0.102, 0xffc45a),
+                      (0.03, 0.049, 0.433, 0.028, 0x684038)):
+    parts.append(col(cyl(r, h, (LX+0.082, LY, z), v=6, r2=r2),
+                     lambda co, n: jit(hexc(tint), 1+0.15*co.z/h)))
+
 house = ground_bake(parts, 0.45)
 export("cabin", [house])
-import subprocess; subprocess.run([sys.executable, __file__.rsplit("/", 1)[0] + "/quantize.py", f"{OUT}/cabin.glb"])
+import subprocess
+subprocess.run([sys.executable, __file__.rsplit("/", 1)[0] + "/quantize.py", f"{OUT}/cabin.glb"])
 
 # =====================================================================  码头
 reset(); random.seed(9)

@@ -115,15 +115,61 @@ for k, a in enumerate((0.2, 3.1)):
     parts.append(lf)
 ship("tu_leaf", parts, 0.3)
 
-# ---------------------------------------------------------------- 草丛：7 片弯叶，长短宽窄不一、带一点扭（总高 ≈0.27，和原来一样）
-reset(); random.seed(4); parts = []
-for i in range(6):
-    L = 0.2 + random.uniform(0, 0.1) * (1 if i % 3 else 0.6); W = random.uniform(0.032, 0.05)
-    b = blade(L, W, 4, 1, lambda t: (1 - t) ** 0.9 * (1 - 0.15 * t) + 0.02, curl=0.0, twist=random.uniform(-0.6, 0.6), solid=False)
-    for m in list(b.modifiers): pass
-    rotz(b, 0, (0, 0, 0), ry=-math.pi / 2 + random.uniform(0.15, 0.45))
-    for v in b.data.vertices: v.co.x += random.uniform(0.07, 0.12) * (v.co.z / L) ** 2
-    b.rotation_euler.z = i / 6 * 2 * math.pi + random.uniform(-0.3, 0.3); b.location = (random.uniform(-0.02, 0.02), random.uniform(-0.02, 0.02), 0)
-    bpy.ops.object.select_all(action='DESELECT'); b.select_set(True); bpy.context.view_layer.objects.active = b; bpy.ops.object.transform_apply(location=True, rotation=True)
-    paint(b, lambda co, n: (1, 1, 1)); parts.append(b)
-o = join(parts, "grass_tuft"); export("grass_tuft", [o])
+# ---------------------------------------------------------------- 草丛：长短草叶交错，外圈的叶尖向下弯
+reset()
+verts, faces, normals, tones = [], [], [], []
+
+def grass_leaf(angle, root, reach, height, width, bend, twist, cup):
+    a = math.radians(angle)
+    out = Vector((math.cos(a), math.sin(a), 0))
+    side = Vector((-out.y, out.x, 0))
+    up = Vector((0, 0, 1))
+    sway = 0.22 * height * twist
+    # 五个浅槽截面和一个尖端，每片草叶 18 个三角形。
+    for t, size in ((0, 0.69), (0.28, 1.0), (0.53, 0.86), (0.76, 0.56), (0.95, 0.24), (1, 0)):
+        r = root + (reach - root) * t * (0.30 + 0.70 * t)
+        z = height * t * (1 + bend * (1 - t * t))
+        center = r * out + z * up + sway * t * t * side
+        # 截面沿曲线的切向旋转，根部贴地。bend 大于 0.5 时叶尖下垂。
+        dr = (reach - root) * (0.30 + 1.40 * t)
+        dz = height * (1 + bend * (1 - 3 * t * t))
+        tangent = (dr * out + dz * up + 2 * sway * t * side).normalized() if t else up
+        normal = tangent.cross(side).normalized()
+        lateral = normal.cross(tangent)
+        c, s = math.cos(twist * t), math.sin(twist * t)
+        across = lateral * c + normal * s
+        lift = normal * c - lateral * s
+        start = len(verts)
+        # 截面只用两段，用抛物线的法线柔化中脊，靠近尖端时渐渐展开。
+        for u in ((-1, 0, 1) if size else (0,)):
+            verts.append(center + width * size * (0.5 * u * across + cup * size * u * u * lift))
+            tones.append(1 - 0.055 * size * abs(u))
+            normals.append((lift - 4 * cup * size * u * across).normalized())
+        if not size:
+            faces.extend(((start - 3, start, start - 2), (start - 2, start, start - 1)))
+        elif t:
+            for j in (start, start + 1):
+                faces.append((j - 3, j, j + 1, j - 2))
+
+# 方位、根部半径、伸展半径、高、宽、弯曲、扭转、卷边
+grass_leaf(110, 0.023, 0.095, 0.248, 0.039, 0.40,  0.56, 0.14)
+grass_leaf( 33, 0.024, 0.114, 0.207, 0.039, 0.36,  0.42, 0.14)
+grass_leaf(255, 0.023, 0.066, 0.223, 0.036, 0.29,  0.60, 0.13)
+grass_leaf(182, 0.023, 0.084, 0.143, 0.032, 0.34, -0.40, 0.14)
+grass_leaf(323, 0.023, 0.068, 0.159, 0.033, 0.21, -0.28, 0.12)
+grass_leaf( 10, 0.042, 0.155, 0.124, 0.037, 0.91,  0.49, 0.12)
+grass_leaf( 67, 0.042, 0.145, 0.139, 0.037, 0.66,  0.20, 0.13)
+grass_leaf(146, 0.043, 0.141, 0.172, 0.040, 0.57,  0.41, 0.14)
+grass_leaf(189, 0.043, 0.150, 0.097, 0.035, 0.96,  0.47, 0.14)
+grass_leaf(231, 0.042, 0.136, 0.162, 0.039, 0.39,  0.48, 0.12)
+grass_leaf(281, 0.041, 0.137, 0.097, 0.035, 0.81, -0.42, 0.12)
+grass_leaf(332, 0.040, 0.143, 0.156, 0.039, 0.61, -0.54, 0.13)
+
+o = mesh_from(verts, faces, "grass_tuft")
+smooth_all(o)
+o.data.normals_split_custom_set_from_vertices(normals)
+col = o.data.color_attributes.new("Col", 'FLOAT_COLOR', 'POINT')
+for point, tone in zip(col.data, tones):
+    point.color = (tone ** 2.2,) * 3 + (1,)
+o.data.color_attributes.active_color = col
+ship("grass_tuft", [o], 0.11)
