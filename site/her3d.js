@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 const K = { // kitten palette
-  fur: 0xfff3e4, belly: 0xfffcf6, peach: 0xffc9b5, inner: 0xffadc4, nose: 0xff8fae,
+  fur: 0xffedd2, belly: 0xfffcf3, back: 0xf6c997, stripe: 0xe9a66d, inner: 0xff94a4, nose: 0xed7183,
   bow: 0xff86b4, bowDark: 0xf0649a, collar: 0xff9cc6, bell: 0xffd257,
 };
 const P = { // pony palette
@@ -87,10 +87,56 @@ function textures() {
     }
     g.closePath(); g.fill();
   };
+  // 小猫的上眼线画在虹膜里，半睁时跟着一起缩放。瞳孔两端收尖，保留圆圆的高光。
+  const catEye = (g) => {
+    const oval = (color, x, y, rx, ry) => {
+      g.fillStyle = color;
+      g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); g.fill();
+    };
+    const iris = g.createLinearGradient(0, 24, 0, 118);
+    iris.addColorStop(0, "#342755"); iris.addColorStop(0.46, "#627ac2"); iris.addColorStop(1, "#8ae5ef");
+    oval("#35233b", 64, 64, 63, 63);
+    oval(iris, 64, 69, 55, 51);
+    g.fillStyle = "#1e1937";
+    g.beginPath(); g.moveTo(64, 12);
+    g.bezierCurveTo(32, 21, 29, 96, 64, 108);
+    g.bezierCurveTo(99, 96, 96, 21, 64, 12); g.fill();
+    oval("rgba(255,255,255,0.42)", 65, 110, 13, 4);
+    oval("#ffffff", 42, 39, 17, 18);
+    oval("#ffffff", 97, 88, 8, 8);
+    g.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const a = i * Math.PI / 4, r = i % 2 ? 3 : 10;
+      g.lineTo(87 + r * Math.cos(a), 34 + r * Math.sin(a));
+    }
+    g.fill();
+  };
+  // 球面 UV 的正前方在 u = 1/4。虎斑从头顶顺着毛流向下收窄。
+  const tabby = (g, w, h) => {
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
+    const band = g.createLinearGradient(0, 10, 0, 110);
+    band.addColorStop(0, "#ffffff"); band.addColorStop(0.48, "#f4c69c"); band.addColorStop(1, "#ffe7ca");
+    g.fillStyle = band;
+    for (const s of [-1, 0, 1]) {
+      for (const x of [w / 4, 3 * w / 4]) {
+        const end = s ? 78 : 94;
+        g.beginPath(); g.moveTo(x + s * 24 - 9, 0);
+        g.bezierCurveTo(x + s * 20 - 6, 39, x + s * 11 - 3, end, x + s * 11, end);
+        g.bezierCurveTo(x + s * 11 + 3, end, x + s * 20 + 6, 39, x + s * 24 + 9, 0);
+        g.fill();
+      }
+    }
+  };
   TEX = {
     fur: canvasTex(256, 256, fur, 6, 3),
     furFine: canvasTex(256, 256, fur, 3, 1.5),
-    kittenEye: canvasTex(128, 128, eye("#2c3f8f", "#8fd0ff", "#1f1d3d"), 1, 1, false),
+    kittenEye: canvasTex(128, 128, catEye, 1, 1, false),
+    tabby: canvasTex(256, 256, tabby, 1, 1, false),
+    blush: canvasTex(64, 64, (g) => {
+      const gr = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+      gr.addColorStop(0, "#ffffff"); gr.addColorStop(1, "rgba(255,255,255,0)");
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+    }, 1, 1, false),
     ponyEye: canvasTex(128, 128, eye("#4a2f7a", "#d6a8ff", "#251a3a"), 1, 1, false),
   };
   return TEX;
@@ -142,31 +188,36 @@ function bentDisc(rx, ry, R = 0.5, seg = 28) {
   }
   return g;
 }
-// 按 y 给顶点上色（上 c1 → 下 c2），用来做耳尖 / 爪尖的渐变
-function vgrad(geo, c1, c2, y1, y2, axis = "y") {
-  const p = geo.attributes.position, a = new THREE.Color(c1), b = new THREE.Color(c2), c = new THREE.Color();
+// 用单位球上的坐标分配毛色，缩放和合批之后仍然跟着各自的部位走。
+function paint(geo, colorAt) {
+  const p = geo.attributes.position, c = new THREE.Color();
   const col = new Float32Array(p.count * 3);
   for (let i = 0; i < p.count; i++) {
-    const v = axis === "y" ? p.getY(i) : axis === "z" ? p.getZ(i) : p.getX(i);
-    const t = Math.min(1, Math.max(0, (v - y1) / (y2 - y1)));
-    c.copy(a).lerp(b, sm(t));
-    col.set([c.r, c.g, c.b], i * 3);
+    colorAt(c, p.getX(i), p.getY(i), p.getZ(i));
+    c.toArray(col, i * 3);
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
   return geo;
 }
-// 粗细渐变的管子（尾巴）：f(u) 给出 u∈[0,1] 处的半径倍数；可选按 u 上色
-function taperTube(curve, seg, radius, rseg, f, colors) {
+// 粗细渐变的管子。最后 cap 圈沿切线收成半球，和管身共用同一张网格。
+function taperTube(curve, seg, radius, rseg, f, colors, cap = 0) {
   const g = new THREE.TubeGeometry(curve, seg, radius, rseg, false);
   const p = g.attributes.position, v = new THREE.Vector3(), c = new THREE.Vector3();
   const col = colors ? new Float32Array(p.count * 3) : null;
-  const tmpC = new THREE.Color();
-  for (let i = 0; i < p.count; i++) {
-    const ring = Math.floor(i / (rseg + 1)), u = ring / seg;
+  const tmpC = new THREE.Color(), end = seg - cap;
+  for (let ring = 0; ring <= seg; ring++) {
+    const base = Math.min(ring, end), u = base / seg, r = radius * f(u);
+    const a = ring > end ? (ring - end) / cap * Math.PI / 2 : 0;
     curve.getPointAt(u, c);
-    v.fromBufferAttribute(p, i).sub(c).multiplyScalar(f(u)).add(c);
-    p.setXYZ(i, v.x, v.y, v.z);
-    if (col) { colors(u, tmpC); col.set([tmpC.r, tmpC.g, tmpC.b], i * 3); }
+    c.addScaledVector(g.tangents[base], r * Math.sin(a));
+    if (colors) colors(u, tmpC);
+    for (let j = 0; j <= rseg; j++) {
+      const i = ring * (rseg + 1) + j;
+      v.fromBufferAttribute(g.attributes.normal, base * (rseg + 1) + j);
+      v.multiplyScalar(r * Math.cos(a)).add(c);
+      p.setXYZ(i, v.x, v.y, v.z);
+      if (col) tmpC.toArray(col, i * 3);
+    }
   }
   if (col) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
   g.computeVertexNormals();
@@ -174,13 +225,12 @@ function taperTube(curve, seg, radius, rseg, f, colors) {
 }
 
 // 睁眼 / 开心 / 睡着 / 半睁 / 瞪大 —— 两个角色共用的眼睛
-function makeEyes(head, c, r, { x, y, rx, ry, tex, lash = true, line = 0x2a1f33 }) {
+function makeEyes(head, c, r, { x, y, rx, ry, tex, lash = true, line = 0x2a1f33, disc = bentDisc(rx, ry, r.x) }) {
   const dark = new THREE.MeshBasicMaterial({ color: line });
   const eyeMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, alphaTest: 0.5, side: THREE.DoubleSide });
-  const disc = bentDisc(rx, ry, r.x);
-  const lid = new THREE.TorusGeometry(1, 0.13, 5, 18, Math.PI * 0.86);
+  const lid = lash && new THREE.TorusGeometry(1, 0.13, 5, 18, Math.PI * 0.86);
   const arc = new THREE.TorusGeometry(rx * 0.8, rx * 0.17, 6, 16, Math.PI);
-  const lashGeo = new THREE.ConeGeometry(rx * 0.16, rx * 0.5, 5);
+  const lashGeo = lash && new THREE.ConeGeometry(rx * 0.16, rx * 0.5, 5);
   return [-1, 1].map((s) => {
     const g = new THREE.Group();
     stick(g, c, r, s * x, y, 0.006);
@@ -188,13 +238,13 @@ function makeEyes(head, c, r, { x, y, rx, ry, tex, lash = true, line = 0x2a1f33 
     const ball = new THREE.Mesh(disc, eyeMat);
     open.add(ball);
     // 上眼线（略粗）+ 眼角两根小睫毛，烤成一个 mesh
-    open.add(bake(dark, (b) => {
+    if (lash) open.add(bake(dark, (b) => {
       const l = new THREE.Mesh(lid, dark);
       l.scale.set(rx * 1.02, ry * 1.02, rx * 0.5);
       l.rotation.z = Math.PI * 0.07;
       l.position.z = 0.004;
       b.add(l);
-      if (lash) for (const [a, k] of [[0.42, 1], [0.2, 0.8]]) {
+      for (const [a, k] of [[0.42, 1], [0.2, 0.8]]) {
         const m = new THREE.Mesh(lashGeo, dark);
         m.scale.setScalar(k);
         const ang = a * Math.PI;
@@ -231,36 +281,72 @@ function eyeSetter(eyes) {
 /* ================================================================ KITTEN */
 export function buildKitten({ toon, outlined }) {
   const T = textures();
-  const fur = (color, map = T.fur, extra = {}) => toon(color, { map, bumpMap: map, bumpScale: 0.25, ...extra });
-  const vfur = (map = T.furFine) => fur(0xffffff, map, { vertexColors: true });
+  const { smoothstep } = THREE.MathUtils;
+  const cream = new THREE.Color(K.fur), ivory = new THREE.Color(K.belly), honey = new THREE.Color(K.back);
+  const coat = toon(0xffffff, { vertexColors: true, map: T.furFine, bumpMap: T.furFine, bumpScale: 0.16 });
+  const creamMat = toon(K.fur, { map: T.furFine });
+  const white = toon(K.belly, { map: T.furFine });
   const mk = (geo, mat, line = 0.022) => outlined(new THREE.Mesh(geo, mat), line);
 
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  // ---- 身体：矮矮的小团子 + 白肚皮
-  const BC = new THREE.Vector3(0, 0.4, 0), BR = new THREE.Vector3(0.44, 0.4, 0.4);
-  const torso = mk(new THREE.SphereGeometry(1, 26, 18), fur(K.fur), 0.026);
-  torso.scale.copy(BR); torso.position.copy(BC);
+  // ---- 胸口到肚皮是一整片浅毛，收肩、下腹稍宽，后腿团在两侧。
+  const torsoGeo = paint(new THREE.SphereGeometry(1, 28, 18), (c, x, y, z) => {
+    const bib = z - 0.38 * Math.abs(x) + 0.18 * y * y;
+    c.copy(honey).lerp(cream, smoothstep(z, -0.85, 0.62)).lerp(ivory, smoothstep(bib, 0.37, 0.65));
+  });
+  const tp = torsoGeo.attributes.position;
+  for (let i = 0; i < tp.count; i++) {
+    const y = tp.getY(i);
+    tp.setX(i, tp.getX(i) * (1 - 0.17 * y));
+    tp.setZ(i, tp.getZ(i) * (1 - 0.1 * y) + 0.09 * y);
+  }
+  torsoGeo.computeVertexNormals();
+  const torso = mk(torsoGeo, coat, 0.026);
+  torso.scale.set(0.392, 0.39, 0.413);
+  torso.position.set(0, 0.402, 0);
   body.add(torso);
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(1, 18, 12), fur(K.belly, T.furFine));
-  belly.scale.set(0.24, 0.21, 0.07);
-  stick(belly, BC, BR, 0, 0.36, -0.035);
-  body.add(belly);
+  const sideFur = (c, x, y, z) => c.copy(honey).lerp(cream, smoothstep(z - y * 0.4, -0.7, 0.5));
+  const haunchGeo = paint(new THREE.SphereGeometry(1, 14, 10), sideFur);
+  const shoulderGeo = paint(new THREE.SphereGeometry(1, 10, 7), sideFur);
+  body.add(outlined(bake(coat, (g) => {
+    for (const s of [-1, 1]) {
+      const leg = new THREE.Mesh(haunchGeo);
+      leg.scale.set(0.173, 0.201, 0.225);
+      leg.position.set(s * 0.268, 0.219, -0.069);
+      leg.rotation.z = -s * 0.22;
+      g.add(leg);
+      // 肩头留在身体上，挥手和向前伸爪时仍然接得上。
+      const shoulder = new THREE.Mesh(shoulderGeo);
+      shoulder.scale.set(0.112, 0.119, 0.117);
+      shoulder.position.set(s * 0.33, 0.517, 0.114);
+      g.add(shoulder);
+    }
+  }), 0.007));
 
   // ---- 脚：每只是一个 Group（里面一个小脚丫 + 骑马时才显示的小腿）
-  const footGeo = vgrad(new THREE.SphereGeometry(1, 14, 10), K.fur, K.peach, 0.2, -1, "z");
-  footGeo.scale(-1, 1, -1); // 让前端偏桃色
+  const footGeo = paint(new THREE.SphereGeometry(1, 14, 8), (c, x, y, z) =>
+    c.copy(cream).lerp(ivory, smoothstep(z, -0.55, 0.7)));
+  const smallOval = new THREE.SphereGeometry(1, 8, 5);
   const legGeo = new THREE.CapsuleGeometry(0.085, 0.14, 3, 10);
-  const beanMat = toon(K.inner);
   const feet = [-1, 1].map((s) => {
     const g = new THREE.Group();
     g.position.set(s * 0.2, 0.06, 0.17);
-    const f = mk(footGeo, vfur(), 0.018);
-    f.scale.set(0.13, 0.075, 0.16);
+    const f = mk(footGeo, coat, 0.025);
+    f.scale.set(0.145, 0.097, 0.168);
+    f.position.set(s * 0.015, 0.037, 0.045);
     g.add(f);
-    const leg = mk(legGeo, fur(K.fur, T.furFine), 0.018);
+    g.add(outlined(bake(white, (toes) => {
+      for (const i of [-1, 0, 1]) {
+        const toe = new THREE.Mesh(smallOval);
+        toe.scale.set(0.058, 0.064, 0.071);
+        toe.position.set(s * 0.015 + i * 0.073, 0.012, 0.17 - Math.abs(i) * 0.022);
+        toes.add(toe);
+      }
+    }), 0.003));
+    const leg = mk(legGeo, creamMat, 0.018);
     leg.position.set(0, 0.13, -0.06);
     leg.rotation.x = 0.35;
     leg.visible = false;
@@ -271,25 +357,32 @@ export function buildKitten({ toon, outlined }) {
   });
 
   // ---- 手：圆圆的小爪，掌心有粉色肉垫（挥手 / 拍拍时能看到）
-  const pawGeo = vgrad(new THREE.SphereGeometry(1, 14, 10), K.fur, K.peach, 0.3, -0.9);
+  const pawGeo = paint(new THREE.SphereGeometry(1, 14, 10), (c, x, y) =>
+    c.copy(cream).lerp(ivory, 1 - smoothstep(y, -0.44, 0.16)));
+  const beanMat = toon(K.inner);
+  const beans = bake(beanMat, (g) => {
+    const pad = new THREE.Mesh(smallOval);
+    pad.scale.set(0.047, 0.037, 0.02);
+    pad.position.set(0, -0.033, 0.106);
+    g.add(pad);
+    const beanGeo = new THREE.SphereGeometry(1, 7, 4);
+    for (const i of [-1, 0, 1]) {
+      const b = new THREE.Mesh(beanGeo);
+      b.scale.set(0.018, 0.023, 0.016);
+      b.position.set(i * 0.047, 0.044 - Math.abs(i) * 0.015, 0.107 - Math.abs(i) * 0.009);
+      b.rotation.z = -i * 0.35;
+      g.add(b);
+    }
+  });
   const arms = [-1, 1].map((s) => {
     const pivot = new THREE.Group();
     pivot.position.set(s * 0.37, 0.56, 0.12);
-    const a = mk(pawGeo, vfur(), 0.02);
-    a.scale.set(0.105, 0.14, 0.105);
-    a.position.set(s * 0.025, -0.11, 0);
-    pivot.add(a);
-    pivot.add(bake(beanMat, (g) => {
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 6), beanMat);
-      pad.scale.set(1, 0.85, 0.4);
-      pad.position.set(s * 0.025, -0.15, 0.1);
-      g.add(pad);
-      for (const dx of [-0.032, 0, 0.032]) {
-        const b = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 4), beanMat);
-        b.position.set(s * 0.025 + dx, -0.105 + Math.abs(dx) * 0.4, 0.095);
-        g.add(b);
-      }
-    }));
+    const a = mk(pawGeo, coat, 0.03);
+    a.scale.set(0.111, 0.155, 0.112);
+    a.position.set(s * 0.009, -0.118, 0.066);
+    const pads = beans.clone();
+    pads.position.copy(a.position);
+    pivot.add(a, pads);
     pivot.rotation.z = s * 0.3;
     body.add(pivot);
     return pivot;
@@ -297,7 +390,7 @@ export function buildKitten({ toon, outlined }) {
   const paw = arms[1];
 
   // ---- 项圈 + 小铃铛（bell.rotation.z 摇一摇就是叮铃）
-  const collar = mk(new THREE.TorusGeometry(0.35, 0.04, 8, 30), toon(K.collar), 0.016);
+  const collar = mk(new THREE.TorusGeometry(0.35, 0.04, 6, 28), toon(K.collar), 0.01);
   collar.rotation.x = Math.PI / 2 + 0.12;
   collar.scale.set(1.04, 1, 1);
   collar.position.set(0, 0.68, 0.02);
@@ -305,7 +398,7 @@ export function buildKitten({ toon, outlined }) {
   const bell = new THREE.Group();
   bell.position.set(0, 0.665, 0.39);
   const bellMat = toon(K.bell, { emissive: 0x3a2a00 });
-  const ball = mk(new THREE.SphereGeometry(0.062, 14, 10), bellMat, 0.014);
+  const ball = mk(new THREE.SphereGeometry(0.062, 12, 8), bellMat, 0.006);
   ball.position.y = -0.065;
   const loop = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.009, 5, 10), bellMat);
   loop.position.y = -0.002;
@@ -317,20 +410,23 @@ export function buildKitten({ toon, outlined }) {
   bell.add(ball, loop, slit, dot);
   body.add(bell);
 
-  // ---- 尾巴：长长的 S 形，越往尖越细一点，尖端桃色
+  // ---- 尾巴：从腰后绕到侧面，蓬松的弯钩，最后几圈收成圆润的白尾尖。
   const tail = new THREE.Group();
   tail.position.set(0, 0.24, -0.34);
   const curve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0), new THREE.Vector3(0.1, 0.02, -0.18), new THREE.Vector3(0.26, 0.16, -0.26),
-    new THREE.Vector3(0.3, 0.42, -0.22), new THREE.Vector3(0.16, 0.62, -0.2), new THREE.Vector3(0.12, 0.82, -0.28),
-    new THREE.Vector3(0.24, 0.94, -0.3)]);
-  const ca = new THREE.Color(K.fur), cb = new THREE.Color(K.peach);
-  const tailGeo = taperTube(curve, 40, 0.06, 8, (u) => 1 - 0.25 * u,
-    (u, out) => out.copy(ca).lerp(cb, sm(Math.min(1, Math.max(0, (u - 0.72) / 0.22)))));
-  tail.add(mk(tailGeo, vfur(), 0.02));
-  const tip = mk(new THREE.SphereGeometry(0.046, 10, 8), fur(K.peach, T.furFine), 0.018);
-  tip.position.copy(curve.getPointAt(1));
-  tail.add(tip);
+    new THREE.Vector3(0, 0.035, 0.105), new THREE.Vector3(0.095, -0.003, -0.126),
+    new THREE.Vector3(0.37, -0.035, -0.265), new THREE.Vector3(0.63, 0.03, -0.292),
+    new THREE.Vector3(0.753, 0.23, -0.222), new THREE.Vector3(0.75, 0.43, -0.108),
+    new THREE.Vector3(0.68, 0.61, -0.095), new THREE.Vector3(0.718, 0.75, -0.173),
+    new THREE.Vector3(0.842, 0.82, -0.315)]);
+  const stripe = new THREE.Color(K.stripe);
+  const fluff = (u) => 0.84 + 0.24 * Math.sin(Math.PI * u) - 0.23 * u;
+  const tailGeo = taperTube(curve, 44, 0.12, 12, fluff, (u, c) => {
+    const band = Math.min(Math.abs(u - 0.4), Math.abs(u - 0.59), Math.abs(u - 0.77));
+    c.copy(honey).lerp(cream, 0.45).lerp(stripe, 1 - smoothstep(band, 0.022, 0.062));
+    c.lerp(ivory, smoothstep(u, 0.82, 0.895));
+  }, 4);
+  tail.add(mk(tailGeo, coat, 0.008));
   body.add(tail);
 
   // ---- 头
@@ -338,51 +434,85 @@ export function buildKitten({ toon, outlined }) {
   head.position.y = 0.98;
   body.add(head);
   const HC = new THREE.Vector3(0, 0, 0), HR = new THREE.Vector3(0.56, 0.48, 0.5);
-  const skull = mk(new THREE.SphereGeometry(1, 30, 22), fur(K.fur), 0.03);
+  // 只把下半张脸两侧撑圆，眼睛、眼镜、帽子仍沿用原来的椭球。
+  const cheeks = (x, y) => 1 + 0.145 * smoothstep(Math.abs(x), 0.38, 0.96) * smoothstep(-y, -0.1, 0.45);
+  const headGeo = paint(new THREE.SphereGeometry(1, 36, 24), (c, x, y, z) => {
+    const mask = z - 0.52 * y - 0.36 * Math.abs(x);
+    c.copy(honey).lerp(cream, smoothstep(mask, -0.81, 0.69)).lerp(ivory, smoothstep(mask, 0.83, 1.14));
+  });
+  const hp = headGeo.attributes.position;
+  for (let i = 0; i < hp.count; i++) hp.setX(i, hp.getX(i) * cheeks(hp.getX(i), hp.getY(i)));
+  headGeo.computeVertexNormals();
+  const headMat = toon(0xffffff, { vertexColors: true, map: T.tabby, bumpMap: T.fur, bumpScale: 0.16 });
+  const skull = mk(headGeo, headMat, 0.024);
   skull.scale.copy(HR);
   head.add(skull);
-  // 两腮的蓬毛
-  const tuftGeo = new THREE.ConeGeometry(0.075, 0.24, 8);
-  for (const s of [-1, 1]) {
-    for (const [y, rz, k] of [[-0.1, 0.35, 1], [-0.22, 0.9, 0.85]]) {
-      const t = mk(tuftGeo, fur(K.fur, T.furFine), 0.02);
-      t.position.set(s * 0.52, y, 0.1);
-      t.rotation.set(0, 0, -s * (Math.PI / 2 + rz - 0.3));
-      t.scale.set(k, k, k * 0.7);
-      head.add(t);
+  // 耳朵和毛尖都用上窄下宽的圆三角，边缘比圆锥柔和。
+  const pointed = (ws, hs) => {
+    const geo = new THREE.SphereGeometry(1, ws, hs), p = geo.attributes.position;
+    for (let i = 0; i < p.count; i++) {
+      const k = 0.92 - 0.57 * p.getY(i);
+      p.setXYZ(i, p.getX(i) * k, p.getY(i), p.getZ(i) * k);
     }
-  }
-  // 头顶一小撮呆毛
-  for (const [x, rz, h] of [[-0.05, 0.35, 0.12], [0.04, -0.2, 0.15]]) {
-    const t = mk(new THREE.ConeGeometry(0.045, h, 7), fur(K.fur, T.furFine), 0.016);
-    t.position.set(x, 0.47, 0.06);
-    t.rotation.set(0.25, 0, rz);
-    head.add(t);
-  }
+    geo.computeVertexNormals();
+    return geo;
+  };
+  const tuftGeo = pointed(7, 5);
+  const tuft = (g, x, y, z, w, h, angle) => {
+    const t = new THREE.Mesh(tuftGeo);
+    t.position.set(x, y, z);
+    t.scale.set(w, h, w * 0.75);
+    t.rotation.z = angle;
+    g.add(t);
+  };
+  head.add(outlined(bake(creamMat, (g) => {
+    for (const s of [-1, 1]) {
+      tuft(g, s * 0.529, -0.124, 0.137, 0.086, 0.119, -s * 1.48);
+      tuft(g, s * 0.482, -0.206, 0.121, 0.08, 0.124, -s * 2.09);
+    }
+    tuft(g, -0.047, 0.462, 0.04, 0.042, 0.074, -0.54);
+    tuft(g, 0.008, 0.464, 0.044, 0.038, 0.056, -0.91);
+  }), 0.005));
 
-  // ---- 耳朵：圆锥压扁一点，耳尖桃粉渐变，里面是粉色
-  const earGeo = vgrad(new THREE.ConeGeometry(0.18, 0.34, 12), K.fur, K.peach, -0.05, 0.17);
-  const innerGeo = vgrad(new THREE.ConeGeometry(0.11, 0.22, 10), 0xffd0de, K.inner, -0.1, 0.1);
+  // ---- 耳朵：保留抖耳朵的原点，让耳廓向外张开，耳窝里长两绺白毛。
+  const earGeo = paint(pointed(14, 10), (c, x, y, z) =>
+    c.copy(cream).lerp(honey, smoothstep(y - 0.36 * z, -0.45, 0.86)));
+  const pink = new THREE.Color(K.inner), shell = new THREE.Color(0xffdacd);
+  const innerGeo = paint(pointed(12, 8), (c, x, y) => c.copy(shell).lerp(pink, smoothstep(y, -0.86, 0.35)));
   const ears = [-1, 1].map((s) => {
     const pivot = new THREE.Group();
     pivot.position.set(s * 0.3, 0.33, 0.0);
     pivot.rotation.z = -s * 0.3;
-    const e = mk(earGeo, vfur(T.furFine), 0.024);
-    e.scale.set(1, 1, 0.62);
-    e.position.y = 0.13;
-    const inner = new THREE.Mesh(innerGeo, toon(0xffffff, { vertexColors: true }));
-    inner.scale.set(1, 1, 0.4);
-    inner.position.set(0, 0.1, 0.06);
-    pivot.add(e, inner);
+    const e = mk(earGeo, coat, 0.045);
+    e.scale.set(0.192, 0.224, 0.132);
+    e.position.set(s * 0.065, 0.072, 0.023);
+    const inner = new THREE.Mesh(innerGeo, coat);
+    inner.scale.set(0.134, 0.161, 0.065);
+    inner.position.set(s * 0.065, 0.066, 0.096);
+    inner.rotation.x = -0.14;
+    const fluff = bake(white, (g) => {
+      tuft(g, s * 0.098, -0.007, 0.168, 0.038, 0.09, -s * 0.15);
+      tuft(g, s * 0.058, -0.006, 0.177, 0.036, 0.063, s * 0.38);
+    });
+    pivot.add(e, inner, fluff);
     head.add(pivot);
     return pivot;
   });
 
   // ---- 蝴蝶结：别在左耳根（-x 那只，镜头里在左边）
   const bow = new THREE.Group();
+  bow.position.set(0.02, 0.05, 0.075);
+  bow.rotation.set(-0.15, 0.1, 0.35);
+  ears[0].add(bow);
+  // 用耳朵的局部坐标摆好缎带，再挂回原来的动画轴心。
+  const ribbons = new THREE.Group();
+  ribbons.position.set(-0.085, 0.035, 0.226);
+  ribbons.rotation.set(-0.525, -0.32, 0.08);
+  ears[0].add(ribbons);
+  bow.attach(ribbons);
   const bowMat = toon(K.bow), bowDark = toon(K.bowDark);
-  const lobeGeo = new THREE.SphereGeometry(1, 14, 10);
-  bow.add(outlined(bake(bowMat, (g) => {
+  const lobeGeo = new THREE.SphereGeometry(1, 12, 8);
+  ribbons.add(outlined(bake(bowMat, (g) => {
     for (const s of [-1, 1]) {
       const lobe = new THREE.Mesh(lobeGeo);
       lobe.scale.set(0.1, 0.07, 0.045);
@@ -395,75 +525,108 @@ export function buildKitten({ toon, outlined }) {
       g.add(lobe, ribbon);
     }
   }), 0.014));
-  bow.add(outlined(bake(bowDark, (g) => {
+  ribbons.add(outlined(bake(bowDark, (g) => {
     for (const s of [-1, 1]) {
-      const fold = new THREE.Mesh(lobeGeo);
+      const fold = new THREE.Mesh(smallOval);
       fold.scale.set(0.04, 0.03, 0.02);
       fold.position.set(s * 0.05, 0.004, 0.035);
       g.add(fold);
     }
-    const knot = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8));
-    knot.scale.set(1, 1, 0.8);
+    // 结扣向后延伸到耳廓里，抖耳朵时也贴着耳根。
+    const knot = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8));
+    knot.scale.set(0.044, 0.044, 0.078);
+    knot.position.z = -0.013;
     g.add(knot);
   }), 0.012));
   // 白色小圆点
-  bow.add(bake(toon(0xffffff), (g) => {
+  ribbons.add(bake(toon(0xffffff), (g) => {
     for (const [x, y] of [[-0.11, 0.03], [-0.07, -0.02], [0.08, 0.035], [0.12, -0.01]]) {
       const d = new THREE.Mesh(new THREE.CircleGeometry(0.011, 8));
       d.position.set(x, y, 0.046);
       g.add(d);
     }
   }));
-  bow.position.set(0.02, 0.05, 0.075);
-  bow.rotation.set(-0.15, 0.1, 0.35);
-  ears[0].add(bow);
 
-  // ---- 眼睛：亮晶晶的大眼睛（蓝色虹膜 + 高光 + 小星星 + 睫毛）
-  const eyes = makeEyes(head, HC, HR, { x: 0.205, y: -0.035, rx: 0.105, ry: 0.125, tex: T.kittenEye });
+  // ---- 眼角微微上挑。竖向弧度偏浅，眯眼时上眼皮也能贴在脸外面。
+  const rx = 0.117, ry = 0.123;
+  const disc = bentDisc(rx, ry, HR.x, 36);
+  const ep = disc.attributes.position;
+  for (let i = 0; i < ep.count; i++) ep.setZ(i, ep.getZ(i) + ep.getY(i) ** 2 * 0.6);
+  const eyes = makeEyes(head, HC, HR, { x: 0.205, y: -0.035, rx, ry, tex: T.kittenEye, lash: false, disc });
+  eyes.forEach((e, i) => { e.open.rotation.z = i ? 0.12 : -0.12; });
 
   // ---- 腮红
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fb0, transparent: true, opacity: 0.55, depthWrite: false });
-  const blushGeo = bentDisc(0.085, 0.052, 0.5, 18);
+  const blushMat = new THREE.MeshBasicMaterial({ map: T.blush, color: 0xff758e, transparent: true, opacity: 0.55, depthWrite: false });
+  const blushGeo = bentDisc(0.119, 0.071, 0.5, 20);
   const blush = [-1, 1].map((s) => {
     const b = new THREE.Mesh(blushGeo, blushMat);
-    stick(b, HC, HR, s * 0.34, -0.15, 0.008);
+    stick(b, HC, HR, s * 0.34, -0.15, 0.016);
+    b.position.x *= cheeks(b.position.x / HR.x, b.position.y / HR.y);
     head.add(b);
     return b;
   });
 
-  // ---- 胡须：两边各两根细细的
-  const whiskerMat = new THREE.MeshBasicMaterial({ color: 0xc9a79a });
-  const whiskerGeo = new THREE.CylinderGeometry(0.0055, 0.0035, 0.17, 4);
-  whiskerGeo.translate(0, 0.085, 0);
+  // ---- 胡须：从脸颊向外弯，末端渐细。
+  const whiskerMat = new THREE.MeshBasicMaterial({ color: 0xba8870 });
   head.add(bake(whiskerMat, (g) => {
     for (const s of [-1, 1]) {
-      for (const [y, a] of [[-0.1, 0.14], [-0.15, -0.08]]) {
-        const anchor = stick(new THREE.Group(), HC, HR, s * 0.43, y, -0.01);
-        const w = new THREE.Mesh(whiskerGeo);
-        w.rotation.set(0, -s * 0.3, -s * (Math.PI / 2 - a));
-        anchor.add(w);
-        g.add(anchor);
+      for (const i of [-1, 0, 1]) {
+        const arc = new THREE.QuadraticBezierCurve3(
+          new THREE.Vector3(s * 0.39, -0.149 + i * 0.037, 0.31),
+          new THREE.Vector3(s * 0.55, -0.113 + i * 0.073, 0.32),
+          new THREE.Vector3(s * (0.723 - i * i * 0.029), -0.152 + i * 0.116, 0.194));
+        g.add(new THREE.Mesh(taperTube(arc, 7, 0.0052, 4, (u) => 1 - 0.72 * u * u)));
       }
     }
   }));
 
-  // ---- 嘴：粉鼻头 + ω
+  // ---- 嘴：两团浅色胡须垫、小三角鼻头和微笑。都在嘴部切平面上定位。
   const mouth = new THREE.Group();
   stick(mouth, HC, HR, 0, -0.15, 0.006);
   head.add(mouth);
-  const dark = new THREE.MeshBasicMaterial({ color: 0x5a3640 });
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 6), toon(K.nose));
-  nose.scale.set(0.034, 0.022, 0.02);
-  nose.position.set(0, 0.04, 0.005);
-  const w = new THREE.TorusGeometry(0.032, 0.0095, 5, 10, Math.PI);
-  const ml = new THREE.Mesh(w, dark), mr = new THREE.Mesh(w, dark);
-  ml.rotation.z = mr.rotation.z = Math.PI;
-  ml.position.set(-0.032, 0.012, 0); mr.position.set(0.032, 0.012, 0);
-  mouth.add(nose, ml, mr);
+  const padCenter = new THREE.Vector3(0.048, -0.007, -0.01);
+  const padRadii = new THREE.Vector3(0.083, 0.065, 0.054);
+  mouth.add(bake(white, (g) => {
+    const padGeo = new THREE.SphereGeometry(1, 12, 8);
+    for (const s of [-1, 1]) {
+      const pad = new THREE.Mesh(padGeo);
+      pad.scale.copy(padRadii);
+      pad.position.copy(padCenter);
+      pad.position.x *= s;
+      g.add(pad);
+    }
+  }));
+  mouth.add(bake(whiskerMat, (g) => {
+    const freckleGeo = new THREE.SphereGeometry(0.006, 5, 4);
+    for (const s of [-1, 1]) {
+      for (const [x, y] of [[0.07, 0.017], [0.1, 0.006], [0.083, -0.009]]) {
+        const dot = new THREE.Mesh(freckleGeo);
+        dot.position.set(s * x, y, ellZ(padCenter, padRadii, x, y));
+        g.add(dot);
+      }
+    }
+  }));
+  const nose = new THREE.Mesh(pointed(12, 8), toon(K.nose));
+  nose.rotation.z = Math.PI;
+  nose.scale.set(0.036, 0.025, 0.023);
+  nose.position.set(0, 0.044, 0.04);
+  mouth.add(nose);
+  const dark = new THREE.MeshBasicMaterial({ color: 0x633745 });
+  mouth.add(bake(dark, (g) => {
+    const philtrum = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.007, 0.033, 6));
+    philtrum.position.set(0, 0.014, 0.041);
+    g.add(philtrum);
+    for (const s of [-1, 1]) {
+      const smile = new THREE.CubicBezierCurve3(
+        new THREE.Vector3(0, 0, 0.04), new THREE.Vector3(s * 0.013, -0.029, 0.046),
+        new THREE.Vector3(s * 0.055, -0.04, 0.046), new THREE.Vector3(s * 0.071, -0.01, 0.044));
+      g.add(new THREE.Mesh(taperTube(smile, 9, 0.008, 5, (u) => 1 - 0.44 * u ** 4)));
+    }
+  }));
   const yawnGeo = new THREE.SphereGeometry(0.05, 10, 8);
   yawnGeo.scale(1, 1.15, 0.35);
   const yawn = new THREE.Mesh(yawnGeo, new THREE.MeshBasicMaterial({ color: 0x9a3e52 }));
-  yawn.position.set(0, -0.025, 0.004);
+  yawn.position.set(0, -0.056, 0.042);
   yawn.visible = false;
   mouth.add(yawn);
 
