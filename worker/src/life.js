@@ -14,6 +14,7 @@
 //   brace {i} / repair {decor} / shoo / collect {i} / whale    突发事件
 //   claim {n}                                 领图鉴奖励
 //   bedpet {kind}                             床上的宠物选哪种（两边同步）
+import { ledger } from "./ledger.js";
 import { FISH } from "../../site/fishdata.js";
 import {
   GOODS, RECIPES, DARK_DISH, EGG_FEEDS, EGG_MIN_HOURS, INCUBATOR_SLOTS, HATCH, PETS, SHINY_P, EGG_PATTERNS,
@@ -377,8 +378,7 @@ function eventView(s, who) {
 
 // ---------------------------------------------------------------- 视图
 async function bookCount(env) {
-  const r = await env.DB.prepare("SELECT COUNT(DISTINCT fish) AS n FROM catches").first();
-  return r ? r.n : 0;
+  return Object.keys((await ledger(env)).book).length; // v65：从账本摘要里数，不再扫 catches 全表
 }
 // ---------------------------------------------------------------- 樱花岛 2.0（v21）
 const dayN = (day) => Math.floor(Date.parse(day + "T00:00:00Z") / 86400000);
@@ -501,8 +501,7 @@ export async function lifeGet(env, who, deps) {
   return out;
 }
 async function bookMap(env) {
-  const { results } = await env.DB.prepare("SELECT fish, COUNT(*) AS c FROM catches GROUP BY fish").all();
-  return Object.fromEntries(results.map((x) => [x.fish, x.c]));
+  return Object.fromEntries(Object.entries((await ledger(env)).book).map(([f, b]) => [f, b[0]])); // v65：同上
 }
 
 // ---------------------------------------------------------------- 操作
