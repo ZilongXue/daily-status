@@ -31,6 +31,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
+import { ledger, dayCount, ensureIndexes, setOutfitSlots } from "./ledger.js";
 import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf, coinSpend, coinsNow, rodLevel, gain, fishMul, farmPerks } from "./life.js";
 import { FISH } from "../../site/fishdata.js";
 import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP, SEED_COIN, SEASONS, seasonOf, OFF_SEASON_DAYS } from "../../site/lifedata.js";
@@ -66,6 +67,7 @@ const OUTFITS = {
 };
 const OUTFIT_SLOT = { santa_hat: "head", beanie: "head", flower_crown: "head", beret: "head", witch_hat: "head", crown: "head", bunny_ears: "head",
   round_glasses: "face", heart_sunglasses: "face", red_scarf: "neck", knit_scarf: "neck", bow_tie: "neck" };
+setOutfitSlots(OUTFIT_SLOT);
 const BUYABLE = { ...SHOP, ...OUTFITS };
 // 扭蛋奖池：[奖品, 稀有度, 权重, 季节]。奖品是装饰 id，或 seeds（随机 2 包种子）/ stars3 / stars8（星星袋）。
 const GACHA = [
@@ -120,6 +122,7 @@ export default {
     const cors = corsHeaders(req, env);
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
     const url = new URL(req.url);
+    ctx.waitUntil(ensureIndexes(env));
     if (url.pathname === "/rt") return roomConnect(req, env);
     if (!["/events", "/push-test", "/subscribe", "/wallet", "/mint", "/fish", "/gacha", "/farm", "/qa", "/world", "/games", "/life", "/photos"].includes(url.pathname)) return json({ error: "not found" }, 404, cors);
     if (url.pathname === "/mint") {
@@ -245,7 +248,10 @@ export default {
       const err = validate(e);
       if (err) return json({ error: err }, 400, cors);
       const dayAgo = Date.now() - 86400000;
-      const { c } = await env.DB.prepare("SELECT COUNT(*) AS c FROM events WHERE ts > ?").bind(dayAgo).first();
+      // v65：events 只追加不删，id 连续，用"最新 id - 一天前第一条的 id"估条数，只读 2 行（以前要数一整天的行）
+      const first = await env.DB.prepare("SELECT id FROM events WHERE ts > ? ORDER BY ts LIMIT 1").bind(dayAgo).first();
+      const last = first ? await env.DB.prepare("SELECT MAX(id) AS id FROM events").first() : null;
+      const c = first && last ? last.id - first.id + 1 : 0;
       if (c >= DAILY_CAP) return json({ error: "too many events today" }, 429, cors);
       if (e.kind === "buy") {
         const w = await wallet(env);
@@ -343,48 +349,30 @@ async function mint(env, item, n) {
 }
 
 async function wallet(env) {
-  const { earned } = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS earned FROM events WHERE who = 'sys' AND kind = 'star'").first();
-  const { spent } = await env.DB.prepare("SELECT COALESCE(SUM(n), 0) AS spent FROM events WHERE kind IN ('buy', 'fish', 'gacha', 'spend')").first();
-  const { results: buys0 } = await env.DB.prepare("SELECT item FROM events WHERE kind = 'buy' ORDER BY id").all();
-  const { results: gachas } = await env.DB.prepare("SELECT DISTINCT item FROM events WHERE kind = 'gacha' AND item NOT LIKE 'seed%' AND item NOT LIKE 'stars%'").all();
-  const buys = [...buys0, ...gachas.filter((g) => GACHA_DECOR.has(g.item) && !buys0.some((b) => b.item === g.item))];
-  const { results: places } = await env.DB.prepare("SELECT item, n FROM events WHERE kind = 'place' ORDER BY id").all();
-  const { results: recent } = await env.DB.prepare("SELECT ts, item, n FROM events WHERE who = 'sys' AND kind = 'star' ORDER BY id DESC LIMIT 30").all();
+  // v65：全部从账本摘要里拿（见 ledger.js），不再整表扫 events / catches
+  const L = await ledger(env);
+  const { earned, spent, recent } = L;
+  const buys = [...L.buys, ...L.gachas.filter((g) => GACHA_DECOR.has(g) && !L.buys.includes(g))];
   const shown = {};
-  for (const b of buys) shown[b.item] = 1;
-  for (const p of places) shown[p.item] = p.n;
-  const { results: book } = await env.DB.prepare("SELECT fish AS item, COUNT(*) AS c, MAX(cm) AS cm, MIN(id) AS fid FROM catches GROUP BY fish").all();
-  const { results: firsts } = await env.DB.prepare("SELECT id, ts, who FROM catches WHERE id IN (SELECT MIN(id) FROM catches GROUP BY fish)").all();
-  const fmap = Object.fromEntries(firsts.map((x) => [x.id, x]));
-  const dayStart = Date.parse(bjDay() + "T00:00:00+08:00");
-  const { results: today } = await env.DB.prepare("SELECT who, COUNT(*) AS c FROM events WHERE kind = 'fish' AND ts >= ? GROUP BY who").bind(dayStart).all();
-  const casts = { me: 0, her: 0 };
-  for (const x of today) casts[x.who] = x.c;
-  const { results: moves } = await env.DB.prepare("SELECT item, n FROM events WHERE kind = 'move' ORDER BY id").all();
-  const pos = {};
-  for (const m of moves) pos[m.item] = m.n;
-  const { results: wears } = await env.DB.prepare("SELECT item, n FROM events WHERE kind = 'wear' ORDER BY id").all();
-  const worn = {};
-  for (const x of wears) {
-    if (x.n) { for (const k of Object.keys(worn)) if (OUTFIT_SLOT[k] === OUTFIT_SLOT[x.item]) delete worn[k]; worn[x.item] = 1; }
-    else delete worn[x.item];
-  }
+  for (const b of buys) shown[b] = 1;
+  for (const [item, n] of Object.entries(L.places)) shown[item] = n;
+  const book = Object.entries(L.book);
+  const casts = { me: dayCount(L, "fish", "me"), her: dayCount(L, "fish", "her") };
+  const pos = { ...L.moves };
+  const worn = { ...L.worn };
   for (const k of Object.keys(shown)) if (k in OUTFITS) delete shown[k];
-  const gday = bjDay(), gStart = Date.parse(gday + "T00:00:00+08:00");
-  const { results: gToday } = await env.DB.prepare("SELECT who, COUNT(*) AS c FROM events WHERE kind = 'gacha' AND ts >= ? GROUP BY who").bind(gStart).all();
-  const spins = { me: 0, her: 0 };
-  for (const x of gToday) spins[x.who] = x.c;
+  const spins = { me: dayCount(L, "gacha", "me"), her: dayCount(L, "gacha", "her") };
   const coins = await coinsNow(env);
-  return { balance: earned - spent, coins, earned, owned: buys.map((b) => b.item), shown, recent, prices: SHOP, outfits: OUTFITS, worn, pos, spins,
-    gachaRules: { free: 1, price: GACHA_PRICE, max: GACHA_MAX, xmas: isXmas() }, farm: await farmState(env),
-    fishbook: Object.fromEntries(book.map((x) => [x.item, x.c])),
-    fishrec: Object.fromEntries(book.map((x) => [x.item, { cm: x.cm, by: fmap[x.fid] && fmap[x.fid].who, ts: fmap[x.fid] && fmap[x.fid].ts }])), casts, fishRules: { free: FREE_CASTS, price: CAST_PRICE, max: MAX_CASTS } };
+  return { balance: earned - spent, coins, earned, owned: buys, shown, recent, prices: SHOP, outfits: OUTFITS, worn, pos, spins,
+    gachaRules: { free: 1, price: GACHA_PRICE, max: GACHA_MAX, xmas: isXmas() }, farm: await farmState(env, undefined, L),
+    fishbook: Object.fromEntries(book.map(([f, b]) => [f, b[0]])),
+    fishrec: Object.fromEntries(book.map(([f, b]) => [f, { cm: b[1], by: b[4], ts: b[3] }])), casts, fishRules: { free: FREE_CASTS, price: CAST_PRICE, max: MAX_CASTS } };
 }
 
 // ---------------------------------------------------------------- 钓鱼
 async function fish(env, who, pay, spot, ctx, mini = false, force = null) {
-  const dayStart = Date.parse(bjDay() + "T00:00:00+08:00");
-  const { c } = await env.DB.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'fish' AND who = ? AND ts >= ?").bind(who, dayStart).first();
+  const L = await ledger(env);
+  const c = dayCount(L, "fish", who);
   if (c >= MAX_CASTS) return { error: "no more casts today", status: 429 };
   let cost = 0;
   if (c >= FREE_CASTS) {
@@ -399,13 +387,13 @@ async function fish(env, who, pay, spot, ctx, mini = false, force = null) {
   // 樱花岛求签抽到大吉的那天：三分之一的竿只在稀有以上里抽（v21）
   if (rand01() < 0.35 && (await omikujiBuff(env, who, bjDay()).catch(() => false))) { const hi = ids.filter((id) => FISH[id].rarity !== "common"); if (hi.length) ids = hi; }
   // 保底：最近 PITY-1 竿都没有史诗以上，这一竿只在史诗 / 传说里抽
-  const { results: lastCasts } = await env.DB.prepare("SELECT item FROM events WHERE kind = 'fish' ORDER BY id DESC LIMIT ?").bind(PITY - 1).all();
-  const pity = lastCasts.length >= PITY - 1 && lastCasts.every((x) => RARITY[x.item] === "common" || RARITY[x.item] === "rare");
+  const lastCasts = L.lastFish.slice(0, PITY - 1);
+  const pity = lastCasts.length >= PITY - 1 && lastCasts.every((x) => RARITY[x] === "common" || RARITY[x] === "rare");
   if (pity) { const hi = ids.filter((id) => FISH[id].rarity === "epic" || FISH[id].rarity === "legend"); if (hi.length) ids = hi; }
   // v22 水潭的每日惊喜：每人每天在水潭的第一竿，至少是稀有
   let poolBonus = false;
   if (spot === "pool" && !pity) {
-    const { n } = await env.DB.prepare("SELECT COUNT(*) AS n FROM catches WHERE who = ? AND spot = 'pool' AND ts >= ?").bind(who, dayStart).first();
+    const n = dayCount(L, "pool", who);
     if (!n) { const hi = ids.filter((id) => FISH[id].rarity !== "common"); if (hi.length) { ids = hi; poolBonus = true; } }
   }
   const id = force && FISH[force] ? force : rollWeighted(ids, await fishMul(env, who).catch(() => 0)); // force：本地测试用（DEV）
@@ -520,8 +508,8 @@ async function photos(env, req, url) {
 // ---------------------------------------------------------------- 扭蛋
 const rand01 = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
 async function gacha(env, who, pay) {
-  const dayStart = Date.parse(bjDay() + "T00:00:00+08:00");
-  const { c } = await env.DB.prepare("SELECT COUNT(*) AS c FROM events WHERE kind = 'gacha' AND who = ? AND ts >= ?").bind(who, dayStart).first();
+  const L = await ledger(env);
+  const c = dayCount(L, "gacha", who);
   if (c >= GACHA_MAX) return { error: "no more spins today", status: 429 };
   let cost = 0;
   if (c >= 1) {
@@ -544,8 +532,7 @@ async function gacha(env, who, pay) {
     seeds = [ids[Math.floor(rand01() * ids.length)], ids[Math.floor(rand01() * ids.length)]];
   }
   if (GACHA_DECOR.has(prize)) {
-    const owned = await env.DB.prepare("SELECT 1 FROM events WHERE kind = 'gacha' AND item = ?").bind(prize).first();
-    if (owned) { dup = true; stars = 2; }
+    if (L.gachas.includes(prize)) { dup = true; stars = 2; }
   }
   const ts = Date.now();
   const r = await env.DB.prepare("INSERT INTO events (ts, who, kind, item, n) VALUES (?, ?, 'gacha', ?, ?)").bind(ts, who, prize, cost).run();
@@ -556,26 +543,15 @@ async function gacha(env, who, pay) {
 }
 
 // ---------------------------------------------------------------- 菜地
-async function farmState(env, who) {
+async function farmState(env, who, L0) {
   const perks = await farmPerks(env, who).catch(() => ({ greenhouse: false, seedMul: 1 }));
   const season = seasonOf(bjDay()), inSeason = SEASONS[season].crops;
-  const { results } = await env.DB.prepare("SELECT id, ts, kind, item, n FROM events WHERE kind IN ('farm', 'seed') OR (kind = 'spend' AND item LIKE 'farmup:%') ORDER BY id").all();
-  const ups = {};
-  for (const e of results) if (e.kind === "spend") ups[e.item.slice(7)] = e.ts; // 升级：什么时候买的
+  // v65：从账本摘要里拿回放好的菜地（和以前按 id 顺序回放 farm / seed / farmup 事件的结果一样）
+  const F = (L0 || (await ledger(env))).farm;
+  const ups = F.ups;
   const n = ups.plots ? PLOTS_MAX : PLOTS;
-  const plots = Array.from({ length: n }, () => null);
-  const seeds = {};
-  for (const e of results) {
-    if (!e.item || e.kind === "spend") continue;
-    if (e.kind === "seed") { seeds[e.item] = (seeds[e.item] || 0) + 1; continue; } // 扭蛋送的种子
-    const [act, crop] = e.item.split(":");
-    if (act === "useseed") { if (seeds[crop]) seeds[crop]--; continue; }
-    const p = e.n;
-    if (!(p >= 0 && p < n)) continue;
-    if (act === "plant") plots[p] = { crop, planted: e.ts, days: [], lastWater: null };
-    if (act === "water" && plots[p]) { const d = bjDay(e.ts); if (!plots[p].days.includes(d)) plots[p].days.push(d); plots[p].lastWater = e.ts; }
-    if (act === "harvest") plots[p] = null;
-  }
+  const plots = Array.from({ length: n }, (_, i) => (F.plots[i] ? { ...F.plots[i], days: [...F.plots[i].days] } : null));
+  const seeds = { ...F.seeds };
   const today = bjDay();
   // 洒水器：买了以后，种着的地每天都算浇过（从种下 / 买洒水器那天起，到今天）
   if (ups.sprinkler) for (const x of plots) {
