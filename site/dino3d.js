@@ -12,7 +12,7 @@ const C = {
 };
 
 /* ---------------------------------------------------------------- 布料 */
-// 所有纹理只画一次。绒毛只改变一点点明度，避免把噪声放大成凹凸阴影。
+// 所有纹理只画一次。眼睛和背刺保留细密的短毡纹。
 let TEX;
 function textures() {
   if (TEX) return TEX;
@@ -37,8 +37,29 @@ function textures() {
     }
   };
   const felt = canvasTex(256, 128, nap);
+
+  // 顺着布面铺短绒，肚皮上的绒簇更蓬松、弯得更卷。叠色限定在浅灰到白之间。
+  const pile = (g, w, h, fluffy = false) => {
+    g.fillStyle = fluffy ? "#f6f6f6" : "#eeeeee"; g.fillRect(0, 0, w, h);
+    g.lineCap = "round";
+    const pad = 12; // 覆盖最大的圆弧半径和笔宽
+    for (let i = 0; i < w * h / (fluffy ? 10 : 7); i++) {
+      const x = rnd() * w - pad, y = rnd() * h - pad;
+      const r = fluffy ? 2.4 + rnd() * 2.5 : 4 + rnd() * 5;
+      const dir = fluffy ? rnd() * TAU : (rnd() - 0.5) * 1.6 + (rnd() < 0.5 ? 0 : Math.PI);
+      const arc = fluffy ? 0.6 + rnd() * 0.8 : 0.22 + rnd() * 0.41;
+      const light = rnd() < (fluffy ? 0.65 : 0.5);
+      g.strokeStyle = light ? "rgba(255,255,255,.68)" : "rgba(210,210,210,.48)";
+      g.lineWidth = (fluffy ? 1.7 : 1) + rnd() * 1.5;
+      // 越界的绒丝接到另一边，平铺时不露方格。
+      for (let u = x; u < w + pad; u += w) for (let v = y; v < h + pad; v += h) {
+        g.beginPath(); g.arc(u, v, r, dir - arc, dir + arc); g.stroke();
+      }
+    }
+  };
+  const fur = canvasTex(256, 128, pile);
   const panels = canvasTex(1024, 512, (g, w, h) => {
-    g.fillStyle = g.createPattern(felt.image, "repeat"); g.fillRect(0, 0, w, h);
+    g.fillStyle = g.createPattern(fur.image, "repeat"); g.fillRect(0, 0, w, h);
     // 球面正中朝前的是 u = 1/4。两侧省道和后中缝，压一条暗线，边上留一排浅针脚。
     for (const u of [0.06, 0.44, 0.75]) {
       g.save(); g.translate(w * u, 0);
@@ -50,7 +71,7 @@ function textures() {
     }
   });
   const patch = canvasTex(256, 256, (g, w, h) => {
-    g.fillStyle = g.createPattern(felt.image, "repeat"); g.fillRect(0, 0, w, h);
+    pile(g, w, h, true);
     g.translate(128, 128);
     const rim = g.createRadialGradient(0, 0, 91, 0, 0, 128);
     rim.addColorStop(0, "rgba(164,128,69,0)"); rim.addColorStop(1, "rgba(164,128,69,.26)");
@@ -122,7 +143,7 @@ function textures() {
     open: eye(94, 138, 20), half: eye(114, 142, 17), wide: eye(38, 170, 31),
     happy: eye(0, 0, 0, 1), sleep: eye(0, 0, 0, -1),
   };
-  TEX = { felt, panels, patch, rib, cheek, eyes };
+  TEX = { felt, fur, panels, patch, rib, cheek, eyes };
   return TEX;
 }
 
@@ -187,8 +208,10 @@ function stick(obj, c, r, x, y, lift = 0.03) {
 /* ---------------------------------------------------------------- build */
 export function buildDino({ toon, outlined }) {
   const T = textures();
-  const plush = toon(0xffffff, { map: T.felt, vertexColors: true });
-  const coat = toon(0xffffff, { map: T.panels, vertexColors: true });
+  const felt = toon(0xffffff, { map: T.felt, vertexColors: true });
+  const pileMat = (color, map, vertexColors = false) => toon(color, { map, vertexColors, bumpMap: map, bumpScale: 0.24 });
+  const plush = pileMat(0xffffff, T.fur, true);
+  const coat = pileMat(0xffffff, T.panels, true);
   const soft = (geo, mat = plush, line = 0.018) => outlined(new THREE.Mesh(geo, mat), line);
   const basic = (color) => new THREE.MeshBasicMaterial({ color });
   const root = new THREE.Group(), body = new THREE.Group();
@@ -210,6 +233,12 @@ export function buildDino({ toon, outlined }) {
       const w = taper(p.y);
       n.y = p.y * w + (1 - p.y * p.y) * (0.085 + 0.064 * p.y);
       p.x *= w; p.z *= w;
+      // 用空间坐标轻推轮廓，保持经线两端和极点重合。正面布贴下方仍是原来的曲面。
+      const loose = 1 - THREE.MathUtils.smoothstep(p.z, 0.1, 0.46);
+      const d = 0.006 * Math.sin(9 * p.x + 9 * p.y + 6 * p.z + (upper ? 0 : 2))
+        + 0.004 * Math.sin(11 * p.x - 14 * p.y + 16 * p.z)
+        + 0.003 * Math.sin(21 * p.x + 24 * p.y - 11 * p.z);
+      p.addScaledVector(n, loose * d);
     });
     const m = soft(geo, coat, 0.02);
     m.scale.copy(r); m.position.copy(c); parent.add(m);
@@ -230,7 +259,7 @@ export function buildDino({ toon, outlined }) {
     const x = u * (0.324 - 0.015 * v), y = 0.352 + v * 0.279;
     return new THREE.Vector3(x, y, front(BC, BR, x, y) + lift);
   });
-  body.add(new THREE.Mesh(bib, toon(C.belly, { map: T.patch })));
+  body.add(new THREE.Mesh(bib, pileMat(C.belly, T.patch)));
 
   // ---- 游泳圈略斜，内缘和收腰处相交
   const ring = soft(new THREE.TorusGeometry(0.504, 0.11, 16, 56), toon(0xffffff, { map: T.rib }), 0.01);
@@ -263,7 +292,7 @@ export function buildDino({ toon, outlined }) {
 
   // ---- 手腕略收，手心朝前。钓竿和铲子仍装在肩膀的 pivot 上。
   const thumb = new THREE.SphereGeometry(1, 10, 6);
-  const thumbMat = toon(0xd1e59b, { map: T.felt });
+  const thumbMat = pileMat(0xd1e59b, T.fur);
   const arms = [-1, 1].map((s) => {
     const pivot = new THREE.Group();
     pivot.position.set(s * 0.44, 0.5, 0.1);
@@ -291,7 +320,7 @@ export function buildDino({ toon, outlined }) {
     p.y *= 1.26 - 0.26 * p.y * p.y;
   }).rotateZ(Math.PI / 2);
   const plate = (parent, y, z, size) => {
-    const m = soft(disc, plush, 0.024);
+    const m = soft(disc, felt, 0.024);
     m.scale.set(size * 0.48, size, size);
     m.position.set(0, y, z);
     parent.add(m);
