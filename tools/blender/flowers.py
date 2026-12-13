@@ -1,7 +1,7 @@
 # Blender 脚本：草地小花（花瓣 / 花心 / 花苞 / 茎）、花田郁金香（花杯 / 茎 / 叶）、草丛。
 # 顶点色是灰度（明暗 + 叶脉 + 烘焙暗部），游戏里乘实例颜色；Blender 坐标 z 朝上，导出后 = three 的 y
 exec(open(__file__.rsplit("/", 1)[0] + "/common.py").read())
-import math, random
+import math
 
 def mesh_from(verts, faces, name):
     me = bpy.data.meshes.new(name); me.from_pydata(verts, [], faces); me.update()
@@ -10,26 +10,39 @@ def mesh_from(verts, faces, name):
 def smooth_all(o):
     bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
     bpy.ops.object.shade_smooth()
-def blade(length, width, nseg, nw, shape, curl=0.0, cup=0.0, twist=0.0, droop=0.0, solid=True):
-    """一片叶 / 花瓣：沿 +x 方向长出去。shape(t) = 该处宽度比例；cup 让两边往上翘（凹面朝上）"""
-    V, F = [], []
-    for i in range(nseg + 1):
-        t = i / nseg; w = width * shape(t); a = twist * t
-        x = length * t; zc = curl * t * t - droop * t ** 3
-        for j in range(nw + 1):
-            s = j / nw * 2 - 1; y = s * w / 2; z = zc + cup * s * s * w
-            V.append((x, y * math.cos(a) - z * 0 , z + y * math.sin(a)))
-    for i in range(nseg):
-        for j in range(nw):
-            a = i * (nw + 1) + j; F.append((a, a + 1, a + nw + 2, a + nw + 1))
-    o = mesh_from(V, F, "blade")
-    if solid: m = o.modifiers.new("s", 'SOLIDIFY'); m.thickness = 0.004 * width / 0.05; m.offset = 0; apply(o, m)
-    smooth_all(o); return o
-def rotz(o, a, loc=(0, 0, 0), rx=0.0, ry=0.0):
-    o.rotation_euler = (rx, ry, a); o.location = loc
-    bpy.ops.object.select_all(action='DESELECT'); o.select_set(True); bpy.context.view_layer.objects.active = o
-    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True); return o
-def gray(fn): return lambda co, n: (lambda v: (v, v, v))(fn(co, n))
+
+# 轮廓尺寸用毫米；颜色直接用 glTF 的线性灰度，留一点余量给 AO。
+def loft(name, rows, sides, sample):
+    """沿生长方向连接截面；首尾各收成一个点，避免在尖端挤出重叠面。"""
+    verts, faces, tones = [], [], []
+    for i, row in enumerate(rows):
+        start = len(verts)
+        pole = i == 0 or i == len(rows) - 1
+        for j in range(1 if pole else sides):
+            a = math.tau * j / sides
+            co, tone = sample(row, 0 if pole else math.cos(a), 0 if pole else math.sin(a))
+            verts.append(Vector(co) * 0.001)
+            tones.append(tone)
+        if i == 0:
+            continue
+        for j in range(sides):
+            k = (j + 1) % sides
+            if i == 1:
+                faces.append((0, start + k, start + j))
+            elif pole:
+                faces.append((start - sides + j, start - sides + k, start))
+            else:
+                faces.append((start - sides + j, start - sides + k, start + k, start + j))
+
+    o = mesh_from(verts, faces, name)
+    smooth_all(o)
+    col = o.data.color_attributes.new("Col", 'FLOAT_COLOR', 'POINT')
+    for point, tone in zip(col.data, tones):
+        point.color = (min(1.0, tone),) * 3 + (1,)
+    o.data.color_attributes.active_color = col
+    return o
+
+
 def bake_soft(objs, k=0.35):
     # 小东西不放地面，只烤自身的缝隙
     sc = bpy.context.scene
@@ -46,74 +59,209 @@ def ship(name, objs, k=0.35):
     o = join(objs, name) if len(objs) > 1 else objs[0]
     bake_soft([o], k); export(name, [o])
 
-# ---------------------------------------------------------------- 小花：一片花瓣（沿 +x，内端在 x≈-0.05，游戏里绕花心摆 5 片）
-reset()
-p = blade(0.115, 0.105, 7, 5, lambda t: math.sin(math.pi * min(1, t * 0.8 + 0.2)) ** 0.45 * (1 - 0.15 * t ** 4), curl=0.035, cup=0.07)
-for v in p.data.vertices: v.co.x -= 0.045
-paint(p, gray(lambda co, n: min(1.0, 0.72 + 0.28 * min(1, (co.x + 0.045) / 0.09)) * (0.93 + 0.07 * abs(math.cos(co.y * 90)))))
-ship("fl_petal", [p], 0.2)
-# 花心：小圆顶 + 一圈小颗粒
-reset(); parts = []
-bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=6, radius=0.042, location=(0, 0, 0)); d = bpy.context.active_object; d.scale.z = 0.6
-bpy.ops.object.transform_apply(scale=True); smooth_all(d); parts.append(d)
-for i in range(10):
-    a = i / 10 * 2 * math.pi
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.011, location=(math.cos(a) * 0.033, math.sin(a) * 0.033, 0.012)); parts.append(bpy.context.active_object)
-for o in parts: paint(o, gray(lambda co, n: 0.75 + 0.25 * max(0, n.z) + 0.08 * noise.noise(co * 120)))
-ship("fl_heart", parts, 0.3)
-# 花苞：水滴形 + 三片萼片
-reset(); parts = []
-bpy.ops.mesh.primitive_uv_sphere_add(segments=12, ring_count=8, radius=0.05, location=(0, 0, 0)); b = bpy.context.active_object
-for v in b.data.vertices:
-    t = min(1, max(0, (v.co.z / 0.05 + 1) / 2)); s = 1 - 0.55 * t ** 1.5; v.co.x *= s; v.co.y *= s; v.co.z *= 1.35
-smooth_all(b); paint(b, gray(lambda co, n: 0.8 + 0.2 * max(0, n.z) + 0.06 * math.cos(math.atan2(co.y, co.x) * 5))); parts.append(b)
-for i in range(3):
-    s = blade(0.065, 0.04, 4, 2, lambda t: math.sin(math.pi * min(1, t * 0.9 + 0.1)), curl=0.0)
-    paint(s, gray(lambda co, n: 0.62 + 0.2 * max(0, n.z)))
-    rotz(s, i * 2 * math.pi / 3, (0, 0, -0.04), ry=-1.0); parts.append(s)
-ship("fl_bud", parts, 0.3)
-# 茎：微弯 + 一片叶子（总高 0.34，中心在原点）
-reset(); parts = []
-bpy.ops.curve.primitive_bezier_curve_add(location=(0, 0, 0)); c = bpy.context.active_object
-sp = c.data.splines[0]; sp.bezier_points[0].co = (0, 0, -0.17); sp.bezier_points[0].handle_left = (0, 0, -0.25); sp.bezier_points[0].handle_right = (0.0, 0.02, -0.05)
-sp.bezier_points[1].co = (0.015, 0, 0.17); sp.bezier_points[1].handle_left = (0.02, 0, 0.08); sp.bezier_points[1].handle_right = (0.015, 0, 0.25)
-c.data.bevel_depth = 0.012; c.data.bevel_resolution = 1; c.data.resolution_u = 4
-bpy.ops.object.convert(target='MESH'); st = bpy.context.active_object; smooth_all(st)
-paint(st, gray(lambda co, n: 0.8 + 0.15 * (co.z + 0.17) / 0.34)); parts.append(st)
-for k, (h, a) in enumerate(((-0.08, 0.3), (0.0, 3.4))):
-    lf = blade(0.12, 0.045, 6, 2, lambda t: math.sin(math.pi * min(1, t * 0.92 + 0.08)) ** 0.8, curl=0.05, cup=0.15, droop=0.03)
-    paint(lf, gray(lambda co, n: 0.85 + 0.12 * max(0, n.z) - 0.1 * (abs(co.y) < 0.003)))
-    rotz(lf, a, (0, 0, h), ry=-0.55); parts.append(lf)
-ship("fl_stem", parts, 0.3)
+# ---------------------------------------------------------------- 草地小花
+# 花瓣沿 +X。花心在花瓣原点内侧 90 mm、高 20 mm，瓣根向上托住花心。
+def meadow_petal():
+    # x、半宽、中线高、半厚。外段多放几圈，保留圆润的肩部。
+    profile = [
+        (-53, 0, 16, 0), (-52.5, 17, 15, 4), (-51, 27, 13, 6.5),
+        (-44, 35, 10, 8), (-32, 42, 7, 9), (-19, 47, 6, 10),
+        (-4, 51, 6.5, 10.5), (11, 53, 9, 10.5), (26, 52, 13, 10),
+        (39, 49, 17, 9), (50, 44, 21, 8), (59, 37, 25, 7),
+        (66, 28, 28, 6), (70, 17, 30, 4), (72, 0, 31, 0),
+    ]
 
-# ---------------------------------------------------------------- 郁金香：花杯（3 内 + 3 外瓣，中心 y=0.25）、茎（0→0.22）、两片长叶
-reset(); parts = []
-for ring, (r0, n0, sc) in enumerate(((0.0, 0.0, 1.0), (0.012, math.pi / 3, 0.94))):
-    for i in range(3):
-        a = n0 + i * 2 * math.pi / 3
-        pt = blade(0.12 * sc, 0.075 * sc, 8, 4, lambda t: (math.sin(math.pi * min(1, t * 0.85 + 0.15)) ** 0.6) * (1 - 0.35 * t ** 4), curl=-0.03, cup=0.32)
-        # 竖起来：花瓣沿 +z 长，凹面朝内
-        rotz(pt, 0, (0, 0, 0), ry=-math.pi / 2 + 0.22)
-        for v in pt.data.vertices: v.co.x += 0.032 - r0 * 0.5
-        pt.rotation_euler.z = a; bpy.ops.object.select_all(action='DESELECT'); pt.select_set(True); bpy.context.view_layer.objects.active = pt; bpy.ops.object.transform_apply(rotation=True)
-        for v in pt.data.vertices: v.co.z += 0.25 - 0.075
-        paint(pt, gray(lambda co, n: min(1, 0.7 + 0.3 * (co.z - 0.17) / 0.12 + 0.06 * max(0, n.z)) * (0.95 + 0.05 * math.cos(math.atan2(co.y, co.x) * 14))))
-        parts.append(pt)
-ship("tu_cup", parts, 0.45)
-reset(); parts = []
-bpy.ops.mesh.primitive_cylinder_add(vertices=6, radius=0.011, depth=0.22, location=(0, 0, 0.11)); st = bpy.context.active_object
-for v in st.data.vertices: v.co.x += 0.01 * (v.co.z / 0.22) ** 2
-smooth_all(st); paint(st, gray(lambda co, n: 0.82 + 0.15 * co.z / 0.22)); parts.append(st)
-ship("tu_stem", parts, 0.2)
-reset(); parts = []
-for k, a in enumerate((0.2, 3.1)):
-    lf = blade(0.2, 0.05, 8, 3, lambda t: math.sin(math.pi * min(1, t * 0.9 + 0.1)) ** 0.7, curl=0.0, cup=0.25)
-    rotz(lf, 0, (0, 0, 0), ry=-math.pi / 2 + 0.35 + 0.1 * k)
-    for v in lf.data.vertices: v.co.x += 0.03 * (v.co.z / 0.2) ** 2  # 往外弯
-    lf.rotation_euler.z = a; bpy.ops.object.select_all(action='DESELECT'); lf.select_set(True); bpy.context.view_layer.objects.active = lf; bpy.ops.object.transform_apply(rotation=True)
-    paint(lf, gray(lambda co, n: 0.75 + 0.25 * min(1, co.z / 0.18) - 0.08 * (abs(math.atan2(co.y, co.x) % 3.14 - 1.57) < 0.02)))
-    parts.append(lf)
-ship("tu_leaf", parts, 0.3)
+    def section(row, u, v):
+        x, w, z, depth = row
+        t = (x + 53) / 125
+        # 两边微翘，沿中脉缓缓起伏，瓣尖略偏向一侧。
+        x -= 2.9 * u * u * math.exp(-(t / 0.125) ** 2)
+        y = w * u + 2.8 * math.sin(math.pi * t) * (2 * t - 0.6)
+        wave = 4 * math.sin(math.tau * t - 0.8)
+        cup = 4 + 15 * math.sin(math.pi * t ** 0.85) ** 0.78
+        z += w / 53 * (cup * u * u + wave * u) + depth * v
+        vein = math.cos(2.6 * math.pi * u) * math.sin(math.pi * t ** 0.82)
+        z -= 1.8 * vein * max(0, v)
+        tone = 0.73 + 0.265 * math.sin(1.52 * t) - 0.078 * vein + 0.02 * u * u
+        return (x, y, z), tone
+
+    return loft("blade", profile, 20, section)
+
+
+def heart():
+    # 花粉半埋在圆顶里，沿黄金角散开，避免一圈等距的硬颗粒。
+    def dome(i, c, s):
+        a = math.pi * i / 8
+        r = 43 * math.sin(a)
+        z = -25 * math.cos(a) if i < 4 else -22 * math.cos(a)
+        return (r * c, r * s, z), 0.77 + 0.14 * i / 8 + 0.02 * c * s
+
+    def pollen(row, c, s):
+        r, z = row
+        return (r * c, r * s, z), 0.91 + 0.025 * z
+
+    parts = [loft("dome", range(9), 14, dome)]
+    for i in range(14):
+        a = i * GOLD
+        r = 36 * math.sqrt((i + 0.4) / 14)
+        z = 22 * math.sqrt(1 - (r / 43) ** 2)
+        size = 6.6 + 1.3 * math.sin(4 * a)
+        grain = loft("pollen", [(0, -5), (size, -1.3), (size * 0.70, 1.9), (0, 3.5)], 7, pollen)
+        grain.location = Vector((r * math.cos(a), r * math.sin(a), z - 0.6)) * 0.001
+        grain.rotation_euler = (0, math.atan((22 / 43) ** 2 * r / z), a)
+        parts.append(grain)
+    return parts
+
+
+def bud():
+    # 饱满的下半部往上收拢，五条浅沟随花苞略微旋转。
+    profile = [(-67.5, 0), (-60, 20), (-46, 30), (-30, 35), (-9, 39),
+               (12, 39), (31, 33), (49, 23), (62, 11), (67.5, 0)]
+
+    def shell(row, c, s):
+        z, r = row
+        t = 0.5 + z / 135
+        phase = math.atan2(s, c)
+        a = phase + 0.87 * t
+        groove = (0.5 - 0.5 * math.cos(5 * phase)) ** 2
+        r *= 1 - 0.085 * groove
+        return (r * math.cos(a), r * math.sin(a), z), 0.855 + 0.145 * t - 0.095 * groove
+
+    parts = [loft("bud", profile, 20, shell)]
+    # 五片萼片顺着花苞包上去，尖端略微向外翻。
+    for i in range(5):
+        def sepal(row, u, v):
+            z, r, w = row
+            t = (z + 67) / 89
+            a = math.tau * (i + 0.5) / 5 + 0.87 * (z / 135 + 0.5) + u * w
+            r += 1.5 * (1 - u * u) - 3.3 * v
+            z += t * t * 6 * math.sin(4 * i)
+            return (r * math.cos(a), r * math.sin(a), z), 0.80 + 0.071 * t - 0.034 * abs(u)
+
+        rows = [(-67, 4, 0), (-55, 27, 0.64), (-38, 36, 0.60),
+                (-18, 39.5, 0.50), (3, 40, 0.29), (22, 41, 0)]
+        parts.append(loft("sepal", rows, 6, sepal))
+    return parts
+
+
+# 茎叶共用生长曲线。小花的茎以中点为原点，郁金香以地面为原点。
+def stem_axis(t, tulip):
+    bow = math.sin(math.pi * t)
+    if tulip:
+        return Vector((2.5 - 4.5 * bow - 2 * t, 2.5 * bow, 220 * t))
+    return Vector((15 * t - 10 * bow, 8 * bow, 340 * t - 170))
+
+
+def stem(tulip=False):
+    def section(t, c, s):
+        radius = (11.5 if tulip else 12.5) * (1 - 0.26 * t)
+        center = stem_axis(t, tulip)
+        return center + radius * Vector((c, s, 0)), 0.79 + 0.16 * t
+
+    # 两端各留一圈水平的边，端点高度不受弯曲影响。
+    rows = [0, 0, 0.04, 0.2, 0.4, 0.6, 0.8, 0.96, 1, 1]
+    return loft("Cylinder" if tulip else "stem", rows, 10, section)
+
+
+def leaf(root, angle, reach, height, width, twist, tulip=False):
+    out = Vector((math.cos(angle), math.sin(angle), 0))
+    side = Vector((-out.y, out.x, 0))
+    up = Vector((0, 0, 1))
+    bend = 0.16 if tulip else 0.26
+    n = 13 if tulip else 10
+
+    def section(i, c, v):
+        t = i / n
+        u = c * (0.61 + 0.39 * c * c)
+        r = reach * t * (0.90 + 0.10 * t)
+        z = height * t * (1 + bend * (1 - t * t))
+        sway = width * twist * t * (0.42 - 0.79 * t)
+        center = root + r * out + z * up + sway * side
+        dr = reach * (0.90 + 0.20 * t)
+        dz = height * (1 + bend * (1 - 3 * t * t))
+        normal = (dr * up - dz * out).normalized()
+        # 绕切线扭转，保持宽度和叶脊厚度。
+        a = twist * t * (1.55 - 0.55 * t)
+        across = side * math.cos(a) + normal * math.sin(a)
+        lift = normal * math.cos(a) - side * math.sin(a)
+        size = math.sin(math.pi * t) ** (0.94 if tulip else 0.65)
+        w = width * 0.5 * size
+        rib = (1 - abs(u)) ** 8
+        co = center + w * (u * across + (0.40 * u * u + 0.13 * v + 0.137 * rib) * lift)
+        tone = 0.76 + 0.145 * t + size * (0.17 * rib + 0.116 * u * u)
+        return co, tone
+
+    return loft("leaf", range(n + 1), 12, section)
+
+
+# ---------------------------------------------------------------- 郁金香
+def tulip_petal(i):
+    # 三片外瓣和三片内瓣交替。截面沿杯壁绕弧，瓣缘向内扣，花口再外翻。
+    # 高度、半径、包角的一半、半厚、边缘下落量
+    profile = [
+        (175, 5, 0, 0, 0), (179, 34, 48, 4.5, 0), (189, 57, 48, 6, 2),
+        (204, 72, 48, 7, 5), (222, 80, 47, 7, 9), (241, 81, 45, 7, 13),
+        (258, 77, 42, 6, 16), (271, 74, 37, 5, 18), (279, 75, 30, 4, 15),
+        (284, 78, 18, 3, 6), (286, 79, 0, 0, 0),
+    ]
+    inner = i % 2
+    offset = i * math.pi / 3
+    tip = (-2, 1, -4, -1, -3, 0)[i]
+
+    def section(row, c, v):
+        z, r, span, depth, drop = row
+        t = (z - 175) / 111
+        u = c * (0.57 + 0.43 * c * c)
+        arc = math.radians(span) * u
+        a = offset + arc + 0.135 * t * t
+        r *= 1 - inner * (0.175 + 0.046 * t * t)
+        r -= 0.17 * r * arc * arc + depth * v
+        z += tip * t * t - drop * (u * u + 0.15 * u) + depth * v * max(0, 1 - 3 * t)
+        z += inner * 4 * (1 - t)
+        tone = 0.87 + 0.14 * t * t - 0.04 * inner - 0.078 * arc * arc
+        return (r * math.cos(a), r * math.sin(a), z), tone
+
+    return loft("petal", profile, 12, section)
+
+
+def tulip_base():
+    # 盖住茎顶（z=220），俯看时花心深处仍是花色。
+    profile = [(175, 0), (182, 34), (201, 57), (207, 28), (227, 13), (225, 0)]
+
+    def section(row, c, s):
+        z, r = row
+        if z == 227:
+            lobe = math.cos(3 * math.atan2(s, c))
+            r += 3 * lobe
+            z += 2 * lobe
+        return (r * c, r * s, z), 0.98 if z > 220 else 0.80
+
+    return loft("base", profile, 12, section)
+
+
+# 每个部件单独烘焙。两片小叶随茎一起导出，郁金香叶单独导出。
+reset()
+ship("fl_petal", [meadow_petal()], 0.08)
+reset()
+ship("fl_heart", heart(), 0.10)
+reset()
+ship("fl_bud", bud(), 0.08)
+reset()
+ship("fl_stem", [
+    stem(),
+    leaf(stem_axis(90 / 340, False), 0.30, 95, 81, 56, 0.40),
+    leaf(stem_axis(0.5, False), 3.40, 89, 80, 56, -0.50),
+], 0.07)
+reset()
+ship("tu_cup", [tulip_petal(i) for i in range(6)] + [tulip_base()], 0.095)
+reset()
+ship("tu_stem", [stem(tulip=True)], 0.08)
+reset()
+root = stem_axis(0, True)
+ship("tu_leaf", [
+    leaf(root, 0.16, 92, 154, 65, 1.02, tulip=True),
+    leaf(root, 3.28, 115, 188, 67, -0.54, tulip=True),
+], 0.10)
 
 # ---------------------------------------------------------------- 草丛：长短草叶交错，外圈的叶尖向下弯
 reset()

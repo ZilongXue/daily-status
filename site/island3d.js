@@ -131,7 +131,19 @@ const meadowSD = makeSDF(polyFrom(MEADOW));
 const upperSD = makeSDF(polyFrom(UPPER));
 const riverPoly = polyFrom(RIVER, false, 80), creekPoly = polyFrom(CREEK, false, 20);
 const riverD = makeLineDist(riverPoly), creekD = makeLineDist(creekPoly);
-const pathDs = PATHS.map((p) => makeLineDist(polyFrom(p, false, 30)));
+
+// 草地磨痕：只在小路的包围盒内计算到各段的距离
+function trailDist(points, margin) {
+  const xs = points.map(p => p[0]), zs = points.map(p => p[1]);
+  const x0 = Math.min(...xs) - margin, x1 = Math.max(...xs) + margin;
+  const z0 = Math.min(...zs) - margin, z1 = Math.max(...zs) + margin;
+  const dist = makeLineDist(points);
+  return (x, z) => x < x0 || x > x1 || z < z0 || z > z1 ? Infinity : dist(x, z);
+}
+const pathDs = PATHS.map((p) => trailDist(polyFrom(p, false, 30), 0.56));
+// 沿 home3d.js 的 STONE_PATH，再从木梯延伸到门口（避免循环引用）
+const stoneD = trailDist(k2([[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45],
+  [-0.3, -3.05], [-0.3, -3.7], [-0.64, -4.25]]), 0.4);
 
 // 不带河道的地形（河面高度也用它）
 function landH(x, z) {
@@ -192,7 +204,8 @@ export function waterAt(x, z) {
 /* ---------------------------------------------------------------- 网格 */
 const C = (h) => new THREE.Color(h);
 const PAL = {
-  grass: [C(0x93cf6f), C(0x86c464), C(0xa0d87b), C(0x7cbc5e)], grassTop: C(0xaedc86), grassEdge: C(0x65ad57),
+  grassShade: C(0x6fb970), grassSun: C(0xafdf6c), grassTop: C(0xaedc86), grassEdge: C(0x65ad57),
+  grassDamp: C(0x509e79), grassWorn: C(0xc8ad72), clover: C(0xddee98),
   path: C(0xead2a0), rock: [C(0xc79a72), C(0xdcb486), C(0xb08a6e), C(0xd1a47a), C(0xa89486)],
   sand: C(0xf6e0ab), wet: C(0xdcc38c), shallow: C(0xbfcf9e), deep: C(0x76aea6),
 };
@@ -246,19 +259,41 @@ export function buildMainIsland({ material }) {
       c.multiplyScalar(shade);
       if (ny > 0.5) c.lerp(PAL.grassEdge, (ny - 0.5) / 0.18 * 0.8); // 崖顶过渡到草
     } else {
-      // 草地：大块的深浅色斑 + 高台更亮一点
-      const p = fbm(x * 0.45 + 11, z * 0.45);
-      const g = PAL.grass[Math.max(0, Math.min(3, Math.floor((p * 0.5 + 0.5) * 4)))];
-      c.copy(g);
+      // 草地：大块冷暖渐变，叠一层斜着采样的小色斑，避免和网格对齐
+      const patch = fbm(x * 0.55 + 11, z * 0.55);
+      const mottle = vnoise(x * 2.6 + z * 1.5, z * 2.6 - x * 1.5 + 13);
+      const grain = hash2(x, z);
+      c.copy(PAL.grassShade).lerp(PAL.grassSun, smooth(-0.82, 0.82, patch + mottle * 0.35));
       if (y > 1.0) c.lerp(PAL.grassTop, 0.4);
+      c.multiplyScalar(1 + (grain - 0.5) * 0.055);
+      if (grain > 0.94) c.lerp(PAL.clover, smooth(0.94, 1, grain) * (0.22 + mottle * 0.2));
+
+      // 崖脚、河岸和水潭边稍暗偏冷，交叠处只取较深的一层
+      let shade = 0;
+      if (y < 0.5 && z < -2 * ISLE_K) {
+        // 看五格内的高差找崖脚，复用高度网格，不再遍历高台轮廓
+        const h = v * 3 + 1, r = 5 * 3;
+        const rise = Math.max(pos[h - r], pos[h + r], pos[h - r * nx], pos[h + r * nx]) - y;
+        shade = smooth(0.05, UPPER_H, rise);
+      }
+      if (x < 0 && z < 0) {
+        const bank = y > 1.0
+          ? Math.min(creekD(x, z) - 0.24, Math.hypot(x - SPRING.x, z - SPRING.z) - SPRING.r)
+          : Math.min(riverD(x, z) - 0.34, Math.hypot(x - POOL.x, z - POOL.z) - POOL.r);
+        shade = Math.max(shade, smooth(0.42, 0.03, bank));
+      }
+      if (shade > 0) c.lerp(PAL.grassDamp, shade * 0.45);
       if (ny < 0.85) c.lerp(PAL.grassEdge, (0.85 - ny) / 0.17 * 0.7);
       if (y < -0.05 && y > SEA_Y + 0.2) c.lerp(PAL.sand, smooth(-0.1, SEA_Y + 0.25, y) * 0.9); // 草地往沙滩过渡
-      // 小土路
+
+      // 土路两侧和踏脚石间露出斑驳的泥土，最后仍按原来的宽度和颜色铺路
+      let dp = Infinity;
       if (Math.abs(y) < 0.02) {
-        let dp = Infinity;
         for (const f of pathDs) dp = Math.min(dp, f(x, z));
-        if (dp < 0.24) c.lerp(PAL.path, (1 - smooth(0.12, 0.24, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.95);
       }
+      const wear = Math.max(smooth(0.56, 0.16, dp), smooth(0.4, 0.07, stoneD(x, z)));
+      if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.4 + mottle * 0.28));
+      if (dp < 0.24) c.lerp(PAL.path, (1 - smooth(0.12, 0.24, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.95);
       sn = 1;
     }
     col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;

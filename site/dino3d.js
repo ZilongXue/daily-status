@@ -4,68 +4,170 @@
 // 芥末黄的罗纹游泳圈、白肚皮、背上一串深绿色圆片背刺、小短手小短脚小短尾巴。
 import * as THREE from "three";
 
+const TAU = Math.PI * 2;
 const C = {
-  fur: 0xd3e29c, belly: 0xf6f3e8, ring: 0xf7cf38, spine: 0x4f7a3a,
-  rim: 0x3c6a2a, lid: 0x77a046, white: 0xfbfaf2, pupil: 0x232323, fang: 0xffffff,
+  back: new THREE.Color(0xb3cb7f), front: new THREE.Color(0xd8e99f),
+  belly: 0xfffbee, spine: 0x507d43,
+  seam: 0x607840, nostril: 0x71894c,
 };
 
-/* ---------------------------------------------------------------- noise + textures */
-const hash = (i, j, k) => { const s = Math.sin(i * 127.1 + j * 311.7 + k * 74.7) * 43758.5453; return s - Math.floor(s); };
-const sm = (t) => t * t * (3 - 2 * t);
-function vnoise(x, y, z) { // 3D value noise, [-1, 1]
-  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
-  const u = sm(x - i), v = sm(y - j), w = sm(z - k);
-  const L = (a, b, t) => a + (b - a) * t;
-  const c = (a, b, d) => hash(i + a, j + b, k + d);
-  return 2 * L(L(L(c(0, 0, 0), c(1, 0, 0), u), L(c(0, 1, 0), c(1, 1, 0), u), v),
-    L(L(c(0, 0, 1), c(1, 0, 1), u), L(c(0, 1, 1), c(1, 1, 1), u), v), w) - 1;
-}
-
-let TEX = null; // 只生成一次，换小伙伴时复用
+/* ---------------------------------------------------------------- 布料 */
+// 所有纹理只画一次。绒毛只改变一点点明度，避免把噪声放大成凹凸阴影。
+let TEX;
 function textures() {
   if (TEX) return TEX;
-  const canvasTex = (w, h, draw, rx, ry) => {
+  const canvasTex = (w, h, draw, repeat = 1) => {
     const cv = document.createElement("canvas");
     cv.width = w; cv.height = h;
     draw(cv.getContext("2d"), w, h);
     const t = new THREE.CanvasTexture(cv);
-    t.wrapS = t.wrapT = THREE.RepeatWrapping;
-    t.repeat.set(rx, ry);
     t.colorSpace = THREE.SRGBColorSpace;
+    if (repeat > 1) { t.wrapS = THREE.RepeatWrapping; t.repeat.x = repeat; }
     return t;
   };
   let seed = 7;
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  // 羊羔绒：一堆小卷卷，亮的暗的交错
-  const fleece = (g, w, h) => {
-    g.fillStyle = "#e4e4e4"; g.fillRect(0, 0, w, h);
-    for (let n = 0; n < 1600; n++) {
-      const x = rnd() * w, y = rnd() * h, r = 2 + rnd() * 4, l = 190 + rnd() * 65 | 0;
-      g.strokeStyle = `rgb(${l},${l},${l})`;
-      g.lineWidth = 1.5 + rnd() * 2;
-      g.beginPath(); g.arc(x, y, r, rnd() * 6.3, rnd() * 6.3 + 2 + rnd() * 3); g.stroke();
+  const nap = (g, w, h) => {
+    g.fillStyle = "#f6f6f6"; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < w * h / 8; i++) {
+      const x = rnd() * w, y = rnd() * h;
+      g.strokeStyle = rnd() < 0.5 ? "rgba(94,87,55,.085)" : "rgba(255,255,255,.8)";
+      g.lineWidth = 0.65 + rnd();
+      g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd() * 3 - 1, y + 1 + rnd() * 3); g.stroke();
     }
   };
-  // 游泳圈的斜纹罗纹布
-  const twill = (g, w, h) => {
-    g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
-    g.strokeStyle = "#dedede"; g.lineWidth = 3;
-    for (let x = -h; x < w + h; x += 8) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x + h, h); g.stroke(); }
+  const felt = canvasTex(256, 128, nap);
+  const panels = canvasTex(1024, 512, (g, w, h) => {
+    g.fillStyle = g.createPattern(felt.image, "repeat"); g.fillRect(0, 0, w, h);
+    // 球面正中朝前的是 u = 1/4。两侧省道和后中缝，压一条暗线，边上留一排浅针脚。
+    for (const u of [0.06, 0.44, 0.75]) {
+      g.save(); g.translate(w * u, 0);
+      g.fillStyle = "rgba(91,85,48,.08)"; g.fillRect(-2, 0, 4, h);
+      g.fillStyle = "rgba(91,85,48,.18)"; g.fillRect(-0.75, 0, 1.5, h);
+      g.fillStyle = "#fff";
+      for (let y = 0; y < h; y += 8) g.fillRect(2, y, 1.6, 5);
+      g.restore();
+    }
+  });
+  const patch = canvasTex(256, 256, (g, w, h) => {
+    g.fillStyle = g.createPattern(felt.image, "repeat"); g.fillRect(0, 0, w, h);
+    g.translate(128, 128);
+    const rim = g.createRadialGradient(0, 0, 91, 0, 0, 128);
+    rim.addColorStop(0, "rgba(164,128,69,0)"); rim.addColorStop(1, "rgba(164,128,69,.26)");
+    g.fillStyle = rim; g.fillRect(-128, -128, w, h);
+    const shade = g.createLinearGradient(0, -88, 0, -20);
+    shade.addColorStop(0, "rgba(158,98,33,.46)"); shade.addColorStop(1, "rgba(158,98,33,0)");
+    g.fillStyle = shade; g.fillRect(-128, -128, w, h);
+    g.setLineDash([7, 5]); g.lineCap = "round";
+    for (const [r, color] of [[117, "rgba(147,112,61,.48)"], [115, "#fff"]]) {
+      g.beginPath(); g.arc(0, 0, r, 0, TAU);
+      g.lineWidth = 2; g.strokeStyle = color; g.stroke();
+    }
+  });
+  // 罗纹的起伏、顶部的缎光和底部的暖阴影都烘在同一张小图里。
+  const rib = canvasTex(128, 128, (g, w, h) => {
+    const grad = g.createLinearGradient(0, 0, 0, h);
+    for (const [t, color] of [[0, "#f1ba26"], [0.12, "#ffda4b"], [0.155, "#ffe575"], [0.21, "#f6c736"],
+      [0.4, "#cb891d"], [0.7, "#ce8816"], [0.83, "#e39c14"], [1, "#f1ba26"]]) grad.addColorStop(t, color);
+    g.fillStyle = grad; g.fillRect(0, 0, w, h);
+    for (const [dx, width, color] of [[0, 5, "rgba(164,90,0,.20)"], [4, 3, "rgba(255,254,210,.29)"]]) {
+      g.beginPath();
+      for (let x = dx - 48; x <= w + 16; x += 16) { g.moveTo(x, 0); g.lineTo(x + 32, h); }
+      g.lineWidth = width; g.strokeStyle = color; g.stroke();
+    }
+  }, 13);
+  const cheek = canvasTex(64, 64, (g) => {
+    const grad = g.createRadialGradient(32, 32, 6, 32, 32, 32);
+    grad.addColorStop(0, "#fff"); grad.addColorStop(0.65, "#ffffffe6"); grad.addColorStop(1, "#ffffff00");
+    g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
+  });
+
+  // 眼睛是有厚度的椭圆布贴。把眼白、眼珠、眼皮和绣线画在一起，眨眼时只需换贴图。
+  const eye = (up, lo, radius, closed = 0) => canvasTex(256, 208, (g, w, h) => {
+    const oval = (x, y, a, b, color) => {
+      g.fillStyle = color; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, TAU); g.fill();
+    };
+    const stroke = (color, width) => { g.strokeStyle = color; g.lineWidth = width; g.stroke(); };
+    g.fillStyle = "#3e682e"; g.fillRect(0, 0, w, h);
+    oval(128, 103, 120, 96, "#5a813f");
+    oval(128, 105, 116, 92, "#365929");
+    g.save();
+    const green = g.createLinearGradient(0, 10, 0, 200);
+    green.addColorStop(0, "#80a64e"); green.addColorStop(0.38, "#95b95d"); green.addColorStop(1, "#739747");
+    oval(128, 104, 111, 87, green); g.clip();
+    g.lineCap = "round";
+    if (closed) {
+      g.beginPath(); g.moveTo(60, 104 + closed * 21); g.quadraticCurveTo(128, 104 - closed * 64, 196, 104 + closed * 21);
+      stroke("#3b5c2c", 15); stroke("#293e23", 9);
+    } else {
+      // 上下眼皮保留一点弧度，困的时候把上眼皮垂下来。
+      const edge = (y, bow) => { g.moveTo(8, y + bow); g.quadraticCurveTo(128, y - bow, 248, y + bow); };
+      g.save();
+      g.beginPath(); edge(up, 10); g.lineTo(248, lo + 12);
+      g.quadraticCurveTo(128, lo - 12, 8, lo + 12); g.closePath();
+      g.fillStyle = "#fffef5"; g.fill(); g.clip();
+      const y = (up + lo) / 2;
+      oval(102, y, radius, radius * 1.09, "#282926");
+      oval(102, y + radius * 0.61, radius * 0.55, radius * 0.23, "#464237");
+      oval(102 - radius * 0.29, y - radius * 0.35, radius * 0.27, radius * 0.27, "#fff");
+      g.restore();
+      g.beginPath(); edge(up, 10); edge(lo, 12); stroke("#55793c", 4);
+      g.setLineDash([5, 5]); g.beginPath(); edge(up - 7, 10); edge(lo + 7, 12); stroke("#b1c87b", 2);
+    }
+    g.restore();
+    g.globalCompositeOperation = "multiply";
+    g.drawImage(felt.image, 0, 0, w, h);
+  });
+  const eyes = {
+    open: eye(94, 138, 20), half: eye(114, 142, 17), wide: eye(38, 170, 31),
+    happy: eye(0, 0, 0, 1), sleep: eye(0, 0, 0, -1),
   };
-  TEX = { fur: canvasTex(256, 256, fleece, 7, 4), fleck: canvasTex(256, 256, fleece, 2, 1), twill: canvasTex(64, 64, twill, 20, 2) };
+  TEX = { felt, panels, patch, rib, cheek, eyes };
   return TEX;
 }
 
-// 毛茸茸的球：单位球顶点沿法线用噪声推一推，轮廓就不规则了；法线保持光滑，细节交给 bumpMap
-function fuzzSphere(ws, hs, amp = 0.05, seed = 0) {
+/* ---------------------------------------------------------------- 造型 */
+// 在单位球上裁剪轮廓，同时烘入柔和的布料渐变。直接修正球面法线，避免经线接缝。
+function stuffed(ws, hs, shape) {
   const g = new THREE.SphereGeometry(1, ws, hs);
-  const p = g.attributes.position, v = new THREE.Vector3();
+  const p = g.attributes.position, v = new THREE.Vector3(), n = new THREE.Vector3(), tint = new THREE.Color();
+  const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
   for (let i = 0; i < p.count; i++) {
     v.fromBufferAttribute(p, i);
-    const d = 0.6 * vnoise(v.x * 3 + seed, v.y * 3, v.z * 3) + 0.4 * vnoise(v.x * 11, v.y * 11 + seed, v.z * 11);
-    v.multiplyScalar(1 + amp * d);
+    tint.lerpColors(C.back, C.front, (v.z + 1) / 2);
+    shape(v, tint, n.copy(v));
+    n.normalize();
+    g.attributes.normal.setXYZ(i, n.x, n.y, n.z);
     p.setXYZ(i, v.x, v.y, v.z);
+    colors.setXYZ(i, tint.r, tint.g, tint.b);
   }
+  g.setAttribute("color", colors);
+  return g;
+}
+
+// 同心椭圆逐圈缝合，轮廓给出半径和离底布的高度。脸和肚皮都沿玩偶表面弯曲。
+function panel(segments, profile, point) {
+  const positions = [], uv = [], index = [];
+  const add = (x, y, lift) => {
+    const p = point(x, y, lift);
+    positions.push(p.x, p.y, p.z); uv.push((x + 1) / 2, (y + 1) / 2);
+  };
+  add(0, 0, profile[0][1]);
+  for (let j = 1; j < profile.length; j++) {
+    const [r, lift] = profile[j], start = 1 + (j - 1) * segments;
+    for (let i = 0; i < segments; i++) {
+      const t = TAU * i / segments;
+      add(r * Math.cos(t), r * Math.sin(t), lift);
+      const a = start + i, b = start + (i + 1) % segments;
+      if (j === 1) index.push(0, a, b);
+      else index.push(a - segments, a, b, a - segments, b, b - segments);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setIndex(index);
+  g.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.computeVertexNormals();
   return g;
 }
 
@@ -81,188 +183,228 @@ function stick(obj, c, r, x, y, lift = 0.03) {
   obj.quaternion.setFromUnitVectors(ZAX, n);
   return obj;
 }
-// 平面 Shape 弯成球面（贴合脸的弧度）
-function bentShape(pts, R = 0.42) {
-  const g = new THREE.ShapeGeometry(new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y))));
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) p.setZ(i, -(p.getX(i) ** 2 + p.getY(i) ** 2) / (2 * R));
-  return g;
-}
 
 /* ---------------------------------------------------------------- build */
 export function buildDino({ toon, outlined }) {
   const T = textures();
-  const furMat = (color, map = T.fur) => toon(color, { map, bumpMap: map, bumpScale: 1.1 });
-  const fuzz = (ws, hs, amp, seed, color, line = 0.02, map) => outlined(new THREE.Mesh(fuzzSphere(ws, hs, amp, seed), furMat(color, map)), line);
-  const basic = (color) => new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
-  const flat = (color) => toon(color, { side: THREE.DoubleSide });
-
-  const root = new THREE.Group();
-  const body = new THREE.Group();
+  const plush = toon(0xffffff, { map: T.felt, vertexColors: true });
+  const coat = toon(0xffffff, { map: T.panels, vertexColors: true });
+  const soft = (geo, mat = plush, line = 0.018) => outlined(new THREE.Mesh(geo, mat), line);
+  const basic = (color) => new THREE.MeshBasicMaterial({ color });
+  const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
 
-  // ---- 下半身（梨形的下半，比头宽一点）
-  const BC = new THREE.Vector3(0, 0.47, 0), BR = new THREE.Vector3(0.53, 0.45, 0.48);
-  const torso = fuzz(40, 28, 0.06, 1, C.fur, 0.02);
-  torso.scale.copy(BR); torso.position.copy(BC);
-  body.add(torso);
+  // ---- 上下两块共用梨形截面。最窄处藏在游泳圈内，头歪过来也能遮住接缝。
+  const BC = new THREE.Vector3(0, 0.436, 0), BR = new THREE.Vector3(0.544, 0.414, 0.492);
+  const HC = new THREE.Vector3(0, 0.05, 0.01), HR = new THREE.Vector3(0.5, 0.47, 0.47);
+  const taper = (y) => 1 - 0.085 * y - 0.032 * y * y;
+  const pear = (parent, c, r, upper) => {
+    const geo = stuffed(44, 28, (p, color, n) => {
+      // 游泳圈上下和布贴边缘的柔和接触阴影。
+      const shade = upper ? THREE.MathUtils.smoothstep(-p.y, 0.28, 0.72) : THREE.MathUtils.smoothstep(p.y, -0.05, 0.31);
+      color.multiplyScalar(1 - 0.36 * shade);
+      if (upper && p.z > 0) {
+        const eye = ((Math.abs(p.x) - 0.26) / 0.31) ** 2 + ((p.y - 0.44) / 0.24) ** 2;
+        color.multiplyScalar(0.78 + 0.22 * THREE.MathUtils.smoothstep(eye, 0.45, 1.7));
+      }
+      const w = taper(p.y);
+      n.y = p.y * w + (1 - p.y * p.y) * (0.085 + 0.064 * p.y);
+      p.x *= w; p.z *= w;
+    });
+    const m = soft(geo, coat, 0.02);
+    m.scale.copy(r); m.position.copy(c); parent.add(m);
+  };
+  pear(body, BC, BR, false);
+  const head = new THREE.Group();
+  head.position.y = 0.95;
+  body.add(head);
+  pear(head, HC, HR, true);
 
-  // 白肚皮
-  const belly = fuzz(20, 14, 0.05, 4, C.belly, 0.015, T.fleck);
-  belly.scale.set(0.31, 0.24, 0.07);
-  stick(belly, BC, BR, 0, 0.35, -0.045);
-  belly.quaternion.identity();
-  body.add(belly);
+  // 白肚皮贴着梨形截面绕到底部，外缘轻轻压入底布。
+  const front = (c, r, x, y) => {
+    const q = (y - c.y) / r.y, w = taper(q);
+    return c.z + r.z * Math.sqrt(Math.max(0, w * w * (1 - q * q) - (x / r.x) ** 2));
+  };
+  const bib = panel(36, [[0, 0.034], [0.28, 0.033], [0.55, 0.028], [0.78, 0.02],
+    [0.91, 0.014], [0.975, 0.009], [1, -0.005]], (u, v, lift) => {
+    const x = u * (0.324 - 0.015 * v), y = 0.352 + v * 0.279;
+    return new THREE.Vector3(x, y, front(BC, BR, x, y) + lift);
+  });
+  body.add(new THREE.Mesh(bib, toon(C.belly, { map: T.patch })));
 
-  // 芥末黄游泳圈（斜纹罗纹），稍微歪一点
-  const ringGeo = new THREE.TorusGeometry(0.5, 0.105, 12, 40);
-  const ring = outlined(new THREE.Mesh(ringGeo, toon(C.ring, { map: T.twill, bumpMap: T.twill, bumpScale: 0.8 })), 0.018);
-  ring.rotation.set(Math.PI / 2 + 0.1, 0.07, 0);
-  ring.scale.set(1.02, 0.95, 1.0);
-  ring.position.set(0, 0.64, 0.0);
+  // ---- 游泳圈略斜，内缘和收腰处相交
+  const ring = soft(new THREE.TorusGeometry(0.504, 0.11, 16, 56), toon(0xffffff, { map: T.rib }), 0.01);
+  ring.rotation.set(Math.PI / 2 + 0.062, 0.04, 0);
+  ring.scale.set(1.025, 0.976, 0.97);
+  ring.position.set(0, 0.64, 0);
   body.add(ring);
 
-  // ---- 脚
+  // ---- 小脚保持原来的转轴。脚底压平，收一圈边，再鼓出奶油色的软垫。
+  const foot = stuffed(20, 12, (p, color) => {
+    if (p.y < -0.85) {
+      p.x *= 1.23; p.z *= 1.23; color.setHex(0xffedbc);
+    } else if (p.y < -0.65) {
+      p.x *= 1.09; p.z *= 1.09; p.y = -0.59; color.setHex(0xeac583);
+    } else if (p.y < -0.48) {
+      p.x *= 0.92; p.z *= 0.92; color.setHex(0xa6b66a);
+    }
+    if (p.y < 0) p.y *= 0.5;
+    else color.multiplyScalar(1 - 0.18 * p.y);
+    p.z += 0.2;
+  });
   const feet = [-1, 1].map((s) => {
-    const f = fuzz(16, 10, 0.08, 6 + s, C.fur, 0.018);
-    f.scale.set(0.15, 0.1, 0.18);
+    const f = soft(foot);
+    f.scale.set(0.17, 0.14, 0.211);
     f.position.set(s * 0.22, 0.07, 0.24);
+    f.rotation.y = s * 0.12;
     body.add(f);
     return f;
   });
 
-  // ---- 小短手（pivot 转 z 就是挥手）
+  // ---- 手腕略收，手心朝前。钓竿和铲子仍装在肩膀的 pivot 上。
+  const thumb = new THREE.SphereGeometry(1, 10, 6);
+  const thumbMat = toon(0xd1e59b, { map: T.felt });
   const arms = [-1, 1].map((s) => {
     const pivot = new THREE.Group();
     pivot.position.set(s * 0.44, 0.5, 0.1);
-    const a = fuzz(14, 10, 0.08, 9 + s, C.fur, 0.018);
-    a.scale.set(0.11, 0.15, 0.12);
-    a.position.set(s * 0.04, -0.09, 0);
-    pivot.add(a);
+    const mitten = soft(stuffed(16, 12, (p, color) => {
+      const w = 1 - 0.24 * p.y - 0.15 * Math.exp(-((p.y - 0.24) ** 2) * 14);
+      p.x = p.x * w + s * (0.1 * (1 - p.y * p.y) + 0.23 * p.y);
+      p.z *= w;
+      color.multiplyScalar(1 - 0.3 * THREE.MathUtils.smoothstep(p.y, -0.3, 0.75));
+    }));
+    mitten.scale.set(0.122, 0.18, 0.125);
+    mitten.position.set(s * 0.017, -0.124, 0.133);
+    mitten.rotation.x = -0.54;
+    const tip = soft(thumb, thumbMat);
+    tip.scale.set(0.058, 0.068, 0.062);
+    tip.position.set(-s * 0.051, -0.155, 0.249);
+    pivot.add(mitten, tip);
     pivot.rotation.z = s * 0.35;
     body.add(pivot);
     return pivot;
   });
 
-  // ---- 背刺：深绿色扁圆片，从头顶一路排到尾巴（y 轴对齐表面法线，薄的方向是 x）
-  const spineGeo = new THREE.SphereGeometry(1, 12, 8);
-  const spineMat = toon(C.spine);
-  const plate = (parent, c, r, th, size, lift = 0.02) => {
-    const p = new THREE.Vector3(0, c.y + r.y * Math.cos(th), c.z - r.z * Math.sin(th));
-    const n = ellN(c, r, p);
-    const m = outlined(new THREE.Mesh(spineGeo, spineMat), 0.012);
-    m.scale.set(0.03, size, size * 1.05);
-    m.position.copy(p).addScaledVector(n, lift);
-    m.rotation.x = Math.atan2(n.z, n.y);
+  // ---- 软毡背刺：极轴沿厚度方向，边缘缝紧一圈。相邻圆片沿背线逐渐缩小。
+  const disc = stuffed(16, 6, (p, color) => {
+    color.setHex(C.spine).multiplyScalar(0.7 + 0.42 * Math.abs(p.y));
+    p.y *= 1.26 - 0.26 * p.y * p.y;
+  }).rotateZ(Math.PI / 2);
+  const plate = (parent, y, z, size) => {
+    const m = soft(disc, plush, 0.024);
+    m.scale.set(size * 0.48, size, size);
+    m.position.set(0, y, z);
     parent.add(m);
   };
-  for (const [th, s] of [[1.6, 0.06], [1.85, 0.065], [2.12, 0.06]]) plate(body, BC, BR, th, s);
+  for (const [th, size] of [[-0.09, 0.064], [0.22, 0.076], [0.56, 0.081], [0.9, 0.081],
+    [1.23, 0.078], [1.54, 0.074], [1.82, 0.068]]) {
+    const q = Math.cos(th);
+    plate(head, HC.y + (HR.y + 0.009) * q, HC.z - (HR.z * taper(q) + 0.009) * Math.sin(th), size);
+  }
+  for (const [y, size] of [[0.492, 0.065], [0.369, 0.06]]) {
+    plate(body, y, -front(BC, BR, 0, y) - 0.008, size);
+  }
 
-  // ---- 小短尾巴（rotation.y 摇）
+  // ---- 短尾巴。沿 -z 逐渐变细，末梢微微翘起，圆片和尾巴共用一条曲线。
   const tail = new THREE.Group();
   tail.position.set(0, 0.2, -0.36);
-  const tailIn = new THREE.Group(); // 往后下方耷拉
-  tailIn.position.set(0, -0.03, -0.12);
-  tailIn.rotation.x = -0.3;
-  const TR = new THREE.Vector3(0.17, 0.15, 0.28);
-  const tailM = fuzz(18, 12, 0.07, 12, C.fur, 0.02);
-  tailM.scale.copy(TR);
-  tailIn.add(tailM);
-  tail.add(tailIn);
+  const width = (t) => 0.94 - 0.5 * t;
+  const rise = (t) => -0.042 - 0.059 * t + 0.064 * t * t;
+  const tailM = soft(stuffed(18, 12, (p, color, n) => {
+    const t = p.y;
+    // 法线随截面宽度和中心线的斜率一起变化。
+    n.y = t * width(t) + 0.5 * (1 - t * t) - p.z * (0.128 * t - 0.059) / 0.154;
+    p.x *= width(t);
+    p.z = p.z * width(t) + rise(t) / 0.154;
+    color.setHex(0xbed382).multiplyScalar(0.78 + 0.28 * t);
+  }));
+  tailM.scale.set(0.17, 0.277, 0.154);
+  tailM.position.z = -0.166;
+  tailM.rotation.x = -Math.PI / 2;
+  tail.add(tailM);
+  for (const [t, size] of [[0.12, 0.052], [0.46, 0.044], [0.76, 0.035]]) {
+    plate(tail, rise(t) + 0.154 * width(t) * Math.sqrt(1 - t * t) + 0.005, -0.166 - t * 0.277, size);
+  }
   body.add(tail);
-  for (const [th, s] of [[0.8, 0.05], [1.2, 0.045]]) plate(tailIn, new THREE.Vector3(), TR, th, s);
 
-  // ---- 头（上半身；看向 / 歪头都动这个）
-  const head = new THREE.Group();
-  head.position.y = 0.95;
-  body.add(head);
-  const HC = new THREE.Vector3(0, 0.05, 0.01), HR = new THREE.Vector3(0.5, 0.47, 0.47);
-  const skull = fuzz(40, 28, 0.06, 2, C.fur, 0.022);
-  skull.scale.copy(HR); skull.position.copy(HC);
-  head.add(skull);
-  for (const [th, s] of [[-0.12, 0.06], [0.2, 0.07], [0.52, 0.075], [0.85, 0.075], [1.18, 0.07], [1.5, 0.065]]) plate(head, HC, HR, th, s);
-
-  // ---- 眼睛：深绿描边的椭圆，上下眼皮（绿）夹着一条白带 + 小黑眼珠
-  const EA = 0.126, EB = 0.094;
-  const top = (x) => EB * Math.sqrt(Math.max(0, 1 - (x / EA) ** 2));
-  const xs = Array.from({ length: 17 }, (_, i) => -EA + (2 * EA * i) / 16);
-  const ellipse = (a, b) => Array.from({ length: 28 }, (_, i) => [a * Math.cos((i / 28) * 6.283), b * Math.sin((i / 28) * 6.283)]);
-  const upperLid = (edge, droop) => bentShape([...xs.map((x) => [x, top(x)]),
-    ...xs.slice().reverse().map((x) => [x, Math.min(top(x), edge - droop * (1 - (x / EA) ** 2))])]);
-  const lowerLid = (edge) => bentShape([...xs.map((x) => [x, Math.max(-top(x), edge + 0.012 * (1 - (x / EA) ** 2))]),
-    ...xs.slice().reverse().map((x) => [x, -top(x)])]);
-  // 每种状态：上眼皮下沿、下眼皮上沿、眼珠大小
-  const LIDS = {
-    open: { up: upperLid(0.024, 0.012), lo: lowerLid(-0.04), py: -0.008, pr: 1 },
-    half: { up: upperLid(0.0, 0.006), lo: lowerLid(-0.042), py: -0.022, pr: 0.9 },
-    wide: { up: upperLid(0.072, 0.0), lo: lowerLid(-0.082), py: 0.0, pr: 1.35 },
+  // ---- 面部。沿头部半径投影布贴，保留原来动画用的局部坐标系。
+  const facePanel = (anchor, w, h, segments, profile, flip = false) => {
+    const inv = anchor.quaternion.clone().invert();
+    const geo = panel(segments, profile, (x, y, lift) => {
+      const p = new THREE.Vector3(x * w, y * h, 0).applyQuaternion(anchor.quaternion).add(anchor.position);
+      p.sub(HC).divide(HR).normalize();
+      const k = taper(p.y);
+      p.x *= k; p.z *= k;
+      p.multiply(HR).add(HC);
+      p.addScaledVector(ellN(HC, HR, p), lift);
+      return p.sub(anchor.position).applyQuaternion(inv);
+    });
+    if (flip) {
+      const uv = geo.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+    }
+    return geo;
   };
-  const rimGeo = bentShape(ellipse(EA + 0.017, EB + 0.017));
-  const fillGeo = bentShape(ellipse(EA, EB));
-  const pupilGeo = bentShape(ellipse(0.018, 0.021));
-  const lidMat = flat(C.lid), rimMat = flat(C.rim), darkMat = basic(0x2f4a22);
-  const arc = new THREE.TorusGeometry(0.075, 0.012, 6, 16, Math.PI);
+  const eyeMat = (state) => toon(0xffffff, { map: T.eyes[state] });
+  const awake = eyeMat("open"), smiling = eyeMat("happy"), asleep = eyeMat("sleep");
   const eyes = [-1, 1].map((s) => {
-    const g = new THREE.Group();
-    stick(g, HC, HR, s * 0.13, 0.27, 0.035);
+    const g = stick(new THREE.Group(), HC, HR, s * 0.13, 0.27, 0.035);
     g.rotateZ(s * -0.06);
-    g.add(new THREE.Mesh(rimGeo, rimMat));
-    const open = new THREE.Group();
-    const white = new THREE.Mesh(fillGeo, basic(C.white));
-    white.position.z = 0.003;
-    const pupil = new THREE.Mesh(pupilGeo, basic(C.pupil));
-    pupil.position.set(-s * 0.03, 0, 0.006);
-    const up = new THREE.Mesh(LIDS.open.up, lidMat), lo = new THREE.Mesh(LIDS.open.lo, lidMat);
-    up.position.z = lo.position.z = 0.009;
-    open.add(white, pupil, up, lo);
-    open.userData = { pupil, up, lo };
-    const closed = (rz, y) => {
-      const c = new THREE.Group();
-      const fill = new THREE.Mesh(fillGeo, lidMat);
-      fill.position.z = 0.003;
-      const a = new THREE.Mesh(arc, darkMat);
-      a.rotation.z = rz; a.position.set(0, y, 0.012); a.scale.set(1, 0.75, 0.3);
-      c.add(fill, a);
-      return c;
-    };
-    const happy = closed(0, -0.025);         // ∩ = ^
-    const sleep = closed(Math.PI, 0.02);     // ∪ = ‿
+    const pad = facePanel(g, 0.152, 0.121, 28, [[0, 0.024], [0.48, 0.022], [0.78, 0.015],
+      [0.88, 0.012], [0.95, 0.014], [1, -0.004]], s < 0);
+    const open = new THREE.Mesh(pad, awake), happy = new THREE.Mesh(pad, smiling), sleep = new THREE.Mesh(pad, asleep);
     g.add(open, happy, sleep);
     head.add(g);
     return { g, open, happy, sleep };
   });
 
-  // ---- 腮红
-  const blushMat = new THREE.MeshBasicMaterial({ color: 0xff8fa8, transparent: true, opacity: 0.55, depthWrite: false });
+  // 小鼻孔和浅浅的腮红
+  const nostril = new THREE.SphereGeometry(1, 8, 5), thread = basic(C.nostril);
+  const blushMat = new THREE.MeshBasicMaterial({ map: T.cheek, color: 0xff8793, transparent: true, opacity: 0.55, depthWrite: false });
   const blush = [-1, 1].map((s) => {
-    const b = new THREE.Mesh(new THREE.CircleGeometry(0.07, 16), blushMat);
-    stick(b, HC, HR, s * 0.31, 0.02, 0.045);
-    b.scale.set(1.3, 0.8, 1);
+    const n = stick(new THREE.Mesh(nostril, thread), HC, HR, s * 0.053, 0.008, 0.005);
+    n.scale.set(0.011, 0.017, 0.007); n.rotateZ(-s * 0.37);
+    head.add(n);
+    const b = stick(new THREE.Mesh(undefined, blushMat), HC, HR, s * 0.31, 0.02, 0.045);
+    b.geometry = facePanel(b, 0.104, 0.065, 20, [[0, 0.005], [0.6, 0.005], [1, 0.003]]);
     head.add(b);
     return b;
   });
 
-  // ---- 嘴：一条宽宽的嘴缝，几颗白毡布小尖牙往下戳
+  // ---- 笑线下压着五片小毡牙，圆角、薄斜边，牙尖稍翘
   const MY = -0.1;
   const mouth = new THREE.Group();
   const mc = new THREE.Vector3(0, MY, ellZ(HC, HR, 0, MY) + 0.03);
   mouth.position.copy(mc);
   head.add(mouth);
-  const my = (x) => MY + 0.035 * (x / 0.3) ** 2 + 0.008 * Math.sin(x * 30);
-  const mpts = Array.from({ length: 13 }, (_, i) => {
-    const x = -0.3 + (0.6 * i) / 12, y = my(x);
-    const p = new THREE.Vector3(x, y, ellZ(HC, HR, x, y));
-    return p.addScaledVector(ellN(HC, HR, p), 0.03).sub(mc);
+  const my = (x) => MY + 0.046 * (x / 0.303) ** 2 + 0.003 * Math.cos(x * 22);
+  const mpts = Array.from({ length: 17 }, (_, i) => {
+    const x = 0.306 * Math.sin((i / 16 - 0.5) * Math.PI), y = my(x);
+    const lift = i === 0 || i === 16 ? -0.008 : 0.008;
+    return new THREE.Vector3(x, y, front(HC, HR, x, y) + lift).sub(mc);
   });
-  mouth.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mpts), 24, 0.009, 5, false), basic(0x6f8a45)));
-  const fangMat = toon(C.fang, { side: THREE.DoubleSide });
-  for (const [x, w, h, k] of [[-0.22, 0.13, 0.09, -0.3], [-0.1, 0.09, 0.065, 0.1], [0.05, 0.08, 0.05, 0.2], [0.16, 0.12, 0.08, -0.15], [0.27, 0.08, 0.06, 0.3]]) {
-    const f = new THREE.Mesh(bentShape([[-w / 2, 0.006], [w / 2, 0.006], [w * k * 0.4, -h]]), fangMat);
-    const y = my(x);
-    stick(f, HC, HR, x, y, 0.036);
-    f.position.sub(mc);
-    mouth.add(f);
+  mouth.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(mpts), 32, 0.0085, 6, false), basic(C.seam)));
+  const fang = (x, w, h) => {
+    const shape = new THREE.Shape(), left = x - w / 2, right = x + w / 2, tip = x * 0.96;
+    shape.moveTo(left + 0.006, 0);
+    shape.quadraticCurveTo(left, 0, left + 0.003, -0.006);
+    shape.lineTo(tip - 0.006, -h + 0.004);
+    shape.quadraticCurveTo(tip, -h - 0.004, tip + 0.006, -h + 0.004);
+    shape.lineTo(right - 0.003, -0.006); shape.quadraticCurveTo(right, 0, right - 0.006, 0);
+    shape.closePath();
+    return shape;
+  };
+  const teeth = new THREE.ExtrudeGeometry([
+    fang(-0.226, 0.106, 0.084), fang(-0.111, 0.08, 0.058), fang(0, 0.074, 0.05),
+    fang(0.111, 0.08, 0.058), fang(0.226, 0.106, 0.084),
+  ], { depth: 0.005, bevelThickness: 0.002, bevelSize: 0.002, bevelSegments: 1, curveSegments: 2 });
+  const pos = teeth.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), dy = pos.getY(i), y = my(x) + dy;
+    pos.setXYZ(i, x, y - MY, front(HC, HR, x, y) + 0.003 + dy * dy + pos.getZ(i) - mc.z);
   }
+  teeth.computeVertexNormals();
+  mouth.add(new THREE.Mesh(teeth, toon(0xfffef6)));
   const yawn = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), new THREE.MeshBasicMaterial({ color: 0x6b2f2f }));
   yawn.scale.set(1.3, 1, 0.3);
   yawn.position.set(0, -0.035, 0.0);
@@ -298,18 +440,14 @@ export function buildDino({ toon, outlined }) {
   sweat.visible = false;
   head.add(sweat);
 
-  // open = 它天生的半睁困困眼；half 更困；wide = 眼皮往后缩（吓一跳）
+  // open 是天生的困困眼，half 更困，wide 吓一跳。
   function setEyes(state) {
-    const L = LIDS[state];
+    const show = state === "open" || state === "half" || state === "wide";
+    if (show) awake.map = T.eyes[state];
     for (const e of eyes) {
-      e.open.visible = !!L;
+      e.open.visible = show;
       e.happy.visible = state === "happy";
       e.sleep.visible = state === "sleep";
-      if (!L) continue;
-      const { pupil, up, lo } = e.open.userData;
-      up.geometry = L.up; lo.geometry = L.lo;
-      pupil.position.y = L.py;
-      pupil.scale.setScalar(L.pr);
     }
   }
   setEyes("open");
