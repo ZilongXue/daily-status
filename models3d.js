@@ -1,0 +1,37 @@
+// v41 Blender 做的模型（树、松树、灌木、石头；v44 加小木屋、码头；v47 加花草）：顶点色 = 底色 × 烘焙的环境光遮蔽（缝隙、树冠底下提前算好的暗部）。
+// 生成脚本在 tools/blender/（assets.py、house.py）。启动时先加载（共约 0.7 MB），失败就退回代码拼的模型。
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft", "cliff_a", "cliff_b", "cliff_c", "pebble_a", "pebble_b", "pebble_c", "bin_body", "bin_lid", "wishboard", "ws_sign", "m_jar", "m_smoker", "m_jam", "m_hive", "stump", "mush_red", "mush_orange", "ladder_rail", "ladder_rung", "step_stone", "bed"];
+// v60 三座外岛自己的模型（tools/blender/isles.py）：去那座岛的时候才下载。
+// rk_* / lv_* 是"石头形状"：顶点色只是烘焙的 AO，岛上代码照旧上色再乘 AO
+export const ISLE_EXTRA = {
+  sakura: ["rk_a", "rk_b", "rk_c", "sk_pine", "sk_andon", "sk_toro", "sk_azalea"],
+  snow: ["rk_a", "rk_b", "rk_c", "sn_bush"],
+  volcano: ["rk_a", "rk_b", "rk_c", "lv_a", "lv_b", "lv_c", "vo_torch"],
+};
+export function loadIsleModels(v = "") { return loadModels(NAMES, v); }
+export async function loadModels(names, v = "") {
+  const L = new GLTFLoader(), out = {};
+  await Promise.all(names.map(async (n) => {
+    const g = await L.loadAsync(`models/${n}.glb${v}`);
+    let geo = null;
+    g.scene.traverse((o) => { if (o.isMesh && !geo) { o.updateWorldMatrix(true, false); geo = o.geometry.clone(); geo.userData.m = o.matrixWorld.clone(); } });
+    if (!geo) throw new Error("no mesh in " + n);
+    for (const k of Object.keys(geo.attributes)) if (!["position", "normal", "color"].includes(k)) geo.deleteAttribute(k);
+    // v44 小屋 / 码头是量化过的（位置 int16、法线 int8、顶点色 uint16，KHR_mesh_quantization）；
+    // 一律先展开成 3 通道浮点再烘进世界矩阵（合批时顶点色直接和材质色相乘）
+    for (const k of ["position", "normal", "color"]) {
+      const c = geo.attributes[k]; if (!c) continue;
+      const a = new Float32Array(c.count * 3);
+      for (let i = 0; i < c.count; i++) { a[i * 3] = c.getX(i); a[i * 3 + 1] = c.getY(i); a[i * 3 + 2] = c.getZ(i); }
+      geo.setAttribute(k, new THREE.BufferAttribute(a, 3));
+    }
+    geo.applyMatrix4(geo.userData.m); delete geo.userData.m;
+    if (geo.attributes.normal) geo.attributes.normal.needsUpdate = true;
+    geo.computeBoundingSphere();
+    out[n] = geo;
+  }));
+  return out;
+}
