@@ -1,7 +1,7 @@
 // v29 核心循环的界面：技能、工坊（加工机器）、小岛复兴（心愿清单）、海边咖啡馆、金币店、节日礼物。
 // 状态都在 /life（worker/src/life.js），这里只画面板、发操作。life-ui.js 拉到新状态时会发 "nest:life"。
-import { FISH } from "./fishdata.js?v=70";
-import * as L from "./lifedata.js?v=70";
+import { FISH } from "./fishdata.js?v=71";
+import * as L from "./lifedata.js?v=71";
 
 const S = window.NEST_SOCIAL, N = window.NEST_LIFE;
 const $ = (q, el = document) => el.querySelector(q);
@@ -232,7 +232,7 @@ function coinshopHtml(st) {
   return `<div class="coin-bar"><b>🪙 ${fmt(st.coins)}</b><span class="muted small">金币靠出货箱赚，用来买让小岛更能赚钱的东西</span></div>
     <h4>🎣 鱼竿</h4><div class="shop">${rods}</div>
     <h4>🛠 加工机器</h4><p class="small">腌菜坛 🪙1,200 · 熏鱼架 🪙1,500 · 果酱锅 🪙2,000 · 蜂箱 🪙3,000 <button class="mini" data-panel="workshop">去工坊买</button></p>
-    <h4>🌱 菜地</h4><p class="small">种子、扩地（🪙800）、洒水器（🪙1,500）都在菜地里买 <button class="mini" data-panel="farm">去菜地</button></p>
+    <h4>🌱 菜地</h4><p class="small">种子、扩地（一档一档扩，最多 18 块）、洒水器（🪙1,500）都在菜地里买 <button class="mini" data-panel="farm">去菜地</button></p>
     <p class="muted small">装饰、衣服、扭蛋用的是 ⭐ 星星，在旁边的「扭蛋」「装饰」里</p>`;
 }
 
