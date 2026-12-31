@@ -3,6 +3,7 @@
 // 外形：淡黄绿色的梨形一坨（头身一体），半睁的困困眼、白色毡布小尖牙、
 // 芥末黄的罗纹游泳圈、白肚皮、背上一串深绿色圆片背刺、小短手小短脚小短尾巴。
 import * as THREE from "three";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=69";
 
 const TAU = Math.PI * 2;
 const C = {
@@ -208,6 +209,7 @@ function stick(obj, c, r, x, y, lift = 0.03) {
 /* ---------------------------------------------------------------- build */
 export function buildDino({ toon, outlined }) {
   const T = textures();
+  const B = hasChar("dino"); // v69：身体、头、四肢、尾巴、背刺用 Blender 的带骨骼模型，这里只摆关节和布贴
   const felt = toon(0xffffff, { map: T.felt, vertexColors: true });
   const pileMat = (color, map, vertexColors = false) => toon(color, { map, vertexColors, bumpMap: map, bumpScale: 0.24 });
   const plush = pileMat(0xffffff, T.fur, true);
@@ -222,6 +224,7 @@ export function buildDino({ toon, outlined }) {
   const HC = new THREE.Vector3(0, 0.05, 0.01), HR = new THREE.Vector3(0.5, 0.47, 0.47);
   const taper = (y) => 1 - 0.085 * y - 0.032 * y * y;
   const pear = (parent, c, r, upper) => {
+    if (B) return;
     const geo = stuffed(44, 28, (p, color, n) => {
       // 游泳圈上下和布贴边缘的柔和接触阴影。
       const shade = upper ? THREE.MathUtils.smoothstep(-p.y, 0.28, 0.72) : THREE.MathUtils.smoothstep(p.y, -0.05, 0.31);
@@ -259,7 +262,8 @@ export function buildDino({ toon, outlined }) {
     const x = u * (0.324 - 0.015 * v), y = 0.352 + v * 0.279;
     return new THREE.Vector3(x, y, front(BC, BR, x, y) + lift);
   });
-  body.add(new THREE.Mesh(bib, pileMat(C.belly, T.patch)));
+  const patch = new THREE.Mesh(bib, pileMat(C.belly, T.patch));
+  body.add(patch);
 
   // ---- 游泳圈略斜，内缘和收腰处相交
   const ring = soft(new THREE.TorusGeometry(0.504, 0.11, 16, 56), toon(0xffffff, { map: T.rib }), 0.01);
@@ -282,10 +286,10 @@ export function buildDino({ toon, outlined }) {
     p.z += 0.2;
   });
   const feet = [-1, 1].map((s) => {
-    const f = soft(foot);
-    f.scale.set(0.17, 0.14, 0.211);
+    const f = B ? new THREE.Group() : soft(foot);
+    if (!B) f.scale.set(0.17, 0.14, 0.211);
     f.position.set(s * 0.22, 0.07, 0.24);
-    f.rotation.y = s * 0.12;
+    if (!B) f.rotation.y = s * 0.12;
     body.add(f);
     return f;
   });
@@ -308,7 +312,7 @@ export function buildDino({ toon, outlined }) {
     const tip = soft(thumb, thumbMat);
     tip.scale.set(0.058, 0.068, 0.062);
     tip.position.set(-s * 0.051, -0.155, 0.249);
-    pivot.add(mitten, tip);
+    if (!B) pivot.add(mitten, tip);
     pivot.rotation.z = s * 0.35;
     body.add(pivot);
     return pivot;
@@ -320,6 +324,7 @@ export function buildDino({ toon, outlined }) {
     p.y *= 1.26 - 0.26 * p.y * p.y;
   }).rotateZ(Math.PI / 2);
   const plate = (parent, y, z, size) => {
+    if (B) return;
     const m = soft(disc, felt, 0.024);
     m.scale.set(size * 0.48, size, size);
     m.position.set(0, y, z);
@@ -350,7 +355,7 @@ export function buildDino({ toon, outlined }) {
   tailM.scale.set(0.17, 0.277, 0.154);
   tailM.position.z = -0.166;
   tailM.rotation.x = -Math.PI / 2;
-  tail.add(tailM);
+  if (!B) tail.add(tailM);
   for (const [t, size] of [[0.12, 0.052], [0.46, 0.044], [0.76, 0.035]]) {
     plate(tail, rise(t) + 0.154 * width(t) * Math.sqrt(1 - t * t) + 0.005, -0.166 - t * 0.277, size);
   }
@@ -481,6 +486,11 @@ export function buildDino({ toon, outlined }) {
   }
   setEyes("open");
 
+  const D = { root, body, head, eyes, arms, ears: [], tail, feet, blush, blushMat, mouth, yawn, cap, bubble, sweat, setEyes, height: 1.5 };
+  if (B) {
+    const map = charMap(T.fur, 0.45, 0.9);
+    rigChar("dino", D, toon(0xffffff, { vertexColors: true, map, bumpMap: map, bumpScale: 0.24 }), { hips: [patch], chest: [ring] });
+  }
   root.traverse((o) => { o.userData.what = "pet"; });
-  return { root, body, head, eyes, arms, ears: [], tail, feet, blush, blushMat, mouth, yawn, cap, bubble, sweat, setEyes, height: 1.5 };
+  return D;
 }

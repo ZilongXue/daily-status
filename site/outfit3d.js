@@ -573,7 +573,7 @@ export function attachOutfit(kitten, id, { toon, outlined }) {
   root.userData.outfit = id;
   const what = kitten.root?.userData?.what;
   root.traverse((o) => { o.castShadow = o.isMesh && !o.material?.transparent && o.material?.side !== THREE.BackSide; if (what) o.userData.what = what; });
-  const parent = def.slot === "neck" ? kitten.body : kitten.head;
+  const parent = def.slot === "neck" ? kitten.neck || kitten.body : kitten.head;
   parent.add(root);
   const restores = hide.map((n) => hidePart(kitten, n));
   let gone = false;
