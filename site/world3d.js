@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=69";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=70";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=69";
-import { cloudGeometry } from "./weather3d.js?v=69";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=69";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=70";
+import { cloudGeometry } from "./weather3d.js?v=70";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=70";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -524,8 +524,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     }
     return g;
   };
-  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-1.05, -6.6, "r", 1.05], [3.0, -4.75, "r", 0.85], [-3.2, -5.25, "p", 1.0],
-    [2.4, -6.4, "p", 1.1], [3.05, -5.75, "p", 0.9], [-2.75, -6.1, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
+  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-1.05, -6.6, "r", 1.05], [2.72, -6.2, "r", 0.85], [-3.2, -5.25, "p", 1.0],
+    [2.4, -6.4, "p", 1.1], [3.22, -5.85, "p", 0.9], [-2.75, -6.1, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
     const t = models && !tint ? model(kind === "r" ? ["tree_a", "tree_b", "tree_c"][Math.abs(Math.round(x * 3 + z)) % 3] : "pine")
@@ -667,6 +667,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
     const s = 0.75 + rnd() * 0.6;
     sc.set(s, s * (0.8 + rnd() * 0.5), s);
+    // v70：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
+    if (Math.hypot(Math.max(0, Math.abs(x - FARM.x) - 0.85), Math.max(0, Math.abs(z - FARM.z) - 0.85)) < 0.15 || Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half)) < 0.15) continue;
     grass.setMatrixAt(n, m4.compose(ps, q, sc));
     grass.setColorAt(n, gc[n % gc.length]);
     n++;

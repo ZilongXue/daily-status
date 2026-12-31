@@ -35,6 +35,7 @@ const RIVER = [[POOL.x, POOL.z], ...k2([[-1.95, -2.75], [-2.6, -2.35], [-3.1, -1
 const CREEK = [...k2([[-1.85, -5.05], [-1.6, -4.5], [-1.4, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.14]];
 export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
 export const FARM = { x: 1.3 * ISLE_K, z: -5.0 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
+export const FARM2 = { x: 2.55 * ISLE_K, z: -4.97 * ISLE_K, half: 0.86 }; // v70：右边的第二块菜地（扩到 9 块以上才出现），half = 半边长
 // 圆润的石头：球体按噪声轻轻鼓包、压扁一点（和树、云一个"软"风格，不要棱角分明的多面体）
 // 所有石头同一个描边粗细（世界单位），不再随石头大小 / 缩放变
 export const ROCK_LINE = 0.016;
@@ -162,7 +163,8 @@ function landH(x, z) {
   const dU = upperSD(x, z) + fbm(x * 1.3 + 3, z * 1.3) * 0.07;
   if (dU < wU) {
     const k = 1 - smooth(0, wU, dU);
-    const pad = smooth(1.15, 1.9, Math.hypot((x - FARM.x) / 1.25, (z - FARM.z) / 0.95)); // 菜地那块是平的
+    const pad = smooth(1.15, 1.9, Math.hypot((x - FARM.x) / 1.25, (z - FARM.z) / 0.95)) // 菜地那块是平的
+      * smooth(0.06, 0.7, Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half))); // 第二块也是
     const hx = x / ISLE_K, hz = z / ISLE_K; // 小山包跟着放大
     const hill = pad * (0.75 * Math.exp(-((hx + 1.0) ** 2 + (hz + 6.0) ** 2) / 1.6) + 0.35 * Math.exp(-((hx - 2.6) ** 2 + (hz + 6.0) ** 2) / 0.6));
     const top = UPPER_H + hill * smooth(0.1, -0.9, dU);

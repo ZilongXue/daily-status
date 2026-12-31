@@ -2,14 +2,14 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, heightAt, ISLE_K } from "./island3d.js?v=69";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=70";
 
-const V = "?v=69";
+const V = "?v=70";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
 export async function createExtras(ctx) {
-  const { world, toon, outlined, tag, W, cast, dino, textSprite, screenOf } = ctx;
+  const { world, toon, outlined, tag, tappables = [], W, cast, dino, textSprite, screenOf } = ctx;
   const setFocus = ctx.setFocus || (() => {}), clearFocus = ctx.clearFocus || (() => {});
   const mctx = { toon, outlined };
   const [G, F, X, O, WX] = await Promise.all(["gacha3d", "farm3d", "xmas3d", "outfit3d", "weather3d"].map(load));
@@ -84,29 +84,37 @@ export async function createExtras(ctx) {
   }
 
   /* ------------------------------------------------------------ 菜地（高台上） */
-  let plot = null;
-  const crops = [];
-  const fy = heightAt(FARM.x, FARM.z);
-  if (F) {
-    plot = F.buildFarmPlot({ cols: 3, rows: 2, cell: 0.6, ...mctx });
-    plot.root.position.set(FARM.x, fy, FARM.z);
-    plot.root.rotation.y = 0.12;
-    world.add(tag(plot.root, "farm"));
-  }
-  function setFarm(state) {
-    if (!plot || !F || !state) return;
-    // v22：扩地以后换成 3×3 的菜地（格子小一点，放得下高台上那块平地）
-    const rows = state.plots.length > 6 ? 3 : 2;
-    if (plot.cells.length !== rows * 3) {
-      world.remove(plot.root);
-      crops.length = 0;
-      plot = F.buildFarmPlot({ cols: 3, rows, cell: rows === 3 ? 0.52 : 0.6, ...mctx });
-      plot.root.position.set(FARM.x, fy, FARM.z);
-      plot.root.rotation.y = 0.12;
-      world.add(tag(plot.root, "farm"));
+  // 最多两块：第一块 6 → 9 格；v70 再往外扩就在右边开第二块，一档多一排（后沿不动，往镜头这边长）
+  const BED = 9, crops = [];
+  const beds = [null, null]; // { rows, plot }
+  const fy = heightAt(FARM.x, FARM.z), fy2 = heightAt(FARM2.x, FARM2.z);
+  function setBed(k, rows) {
+    const old = beds[k];
+    if ((old ? old.rows : 0) === rows) return;
+    if (old) {
+      world.remove(old.plot.root);
+      const i = tappables.indexOf(old.plot.root);
+      if (i >= 0) tappables.splice(i, 1);
+      for (let c = k * BED; c < (k + 1) * BED; c++) crops[c] = null;
+      beds[k] = null;
     }
+    if (!rows) return;
+    // 扩地以后格子小一点，放得下高台上那块平地
+    const cell = k === 0 && rows < 3 ? 0.6 : 0.52, plot = F.buildFarmPlot({ cols: 3, rows, cell, ...mctx });
+    if (k === 0) { plot.root.position.set(FARM.x, fy, FARM.z); plot.root.rotation.y = 0.12; }
+    else plot.root.position.set(FARM2.x, fy2, FARM2.z - ((3 - rows) * cell) / 2);
+    world.add(tag(plot.root, "farm"));
+    beds[k] = { rows, plot };
+  }
+  const cellOf = (i) => { const b = beds[Math.floor(i / BED)]; return b ? b.plot.cells[i % BED] : null; };
+  if (F) setBed(0, 2);
+  function setFarm(state) {
+    if (!F || !state) return;
+    const n = state.plots.length;
+    setBed(0, n > 6 ? 3 : 2);
+    setBed(1, Math.max(0, Math.min(3, Math.ceil((n - BED) / 3))));
     state.plots.forEach((p, i) => {
-      const cell = plot.cells[i];
+      const cell = cellOf(i);
       if (!cell) return;
       const stage = !p ? -1 : p.ready ? 3 : Math.min(2, Math.floor((p.watered / p.need) * 3));
       const key = p ? `${p.crop}:${stage}:${p.wilted}` : "";
@@ -121,11 +129,18 @@ export async function createExtras(ctx) {
       } catch (e) { console.warn("crop", e); }
     });
   }
+  // 给 scene3d：第二块菜地开了以后，也能走过去照顾（交互点）、不能踩上去（寻路）
+  const farm2 = () => {
+    const b = beds[1];
+    if (!b) return null;
+    const p = b.plot.root.position;
+    return { at: p.clone(), blockers: b.plot.cells.map((c) => ({ x: p.x + c.position.x, z: p.z + c.position.z, r: 0.42 })) };
+  };
   async function farmWater(i) {
-    if (!plot || !F) return;
+    const cell = F && cellOf(i);
+    if (!cell) return;
     const can = F.buildWateringCan(mctx);
     const drops = F.buildWaterDrops();
-    const cell = plot.cells[i];
     const p = cell.getWorldPosition(new THREE.Vector3());
     world.worldToLocal(p);
     can.root.position.copy(p).add(new THREE.Vector3(-0.32, 0.55, 0));
@@ -147,19 +162,20 @@ export async function createExtras(ctx) {
     setTimeout(clearFocus, 600);
   }
   async function farmHarvest(i, emoji) {
-    if (!plot || !F) return;
+    const cell = F && cellOf(i);
+    if (!cell) return;
     const pop = F.buildHarvestPop(mctx);
-    plot.cells[i].add(pop.root);
+    cell.add(pop.root);
     pop.play(emoji);
     const t0 = T;
     await new Promise((r) => updaters.push(function h(t, dt) {
       pop.update(dt);
       if (t - t0 > 1.6) { updaters.splice(updaters.indexOf(h), 1); r(); }
     }));
-    plot.cells[i].remove(pop.root);
+    cell.remove(pop.root);
   }
   // 浇水 / 种地时把高台顶上那块的屏幕位置给页面（弹提示用）
-  const farmScreen = () => (plot ? screenOf(plot.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0))) : null);
+  const farmScreen = () => (beds[0] ? screenOf(beds[0].plot.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0))) : null);
 
   /* ------------------------------------------------------------ 圣诞季 */
   const xmasGroup = new THREE.Group();
@@ -299,7 +315,7 @@ export async function createExtras(ctx) {
   }
 
   return {
-    update, gachaSpin, setFarm, farmWater, farmHarvest, farmScreen, setXmas, setOutfits, setWorld,
+    update, gachaSpin, setFarm, farmWater, farmHarvest, farmScreen, farm2, setXmas, setOutfits, setWorld,
     gachaHas: (id) => !!(G && G.GACHA_DECOR && G.GACHA_DECOR[id]),
     buildGachaDecor: (id) => G.buildGachaDecor(id, mctx),
     busy: () => !!spinning,
