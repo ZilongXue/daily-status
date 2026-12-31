@@ -11,6 +11,7 @@
 //   NEST_RT.on("close", (info) => ...)  // 连接断了：{ code, reason, wasConnected, retryIn }（retryIn = 多少毫秒后重连，null = 不重连）
 //   NEST_RT.sendPos(x, z)               // 我的小人走到某点；节流到每秒最多 8 次，总会把最新的点补发出去
 //   NEST_RT.sendAct(kind, item)         // 临时动作，kind 是 [a-z_]{1,16}，item 最多 24 个字符（可省略）
+//   NEST_RT.resendPos()                 // 把我最后的位置再发一次（对方刚打开页面 / 重连时会来问）
 //   NEST_RT.connected                   // 是否已连上并认证
 //   NEST_RT.online                      // 最近一次知道的在线状态 { me, her }
 //   NEST_RT.off(type, fn) / NEST_RT.disconnect()
@@ -259,6 +260,8 @@
       queuePos();
       return connected;
     },
+    // 对方问"你在哪"时，把我最后的位置再发一次
+    resendPos: function () { if (lastPos) queuePos(); },
     sendAct: function (kind, item) {
       if (typeof kind !== "string" || !KIND_RE.test(kind)) return false;
       if (item != null && (typeof item !== "string" || item.length > 24)) return false;
