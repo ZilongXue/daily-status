@@ -3,7 +3,7 @@
 // 外形：淡黄绿色的梨形一坨（头身一体），半睁的困困眼、白色毡布小尖牙、
 // 芥末黄的罗纹游泳圈、白肚皮、背上一串深绿色圆片背刺、小短手小短脚小短尾巴。
 import * as THREE from "three";
-import { hasChar, rigChar, charMap } from "./chars3d.js?v=67";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=69";
 
 const TAU = Math.PI * 2;
 const C = {
@@ -209,7 +209,7 @@ function stick(obj, c, r, x, y, lift = 0.03) {
 /* ---------------------------------------------------------------- build */
 export function buildDino({ toon, outlined }) {
   const T = textures();
-  const B = hasChar("dino"); // v67：身体、头、四肢、尾巴、背刺用 Blender 的带骨骼模型，这里只摆关节和布贴
+  const B = hasChar("dino"); // v69：身体、头、四肢、尾巴、背刺用 Blender 的带骨骼模型，这里只摆关节和布贴
   const felt = toon(0xffffff, { map: T.felt, vertexColors: true });
   const pileMat = (color, map, vertexColors = false) => toon(color, { map, vertexColors, bumpMap: map, bumpScale: 0.24 });
   const plush = pileMat(0xffffff, T.fur, true);

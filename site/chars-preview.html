@@ -26,7 +26,7 @@ const put = (m, x) => { m.root.position.x = x; m.root.traverse((o) => { if (o.is
 let oldM = null, newM = null, C = null;
 if (only !== "new") oldM = put(build({ toon, outlined }), only ? 0 : -1.05);
 if (only !== "old") {
-  C = await import("./chars3d.js?v=67").catch(() => null);
+  C = await import("./chars3d.js?v=69").catch(() => null);
   if (C) { await C.loadChars(""); newM = put(build({ toon, outlined }), only ? 0 : 1.05); }
 }
 const yaw = { front: 0, 34: -.7, side: -Math.PI / 2, back: Math.PI, top: -.4 }[q.get("view") || "34"];

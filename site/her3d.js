@@ -4,7 +4,7 @@
 // 都朝 +z，脚 / 蹄子在 y=0。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { hasChar, rigChar, charMap } from "./chars3d.js?v=67";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=69";
 
 const K = { // kitten palette
   fur: 0xffedd2, belly: 0xfffcf3, back: 0xf6c997, stripe: 0xe9a66d, inner: 0xff94a4, nose: 0xed7183,
@@ -282,7 +282,7 @@ function eyeSetter(eyes) {
 /* ================================================================ KITTEN */
 export function buildKitten({ toon, outlined }) {
   const T = textures();
-  const B = hasChar("kitten"); // v67：身体、头、耳朵、四肢、尾巴用 Blender 的带骨骼模型，这里只摆关节和脸上的小件
+  const B = hasChar("kitten"); // v69：身体、头、耳朵、四肢、尾巴用 Blender 的带骨骼模型，这里只摆关节和脸上的小件
   const { smoothstep } = THREE.MathUtils;
   const cream = new THREE.Color(K.fur), ivory = new THREE.Color(K.belly), honey = new THREE.Color(K.back);
   const coat = toon(0xffffff, { vertexColors: true, map: T.furFine, bumpMap: T.furFine, bumpScale: 0.16 });
