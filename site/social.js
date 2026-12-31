@@ -737,7 +737,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=66").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=67").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -864,7 +864,7 @@
       // 种菜：按钮直接换成"种什么"（有种子的排前面，其次便宜的），一次种满所有空地
       if (farmPicking && empty.length) {
         const crops = Object.entries(F.crops).filter(([, c]) => !c.season || F.xmas).sort((a, b) => ((F.seeds || {})[b[0]] || 0) - ((F.seeds || {})[a[0]] || 0) || a[1].seed - b[1].seed).slice(0, 2);
-        return [...crops.map(([k, c]) => { const [n, e] = CROP_INFO[k] || [k, "🌱"], have = (F.seeds || {})[k] || 0; return { label: `${e} 种${n} ×${empty.length}${have ? "" : ` ⭐${c.seed * empty.length}`}`, use: async () => { farmPicking = false; await run("plant", empty, k); } }; }),
+        return [...crops.map(([k, c]) => { const [n, e] = CROP_INFO[k] || [k, "🌱"], cost = Math.max(0, empty.length - ((F.seeds || {})[k] || 0)) * seedCost(F, c); return { label: `${e} 种${n} ×${empty.length}${cost ? ` 🪙${cost}` : ""}`, use: async () => { farmPicking = false; await run("plant", empty, k); } }; }),
           { label: "更多 / 返回", use: () => { farmPicking = false; openPanel("farm", true); } }];
       }
       const A = [];
@@ -1074,6 +1074,7 @@
 
   /* ------------------------------------------------------------ 菜地 */
   const coinsNow = () => { const L = window.NEST_LIFE && window.NEST_LIFE.state(); return L && L.coins != null ? L.coins : (wallet && wallet.coins) || 0; };
+  const seedCost = (F, c) => Math.round(c.seed * (F.seedCoin || 10) * (F.seedMul || 1)); // 种植 7 级的 8 折由后端结账时算
   function renderFarm() {
     const F = wallet.farm;
     if (!F) { $("#farm").innerHTML = `<p class="sub">菜地还没开张</p>`; return; }
@@ -1083,38 +1084,46 @@
       const emo = p.ready ? e : p.watered === 0 ? "🌰" : "🌱";
       const btn = p.ready ? `<button data-farm="harvest" data-plot="${i}">🧺 收获</button>` : p.wateredToday ? `<small>今天浇过了</small>` : `<button data-farm="water" data-plot="${i}">💧 浇水</button>`;
       return `<div class="farm-cell ${p.ready ? "ready" : ""} ${p.wilted ? "wilted" : ""}"><span class="emo">${emo}</span><small>${n} · 💧${p.watered}/${p.need}${p.wilted ? " · 蔫了，快浇水" : ""}</small>${btn}</div>`;
-    }).join("");
+    });
+    const nEmpty = F.plots.filter((p) => !p).length;
+    if (seedPickFor === "all" ? !nEmpty : F.plots[seedPickFor]) seedPickFor = null; // 选种子的时候对方先种上了
     let pick = "";
     if (seedPickFor != null) {
-      pick = `<p class="sub">在第 ${seedPickFor + 1} 块地种：</p><div class="seed-pick">` + Object.entries(F.crops).filter(([k, c]) => !c.season || F.xmas).map(([k, c]) => {
+      const all = seedPickFor === "all";
+      pick = `<p class="sub">${all ? `${nEmpty} 块空地都种：` : `在第 ${seedPickFor + 1} 块地种：`}</p><div class="seed-pick">` + Object.entries(F.crops).filter(([k, c]) => !c.season || F.xmas).map(([k, c]) => {
         const have = (F.seeds || {})[k] || 0, [n, e] = CROP_INFO[k] || [k, "🌱"];
         const inS = F.greenhouse || !F.inSeason || F.inSeason.includes(k), days = F.greenhouse ? Math.max(1, c.days - 1) : c.days + (inS ? 0 : 1);
-        return `<button data-farm="plant" data-crop="${k}" data-plot="${seedPickFor}" class="${inS ? "in-season" : ""}">${e}<small>${n}${inS && !F.greenhouse ? " · 当季" : ""}</small><small>${have ? `种子 ×${have}` : `🪙${c.seed * (F.seedCoin || 10)}`} · ${days} 天</small></button>`;
+        const cost = Math.max(0, (all ? nEmpty : 1) - have) * seedCost(F, c);
+        return `<button data-farm="${all ? "plantall" : "plant"}" data-crop="${k}" data-plot="${all ? "" : seedPickFor}" class="${inS ? "in-season" : ""}">${e}<small>${n}${inS && !F.greenhouse ? " · 当季" : ""}</small><small>${[have ? `种子 ×${have}` : "", cost ? `🪙${cost}` : ""].filter(Boolean).join(" + ")} · ${days} 天</small></button>`;
       }).join("") + `</div>`;
     }
     const nReady = F.plots.filter((p) => p && p.ready).length, nDry = F.plots.filter((p) => p && !p.ready && !p.wateredToday).length;
-    const bulk = `<div class="row farm-bulk">${nReady ? `<button class="bigbtn" data-farm="harvestall">🧺 全部收获 ×${nReady}</button>` : ""}${nDry ? `<button class="bigbtn alt" data-farm="waterall">💧 全部浇水 ×${nDry}</button>` : ""}</div>`;
-    const U = F.ups || {}, P = F.upPrices || {};
+    const bulk = `<div class="row farm-bulk">${nReady ? `<button class="bigbtn" data-farm="harvestall">🧺 全部收获 ×${nReady}</button>` : ""}${nDry ? `<button class="bigbtn alt" data-farm="waterall">💧 全部浇水 ×${nDry}</button>` : ""}${nEmpty > 1 ? `<button class="bigbtn alt" data-farm="pickall">🌱 空地全种 ×${nEmpty}</button>` : ""}</div>${seedPickFor === "all" ? pick : ""}`;
+    // v67：9 块以上分成两块菜地显示（和岛上一样），选种子的那排就在要种的那块下面
+    const grids = [];
+    for (let i = 0; i < cells.length; i += 9) grids.push((cells.length > 9 ? `<h4>${i ? "右边" : "左边"}的菜地</h4>` : "") + `<div class="farm-grid">${cells.slice(i, i + 9).join("")}</div>` + (typeof seedPickFor === "number" && seedPickFor >= i && seedPickFor < i + 9 ? pick : ""));
+    // 老后端没有 expand：按只有一档扩地显示
+    const U = F.ups || {}, P = F.upPrices || {}, X = F.expand !== undefined ? F.expand : U.plots ? null : { what: "plots", price: P.plots, add: 3, to: 9 };
     const ups = `<h4>🛠 菜地升级</h4><div class="farm-ups">
-      ${U.plots ? `<span class="done">✅ 已经扩成 9 块地</span>` : `<button data-farm="upgrade" data-what="plots" class="${coinsNow() >= P.plots ? "" : "poor"}">🟫 扩地：再开 3 块<small>🪙 ${P.plots}</small></button>`}
+      ${X ? `<button data-farm="upgrade" data-what="${X.what}" class="${coinsNow() >= X.price ? "" : "poor"}">🟫 扩地：再开 ${X.add} 块（${F.plots.length} → ${X.to}）<small>🪙 ${X.price}</small></button>` : `<span class="done">✅ 扩到头啦，一共 ${F.plots.length} 块地</span>`}
       ${U.sprinkler ? `<span class="done">✅ 洒水器在工作：每天自动浇水</span>` : `<button data-farm="upgrade" data-what="sprinkler" class="${coinsNow() >= P.sprinkler ? "" : "poor"}">💦 洒水器：每天自动浇水<small>🪙 ${P.sprinkler}</small></button>`}</div>`;
     const SE = { spring: "🌸 春", summer: "☀️ 夏", autumn: "🍁 秋", winter: "❄️ 冬" };
-    $("#farm").innerHTML = `<p class="sub">${F.season ? `现在是<b>${SE[F.season]}天</b>，当季的作物长得快${F.greenhouse ? "（温室修好了：什么季节都一样，还少浇一天）" : "，不当季的要多浇一天"}。` : ""}每块地每天浇一次水，浇够天数就能收获（每块 ${F.harvestN || 3} 份起，种植技能越高收得越多、品质越好）。两天不浇会蔫，但不会死～</p>${bulk}<div class="farm-grid ${F.plots.length > 6 ? "nine" : ""}">${cells}</div>${pick}${ups}`;
+    $("#farm").innerHTML = `<p class="sub">${F.season ? `现在是<b>${SE[F.season]}天</b>，当季的作物长得快${F.greenhouse ? "（温室修好了：什么季节都一样，还少浇一天）" : "，不当季的要多浇一天"}。` : ""}每块地每天浇一次水，浇够天数就能收获（每块 ${F.harvestN || 3} 份起，种植技能越高收得越多、品质越好）。两天不浇会蔫，但不会死～</p>${bulk}${grids.join("")}${ups}`;
   }
   async function farmAct(act, plot, crop, what) {
     try {
       const r = await fetch(API + "/farm", { method: "POST", headers: { authorization: "Bearer " + (await getToken()), "content-type": "application/json" }, body: JSON.stringify({ who: me, act, plot, crop, what }) });
       const j = await r.json();
-      if (!r.ok) { say({ "not enough stars": "星星不够哦", "not enough coins": `金币不够哦${j.need ? `，要 🪙${j.need}` : ""}`, "already watered today": "今天已经浇过啦", "not ready": "还没长好呢", "nothing to water": "今天都浇过啦", "already bought": "已经买过啦" }[j.error] || "没成功：" + j.error); return; }
+      if (!r.ok) { say({ "not enough stars": "星星不够哦", "not enough coins": `金币不够哦${j.need ? `，要 🪙${j.need}` : ""}`, "already watered today": "今天已经浇过啦", "not ready": "还没长好呢", "nothing to water": "今天都浇过啦", "already bought": "已经买过啦", "expand in order": "刚刚已经变了，再看一眼～" }[j.error] || "没成功：" + j.error); if (r.status === 409) loadWallet(); return; }
       const R = window.NEST3D;
       if (window.NEST_LIFE) window.NEST_LIFE.refresh(); // v27：种子 / 升级花的是金币（在 life 里）
       // v22：一次照顾所有地 / 升级
       if (act === "waterall") { R && R.farmWater && R.farmWater(j.plots[0]); say(`给 ${j.plots.length} 块地浇好水啦 💧`); sfx("chime"); }
       const qtxt = (q) => (q && (q[1] || q[2]) ? `（${q[1] ? "🥈" + q[1] : ""}${q[2] ? " 🥇" + q[2] : ""}）` : "");
       const uptxt = (u) => (u || []).map((x) => ` · 🌱 种植升到 ${x.lv} 级！`).join("");
-      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * 250)); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}${qtxt(j.q && j.q[k])}`).join(" ")} 放进背包 🎒${uptxt(j.ups)}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
+      if (act === "harvestall") { j.plots.forEach((i, n) => setTimeout(() => R && R.farmHarvest && R.farmHarvest(i, "✨"), n * Math.min(250, 2200 / j.plots.length))); say(`收获了 ${Object.entries(j.got).map(([k, n]) => `${(CROP_INFO[k] || ["", "🌱"])[1]}×${n}${qtxt(j.q && j.q[k])}`).join(" ")} 放进背包 🎒${uptxt(j.ups)}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
       if (act === "plantall") { seedPickFor = null; say(`种下了 ${j.plots.length} 块${(CROP_INFO[crop] || ["种子"])[0]} 🌱${j.paid ? `（花了 🪙${j.paid}）` : ""}`); sfx("pop"); }
-      if (act === "upgrade") { say(what === "plots" ? "菜地扩成 9 块啦 🟫" : "洒水器装好啦，以后每天自动浇水 💦"); sfx("chime"); burst(); }
+      if (act === "upgrade") { say(/^plots/.test(what) ? "菜地又多了 3 块 🟫" : "洒水器装好啦，以后每天自动浇水 💦"); sfx("chime"); burst(); }
       if (act === "plant") { seedPickFor = null; say(`种下了${(CROP_INFO[crop] || ["种子"])[0]} 🌱`); sfx("pop"); }
       if (act === "water") { R && R.farmWater && R.farmWater(plot); say(`浇好水啦 💧（${j.watered}/${j.need}）`); sfx("chime"); }
       if (act === "harvest") { R && R.farmHarvest && R.farmHarvest(plot, (CROP_INFO[j.crop] || ["", "🌱"])[1]); say(`收获了${(CROP_INFO[j.crop] || ["菜"])[0]}！${j.got ? `×${j.got}${qtxt(j.q)} 放进背包 🎒` : ""}${uptxt(j.ups)}`); burst(); window.NEST_LIFE && window.NEST_LIFE.refresh(); }
@@ -1183,8 +1192,10 @@
     if (b.dataset.farm) {
       const plot = +b.dataset.plot;
       if (b.dataset.farm === "pick") { seedPickFor = seedPickFor === plot ? null : plot; renderFarm(); return; }
+      if (b.dataset.farm === "pickall") { seedPickFor = seedPickFor === "all" ? null : "all"; renderFarm(); return; }
+      if (b.dataset.farm === "plantall") { await farmAct("plantall", undefined, b.dataset.crop); return; }
       if (["waterall", "harvestall"].includes(b.dataset.farm)) { await farmAct(b.dataset.farm); return; }
-      if (b.dataset.farm === "upgrade") { const P = (wallet.farm && wallet.farm.upPrices) || {}; if (!confirm(`花 🪙${P[b.dataset.what]} 金币买${b.dataset.what === "plots" ? "扩地（再开 3 块）" : "洒水器（每天自动浇水）"}？`)) return; await farmAct("upgrade", undefined, undefined, b.dataset.what); return; }
+      if (b.dataset.farm === "upgrade") { const P = (wallet.farm && wallet.farm.upPrices) || {}; if (!confirm(`花 🪙${P[b.dataset.what]} 金币买${/^plots/.test(b.dataset.what) ? "扩地（再开 3 块）" : "洒水器（每天自动浇水）"}？`)) return; await farmAct("upgrade", undefined, undefined, b.dataset.what); return; }
       farmAct(b.dataset.farm, plot, b.dataset.crop);
       return;
     }

@@ -81,17 +81,19 @@ const GACHA = [
 const GACHA_DECOR = new Set(GACHA.filter(([id]) => !/^(seeds|stars\d+)$/.test(id)).map(([id]) => id));
 const GACHA_RARITY = Object.fromEntries(GACHA.map(([id, r]) => [id, r]));
 const GACHA_PRICE = 3, GACHA_MAX = 6;
-// 菜地：6 块地（v22 起可以花星星扩到 9 块）；days = 浇几天水能收，seed = 种子价，reward = 收获的星星
-const PLOTS = 6, PLOTS_MAX = 9;
+// 菜地：6 块地起，可以一档一档往外扩（见 FARM_TIERS）；days = 浇几天水能收，seed = 种子价，reward = 收获的星星
+const PLOTS = 6, PLOTS_STEP = 3;
 const CROPS = {
   tomato: { days: 2, seed: 2, reward: 4 }, strawberry: { days: 3, seed: 3, reward: 6 }, carrot: { days: 2, seed: 2, reward: 4 },
   sunflower: { days: 3, seed: 3, reward: 6 }, tulip: { days: 2, seed: 2, reward: 4 }, pumpkin: { days: 4, seed: 4, reward: 9 },
   corn: { days: 3, seed: 3, reward: 7 }, watermelon: { days: 4, seed: 5, reward: 11 },
   poinsettia: { days: 3, seed: 3, reward: 7, season: "xmas" },
 };
-// v22 菜地升级（星星买，一次性）：扩地 6 → 9 块；洒水器 = 买了以后每天自动浇水
-// v27 起用金币买（以前是星星）
-const FARM_UPS = { plots: { price: 800, name: "扩地（再开 3 块）" }, sprinkler: { price: 1500, name: "洒水器（每天自动浇水）" } };
+// v22 菜地升级（v27 起用金币买，一次性）：洒水器 = 买了以后每天自动浇水；扩地 = 每档多开 PLOTS_STEP 块，要按顺序买
+// v67：扩地从一档（6 → 9）加到四档（→ 12 → 15 → 18）。第一档的 id 还叫 plots，老存档买过的照样算数；想再加档位就往后面接（最多 64 块，见 ledger.js）
+const FARM_TIERS = [{ id: "plots", price: 800 }, { id: "plots2", price: 1200 }, { id: "plots3", price: 2000 }, { id: "plots4", price: 3000 }];
+const farmTier = (ups) => { let t = 0; while (t < FARM_TIERS.length && ups[FARM_TIERS[t].id]) t++; return t; }; // 已经扩了几档
+const FARM_UPS = { ...Object.fromEntries(FARM_TIERS.map((x) => [x.id, { price: x.price, name: `扩地（再开 ${PLOTS_STEP} 块）` }])), sprinkler: { price: 1500, name: "洒水器（每天自动浇水）" } };
 const HARVEST_N = 3; // v27：收成进背包 3 份，不再发星星
 const isXmas = (ts = Date.now()) => { const d = bjDay(ts).slice(5); return d >= "11-20" || d <= "01-02"; };
 // 每日一问（按北京日期轮换）
@@ -549,7 +551,7 @@ async function farmState(env, who, L0) {
   // v65：从账本摘要里拿回放好的菜地（和以前按 id 顺序回放 farm / seed / farmup 事件的结果一样）
   const F = (L0 || (await ledger(env))).farm;
   const ups = F.ups;
-  const n = ups.plots ? PLOTS_MAX : PLOTS;
+  const tier = farmTier(ups), n = PLOTS + tier * PLOTS_STEP, next = FARM_TIERS[tier];
   const plots = Array.from({ length: n }, (_, i) => (F.plots[i] ? { ...F.plots[i], days: [...F.plots[i].days] } : null));
   const seeds = { ...F.seeds };
   const today = bjDay();
@@ -576,7 +578,8 @@ async function farmState(env, who, L0) {
     }),
     crops: CROPS,
     xmas: isXmas(),
-    ups: { plots: !!ups.plots, sprinkler: !!ups.sprinkler },
+    ups: Object.fromEntries(Object.keys(FARM_UPS).map((k) => [k, !!ups[k]])),
+    expand: next ? { what: next.id, price: next.price, add: PLOTS_STEP, to: n + PLOTS_STEP } : null, // 下一档扩地；null = 扩到头了
     upPrices: Object.fromEntries(Object.entries(FARM_UPS).map(([k, v]) => [k, v.price])), seedCoin: SEED_COIN, harvestN: HARVEST_N,
     season, inSeason, greenhouse: perks.greenhouse, seedMul: perks.seedMul,
   };
@@ -585,11 +588,15 @@ async function farm(env, b) {
   const st = await farmState(env, b.who);
   const seedPrice = (c) => Math.round(c.seed * SEED_COIN * st.seedMul);
   const ts = Date.now();
-  const add = (item, n, kind = "farm") => env.DB.prepare("INSERT INTO events (ts, who, kind, item, n) VALUES (?, ?, ?, ?, ?)").bind(ts, b.who, kind, item, n).run();
+  // 一次写好几行（[item, n, kind]，按顺序）：地多了以后全种 / 全收要写三四十行，一条语句写完，不会撞上 D1 每个请求的查询次数上限，也不会只写进去一半
+  const addAll = (rows) => env.DB.prepare("INSERT INTO events (ts, who, kind, item, n) SELECT ?1, ?2, json_extract(value, '$[2]'), json_extract(value, '$[0]'), json_extract(value, '$[1]') FROM json_each(?3) ORDER BY key")
+    .bind(ts, b.who, JSON.stringify(rows.map(([item, n, kind = "farm"]) => [item, n, kind]))).run();
+  const add = (...row) => addAll([row]);
   if (b.act === "upgrade") { // v22
-    const u = FARM_UPS[b.what];
+    const u = Object.hasOwn(FARM_UPS, b.what) ? FARM_UPS[b.what] : null;
     if (!u) return { error: "bad upgrade" };
     if (st.ups[b.what]) return { error: "already bought", status: 409 };
+    if (FARM_TIERS.some((x) => x.id === b.what) && !(st.expand && st.expand.what === b.what)) return { error: "expand in order", status: 409 };
     const pay = await coinSpend(env, u.price, bjDay());
     if (pay.error) return pay;
     await add(`farmup:${b.what}`, 0, "spend");
@@ -599,7 +606,7 @@ async function farm(env, b) {
   if (b.act === "waterall") {
     const list = st.plots.map((p, i) => (p && !p.ready && !p.wateredToday ? i : -1)).filter((i) => i >= 0);
     if (!list.length) return { error: "nothing to water", status: 409 };
-    for (const i of list) await add("water", i);
+    await addAll(list.map((i) => ["water", i]));
     return { act: "waterall", plots: list };
   }
   if (b.act === "harvestall") {
@@ -608,9 +615,9 @@ async function farm(env, b) {
     let stars = 0; const per = {};
     for (const i of list) {
       const crop = st.plots[i].crop;
-      await add(`harvest:${crop}`, i);
       per[crop] = (per[crop] || 0) + 1;
     }
+    await addAll(list.map((i) => [`harvest:${st.plots[i].crop}`, i]));
     const g = await gain(env, b.who, "farm", per); // v29：品质 + 种植经验
     const got = Object.fromEntries(Object.entries(g.got).map(([k, qs]) => [k, qs[0] + qs[1] + qs[2]]));
     return { act: "harvestall", plots: list, stars, got, q: g.got, ups: g.ups };
@@ -623,11 +630,13 @@ async function farm(env, b) {
     let have = st.seeds[b.crop] || 0, paid = 0;
     const cost = Math.max(0, list.length - have) * seedPrice(c);
     if (cost) { const pay = await coinSpend(env, cost, bjDay()); if (pay.error) return pay; }
+    const rows = [];
     for (const i of list) {
-      if (have > 0) { await add(`useseed:${b.crop}`, i); have--; }
-      else { await add(`seed:${b.crop}`, 0, "spend"); paid += seedPrice(c); }
-      await add(`plant:${b.crop}`, i);
+      if (have > 0) { rows.push([`useseed:${b.crop}`, i]); have--; }
+      else { rows.push([`seed:${b.crop}`, 0, "spend"]); paid += seedPrice(c); }
+      rows.push([`plant:${b.crop}`, i]);
     }
+    await addAll(rows);
     return { act: "plantall", crop: b.crop, plots: list, paid };
   }
   const p = b.plot;

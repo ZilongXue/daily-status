@@ -52,7 +52,7 @@ function applyEvent(L, e) {
     if (e.n) { for (const x of Object.keys(w)) if (outfitSlot[x] === outfitSlot[e.item]) delete w[x]; w[e.item] = 1; }
     else delete w[e.item];
   }
-  // 菜地：和以前 farmState 里按 id 顺序回放的逻辑一模一样（地块先按最多 9 块记，输出时再按有没有扩建截断）
+  // 菜地：和以前 farmState 里按 id 顺序回放的逻辑一模一样（地块按最多 64 块记，输出时再按扩到第几档截断）
   const F = L.farm;
   if (k === "spend" && typeof e.item === "string" && e.item.startsWith("farmup:")) F.ups[e.item.slice(7)] = e.ts;
   if (k === "seed" && e.item) F.seeds[e.item] = (F.seeds[e.item] || 0) + 1;

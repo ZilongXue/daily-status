@@ -691,7 +691,6 @@ body.immersive #subtabs { order: 2; }
 .special.done { opacity: .7; }
 .special button { font: inherit; font-size: 13px; border: 0; border-radius: 99px; padding: 5px 12px; background: #fff; box-shadow: 0 2px 0 #f1d5c4; cursor: pointer; }
 .farm-bulk { margin: 6px 0; }
-.farm-grid.nine { grid-template-columns: repeat(3, 1fr); }
 .farm-ups { display: flex; flex-wrap: wrap; gap: 8px; }
 .farm-ups button { font: inherit; border: 0; border-radius: 14px; padding: 8px 12px; background: #fff; box-shadow: 0 2px 0 #f1d5c4; cursor: pointer; text-align: left; }
 .farm-ups button small { display: block; color: #c98a00; font-weight: 700; }
