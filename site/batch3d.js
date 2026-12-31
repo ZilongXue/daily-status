@@ -9,7 +9,7 @@
 // 标了 userData.dynamic 的物件（和它的子孙）一律跳过。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SURF_OBC, surfMaterial } from "./look3d.js?v=68";
+import { SURF_OBC, surfMaterial } from "./look3d.js?v=69";
 
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
@@ -121,7 +121,7 @@ function prepSolid(src, matrix, color) {
     col[i * 3] = color.r * k[0]; col[i * 3 + 1] = color.g * k[1]; col[i * 3 + 2] = color.b * k[2];
   }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-  g.setAttribute("surf", src.attributes.surf ? src.attributes.surf.clone() : new THREE.BufferAttribute(new Float32Array(n), 1)); // v68 材质细节（0 = 没有）
+  g.setAttribute("surf", src.attributes.surf ? src.attributes.surf.clone() : new THREE.BufferAttribute(new Float32Array(n), 1)); // v69 材质细节（0 = 没有）
   return g;
 }
 

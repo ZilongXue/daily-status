@@ -2,12 +2,12 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=68";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26 } from "./island3d.js?v=69";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=68";
-import { cloudGeometry } from "./weather3d.js?v=68";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=68";
-import { CLASSIC, SURF_GLSL, bindSurf, surfReady } from "./look3d.js?v=68";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=69";
+import { cloudGeometry } from "./weather3d.js?v=69";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=69";
+import { CLASSIC, SURF_GLSL, bindSurf, surfReady } from "./look3d.js?v=69";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -165,7 +165,7 @@ export function makeIsland({ R0, H = 0, seed = 1, cliff = () => 0, wob = 0.14, s
 // 地形材质：顶点色 + 卡通光照 + 下雪时草地部分变白。
 // 陡坡（岩壁）的颜色不用顶点色：网格是 0.085 一格的高度场，一面崖只有两三个顶点高，顶点色会被拉成一条条竖纹。
 // 改成在像素里按"世界高度"算水平的岩层：一层一层颜色交替，每层底下一道暗缝、顶上一道亮边，边界带一点噪声起伏。
-// v68：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
+// v69：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
 const ROCK = [0xc79a72, 0xdcb486, 0xb08a6e, 0xd1a47a, 0xa89486].map((h) => new THREE.Color(h));
 function terrainMaterial(toon, snowU) {
   const m = toon(0xffffff, { vertexColors: true });
@@ -208,7 +208,7 @@ vec3 surfBump = vec3( 0.0 );
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
   };
-  m.customProgramCacheKey = () => "terrain-strata-v68";
+  m.customProgramCacheKey = () => "terrain-strata-v69";
   return m;
 }
 
@@ -395,7 +395,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   }
 
   // 雾：远处的小岛有点空气感（颜色跟天色走）
-  // v68：起雾的地方往前提，对面的岛明显淡下去，前后分得开
+  // v69：起雾的地方往前提，对面的岛明显淡下去，前后分得开
   scene.fog = new THREE.Fog(0xc4e9ff, (CLASSIC ? 24 : 12) * K, (CLASSIC ? 46 : 40) * K);
 
   /* ------------------------------------------------------------ 海 */
@@ -657,7 +657,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   };
   const TUFTS = 2400; // v37：草密一点，一丛 5 片；v49 岛变大，按面积加到 2400
   // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
-  // v68：草叶的法线一律朝上，叶片中间那条弯曲的棱看不出来，只留两边和叶尖：一丛 216 面 → 近处 108、远处 36，
+  // v69：草叶的法线一律朝上，叶片中间那条弯曲的棱看不出来，只留两边和叶尖：一丛 216 面 → 近处 108、远处 36，
   // 画面外的草丛不画。近 / 远各一个 InstancedMesh，镜头动了才重新分（cullGrass）
   const nearGeo = grassLite(models && models.grass_tuft, [0, 1, 2, 3, 4]) || tuftGeo, farGeo = grassLite(models && models.grass_tuft, [0, 2]) || tuftGeo;
   const grass = new THREE.InstancedMesh(nearGeo, grassMat, TUFTS), grassFar = new THREE.InstancedMesh(farGeo, grassMat, TUFTS);
@@ -968,7 +968,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         float az = atan(d.z, d.x);
         float cl = sin(az * 7.0 + 1.3) * 0.5 + sin(az * 13.0 - 0.7) * 0.3 + sin(az * 29.0 + 2.1) * 0.2;
         float band = smoothstep(0.25, 0.75, cl) * smoothstep(0.012, 0.05, h) * (1.0 - smoothstep(0.07, 0.16, h + 0.03 * sin(az * 5.0)));
-        // v68：高处那层边缘打散成一缕一缕（以前是一块四四方方的色块），颜色也不会比天还暗
+        // v69：高处那层边缘打散成一缕一缕（以前是一块四四方方的色块），颜色也不会比天还暗
         float band2 = smoothstep(0.35, 1.2, sin(az * 5.0 - 2.0) * 0.6 + sin(az * 17.0) * 0.4 + 0.45 * sin(h * 70.0 + az * 9.0)) * smoothstep(0.08, 0.15, h + 0.025 * sin(az * 23.0)) * (1.0 - smoothstep(0.13, 0.24, h + 0.03 * sin(az * 11.0 + 1.0)));
         vec3 cc = mix(mix(uMid, vec3(1.0), 0.35), uGlowC, clamp(pow(max(sd, 0.0), 2.0) * 1.2, 0.0, 1.0));
         cc = max(cc, c * 1.05 + 0.03);
@@ -977,7 +977,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         // 月牙：再挖掉一个错开一点的圆
         float bite = smoothstep(uDisk - 0.00025, uDisk, dot(d, normalize(uSunDir + vec3(0.016, 0.012, 0.0)))) * uMoon;
         c = mix(c, uDiskC, disk * (1.0 - bite));
-        // v68 天边两层淡淡的远山，山脚化在雾里（直接画在天空里，不多一次绘制）
+        // v69 天边两层淡淡的远山，山脚化在雾里（直接画在天空里，不多一次绘制）
         if (uRidge > 0.0 && h < 0.2) {
           float r1 = 0.036 + 0.022 * sin(az * 3.0 + 0.6) + 0.011 * sin(az * 8.0 + 2.0) + 0.007 * sin(az * 19.0) + 0.003 * sin(az * 47.0 + 1.0);
           float r2 = 0.020 + 0.017 * sin(az * 4.0 + 3.4) + 0.008 * sin(az * 11.0 + 0.4) + 0.006 * sin(az * 27.0 + 2.0) + 0.002 * sin(az * 61.0);

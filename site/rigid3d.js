@@ -11,7 +11,7 @@
 // 结构变了（加减子物体、换材质、换几何体、改渲染状态）→ 下一帧重建这一组；一组 10 秒内重建太多次就放弃合并它。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SURF_OBC } from "./look3d.js?v=68";
+import { SURF_OBC } from "./look3d.js?v=69";
 
 export const RIGID_LAYER = 5;
 const DEBUG = /[?&]perf/.test(location.search) ? (window.__rigidLog = []) : null;
@@ -180,7 +180,7 @@ export function createRigid(scene, { enabled = true, renderer = null, camera = n
       if (mat.emissive) { mat.emissive.set(0x000000); mat.emissiveIntensity = 1; }
       const lit = !mat.isMeshBasicMaterial;
       const rm = rep.material;
-      if (rm.onBeforeCompile === SURF_OBC) { // v68 材质细节：先套细节补丁，再套合批的
+      if (rm.onBeforeCompile === SURF_OBC) { // v69 材质细节：先套细节补丁，再套合批的
         mat.onBeforeCompile = (sh) => { SURF_OBC(sh); patch(sh, rec.tex, lit); };
         mat.customProgramCacheKey = () => "rigid-surf" + (lit ? 1 : 0);
       } else if (rm.userData.rim && !isOutline(rm)) { // 先套原来的轮廓光补丁（只改片元），再套合批的
