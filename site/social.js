@@ -372,7 +372,9 @@
     else if (e.kind === "fish") {
       const c = CATCH[e.item] || ["神秘的东西", "❓", "common"];
       // 对方钓鱼时，在你这边也演一遍（结果已经定了）
-      if (R && R.fish && !R.fishing() && Date.now() - e.ts < 60000) R.fish(e.who, async () => ({ catch: e.item, rarity: c[2], stars: 0, remote: true, who: e.who }));
+      const res = { catch: e.item, rarity: c[2], stars: 0, remote: true, who: e.who };
+      if (otherFishGot(res)) return; // v66 正跟着对方的真实进度演：把结果交给它
+      if (R && R.fish && !R.fishing(e.who) && Date.now() - e.ts < 60000) R.fish(e.who, async () => res, { stay: true, local: false });
       else say(`${whoName(e.who)}钓到了${c[0]} ${c[1]}`);
     }
     else if (e.kind === "note") { say(`${whoName(e.who)}的纸条：「${await open(e.box || "")}」`); }
@@ -640,8 +642,63 @@
   const pullNow = () => { if (!biteOn) return; biteOn = false; document.querySelectorAll(".bite").forEach((x) => x.remove()); window.NEST3D && window.NEST3D.pullFish(); syncFishBar(); };
   // 咬钩时点屏幕任何地方（按钮除外）都算拉
   document.addEventListener("pointerdown", (e) => { if (biteOn && !e.target.closest("button, a, input, .reel-ov")) { e.preventDefault(); pullNow(); } }, true);
+  // v66 钓鱼实时同步：甩竿 fish_on、这一竿结束 fish_end、收竿 fish_off；fish_at = 站在钓点上还没甩（对方刚打开页面时补发）
+  let fishAt = null; // 我现在站在哪个钓点（主岛）："sea" / "pool" / null
+  const tellFish = (kind) => { if (rtLive()) RT().sendAct(kind, fishAt); };
+  // 对方那边：跟着真实进度演。鱼没定下来之前浮漂一直在水里等，不收竿就一直站在钓点
+  const OF = { cur: null, next: null, off: false };
+  function castOf(who, spot) {
+    const c = { who, spot, done: false };
+    c.res = new Promise((r) => { c.give = (v) => { if (!c.done) { c.done = true; r(v); } }; });
+    return c;
+  }
+  const lastCast = () => OF.next || OF.cur;
+  function otherFishGot(res) {
+    const c = lastCast();
+    if (!c || c.done || c.who !== res.who) return false;
+    c.give(res); return true;
+  }
+  function otherFish(who, kind, spot) {
+    const R = window.NEST3D;
+    if (kind === "fish_on" || kind === "fish_at") {
+      OF.off = false;
+      const last = lastCast();
+      if (last && !last.done && !last.ended && last.spot === spot) return; // 补发的，已经在演了
+      if (kind === "fish_at" && last) return;
+      const c = castOf(who, spot);
+      if (kind === "fish_at") c.give({ error: "wait" });
+      if (OF.next) OF.next.give({ error: "skip" });
+      OF.next = c;
+      runOtherFish();
+    } else if (kind === "fish_end") { // 鱼跑了 / 断网：没有结果会来，几秒后收线
+      const c = lastCast();
+      if (c) { c.ended = true; setTimeout(() => c.give({ error: "miss" }), 4000); }
+    } else if (kind === "fish_off") {
+      OF.off = true;
+      const c = lastCast();
+      if (c) setTimeout(() => c.give({ error: "off" }), 1500); // 半路走开时，已经抽到的鱼结果可能还在路上
+      else if (R && R.leaveDock) R.leaveDock(who);
+    }
+  }
+  async function runOtherFish() {
+    if (OF.cur || !OF.next) return;
+    const c = OF.cur = OF.next; OF.next = null;
+    try {
+      for (let i = 0; i < 60 && !window.NEST3D; i++) await new Promise((r) => setTimeout(r, 500)); // 刚打开页面：等 3D 好了再演
+      const R = window.NEST3D;
+      if (R && R.castReady) await R.castReady;
+      for (let i = 0; i < 40 && R && R.fishing && R.fishing(c.who); i++) await new Promise((r) => setTimeout(r, 500));
+      const out = R && R.fish ? await R.fish(c.who, () => c.res, { spot: c.spot, stay: true, local: false, follow: true }) : null;
+      if (!out && c.done) { const r = await c.res; if (r.catch) say(`${whoName(c.who)}钓到了${(CATCH[r.catch] || ["神秘的东西"])[0]} ${(CATCH[r.catch] || ["", "❓"])[1]}`); }
+    } catch (e) { console.warn("other fish", e); }
+    c.give({ error: "end" });
+    OF.cur = null;
+    if (OF.next) return runOtherFish();
+    if (OF.off && window.NEST3D && window.NEST3D.leaveDock) window.NEST3D.leaveDock(c.who);
+  }
   async function leaveFish() {
     clearTimeout(fishIdle); paidOk = false;
+    if (fishAt) { tellFish("fish_off"); fishAt = null; }
     const R = window.NEST3D;
     if (R && R.leaveFish) { const p = R.leaveFish(); syncFishBar(); await p; }
     syncFishBar();
@@ -661,6 +718,7 @@
     const at = R && R.fishSpot ? R.fishSpot() : null;
     if (at && at !== spot) await leaveFish(); // 换钓点：先收竿
     fishingNow = true;
+    if (!spot.startsWith("far:")) { fishAt = spot; tellFish("fish_on"); }
     // 从下面的按钮点进来时页面是往下滚的：先把小岛滚回来，才看得到浮漂、点得到水面
     const sc = $("#scene").getBoundingClientRect();
     if (sc.top < -40 || sc.bottom > innerHeight + 40) $("#scene").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -679,12 +737,13 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=64").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=66").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
     } catch (e) { say("鱼跑了…网络好像不太好 😢"); }
     biteOn = false;
+    if (fishAt) tellFish("fish_end");
     fishingNow = false; // v33：不等网络，马上能甩下一竿（v27 起不限竿数，次数在后台刷新）
     syncFishBar();
     loadWallet().catch(() => {}).then(() => syncFishBar());
@@ -708,6 +767,7 @@
   // v53 自己走离钓位：竿自动收起，等鱼的 45 秒计时也作废，岛上的互动按钮回来
   addEventListener("nest:fish-walkaway", (ev) => {
     clearTimeout(fishIdle); paidOk = false; biteOn = false;
+    if (fishAt) { tellFish("fish_off"); fishAt = null; }
     document.querySelectorAll(".bite").forEach((x) => x.remove());
     say(ev.detail.mid ? "走开啦，先把线收回来 🎣" : "走远啦，鱼竿收起来了 🎒");
     syncFishBar();
@@ -1773,12 +1833,22 @@
     if (!rt || !API || !me || rtStarted) return; // 还没选身份就等选了再连
     rtStarted = true;
     rt.on("ev", () => poll());
-    rt.on("pos", (m) => { if (m.who !== me && window.NEST3D && window.NEST3D.remoteWalk) window.NEST3D.remoteWalk(m.who, m.x, m.z); });
+    let early = null; // 3D 还没加载好就收到的位置：先留着，好了再用
+    rt.on("pos", (m) => { if (m.who === me) return; if (window.NEST3D && window.NEST3D.remoteWalk) window.NEST3D.remoteWalk(m.who, m.x, m.z); else early = m; });
+    addEventListener("nest:3dready", () => {
+      if (early && window.NEST3D.remoteWalk) window.NEST3D.remoteWalk(early.who, early.x, early.z);
+      early = null;
+      if (rtLive()) rt.sendAct("sync"); // 加载期间可能漏了对方的动作，再问一次
+    });
     rt.on("act", (m) => {
       if (m.who === me || !window.NEST3D) return;
+      if (m.kind === "sync") { const isle = window.NEST3D.isle && window.NEST3D.isle(); if (isle) RT().sendAct("isle", isle); RT().resendPos(); if (fishAt) tellFish(fishingNow ? "fish_on" : "fish_at"); } // 对方刚打开页面 / 重连：告诉它我在哪、是不是在钓鱼
+      if (m.kind.startsWith("fish_")) otherFish(m.who, m.kind, m.item === "pool" ? "pool" : "sea");
       if (m.kind === "hit") { window.NEST3D.react("hit"); const p = headPos(); pow(p.x, p.y, (WEAPONS[m.item] || WEAPONS.fist).emoji); }
       if (m.kind === "isle" && window.NEST3D.setWhere) { // 对方坐船去了别的岛 / 回来了（v20）
+        const was = window.NEST3D.where()[m.who];
         window.NEST3D.setWhere(m.who, m.item || "home");
+        if (was === (m.item || "home")) return; // 只是补报，不用再说一遍
         const nm = { sakura: "樱花岛", snow: "雪岛", volcano: "火山岛" }[m.item];
         say(nm ? `⛵ ${whoName(m.who)}坐船去${nm}了` : `⛵ ${whoName(m.who)}回主岛了`);
       }
@@ -1786,16 +1856,18 @@
     const onPresence = (m) => {
       const other = me === "her" ? "me" : "her";
       const was = !!(m.prev && m.prev[other]);
+      if (m.online && !m.online[other]) otherFish(other, "fish_off");
       render();
       if (m.online && m.online[other] && !was) say(`${other === "her" ? HER() : "他"}来岛上啦 👋`);
     };
     let last = {};
     rt.on("presence", (online) => { onPresence({ online, prev: last }); last = { ...(online || {}) }; });
     rt.on("welcome", (m) => { last = { ...(m.online || {}) }; render(); });
+    rt.on("open", () => { rt.sendAct("sync"); if (fishAt) tellFish(fishingNow ? "fish_on" : "fish_at"); });
     rt.on("close", () => render());
     rt.connect({ url: API.replace(/^http/, "ws") + "/rt", token: await getToken(), who: me });
   }
-  addEventListener("nest:walk", (ev) => { if (rtLive()) RT().sendPos(ev.detail.x, ev.detail.z); });
+  addEventListener("nest:walk", (ev) => { if (RT()) RT().sendPos(ev.detail.x, ev.detail.z); }); // 没连上也记着，连上后会补发最后的位置
 
   /* ------------------------------------------------------------ boot：解锁后才开始 */
   async function start() {
@@ -1805,6 +1877,7 @@
     render();
     loadWallet();
     addEventListener("nest:3dready", applyWallet);
+    addEventListener("nest:castready", () => render());
     if (window.NEST3D && window.NEST3D.extrasReady) window.NEST3D.extrasReady.then(() => { applyWallet(); syncWorld(); });
     if (window.NEST3D && window.NEST3D.playReady) window.NEST3D.playReady.then(() => syncGames3d());
     addEventListener("nest:playready", () => syncGames3d());

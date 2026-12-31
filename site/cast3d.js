@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=64";
-import { FISH } from "./fishdata.js?v=64";
-import { POOL, ISLE_K as K } from "./island3d.js?v=64";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=64";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=64";
+import { buildFish } from "./fishgen3d.js?v=66";
+import { FISH } from "./fishdata.js?v=66";
+import { POOL, ISLE_K as K } from "./island3d.js?v=66";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=66";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=66";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -102,7 +102,7 @@ export function createCast(ctx) {
     busy: false,       // 正在演一段互动（这时不闲逛）
     pose: "stand",     // stand | sit | curl
   };
-  let wanderAt = 3, manualUntil = 0;
+  let wanderAt = 3, manualUntil = 0, toBed = false;
   // 她自己点草地（或者实时同步过来）让小猫走过去；之后 20 秒内不自己乱逛
   function walkHer(p) {
     if (busyFishing("her")) return;
@@ -111,6 +111,15 @@ export function createCast(ctx) {
     her.face = null;
     aim(her, p);
     her.speedNow = her.speed * 1.2;
+    manualUntil = T + 20;
+  }
+  // v66 实时同步：现在能不能动小猫（互动 / 钓鱼演到一半时先等等）；刚打开页面时直接放到对方真正站着的地方，不从家门口走过去
+  const herFree = () => !S.busy && !busyFishing("her");
+  function placeHer(p) {
+    getUp();
+    kitten.root.position.set(p.x, nav && nav.ready() ? nav.groundY(p.x, p.z) : 0, p.z);
+    her.path = null; her.face = null;
+    her.target.copy(p).setY(0);
     manualUntil = T + 20;
   }
   // 摇杆（v19）：直接朝某个点走，不寻路（每帧都在变）
@@ -463,6 +472,7 @@ export function createCast(ctx) {
     const ab = new Promise((r) => { sl.abortNow = r; });
     const w = (s) => Promise.race([wait(s), ab]);
     sl.local = opts.local !== false;
+    sl.follow = !!opts.follow; // v66：跟着对方的真实状态演（对方不收竿就一直站着），不抢我的镜头
     sl.session = !!opts.session; // 自己点的"连续钓"：钓完站在原地等下一竿
     if (who === "her") getUp();
     const go = (p) => (who === "her" ? move(her, p, 2.4) : dino.go(p));
@@ -576,7 +586,8 @@ export function createCast(ctx) {
     sl.abort = false;
     dropRod(sl);
     // v33 游戏模式里自己收竿：人就停在原地（自己用摇杆走），不再自动走回家
-    if (sl.local && document.body.classList.contains("immersive")) {
+    // v66 对方的角色也停在原地：它接下来去哪，由对方发来的位置决定
+    if (!sl.local || document.body.classList.contains("immersive")) {
       sl.atDock = false; sl.session = false;
       if (sl.actor === "her") her.face = null; else dino.face(null);
       if (sl.atPool) { sl.stand = sl.dockStand; sl.bobTo = sl.dockBob; sl.dockStand = sl.dockBob = null; sl.atPool = false; }
@@ -609,7 +620,7 @@ export function createCast(ctx) {
   function leaveLocal() { return Promise.all(sessionSlots().map((sl) => leaveDock(sl.actor))); }
   // 镜头对准哪：有人在水潭钓 → 水潭；码头上有人 → 码头
   function fishFocus() {
-    const on = slotList.filter((sl) => (sl.state !== "idle" || sl.atDock) && !sl.abort);
+    const on = slotList.filter((sl) => (sl.state !== "idle" || sl.atDock) && !sl.abort && !sl.follow);
     if (!on.length) return null;
     return on.every((sl) => sl.atPool) ? "pool" : "dock";
   }
@@ -836,14 +847,9 @@ export function createCast(ctx) {
     kingTick(t);
     for (let i = waits.length - 1; i >= 0; i--) if (t >= waits[i].at) { waits[i].res(); waits.splice(i, 1); }
 
-    // ---- 闲逛：在线时小猫在家附近溜达，小马在草地上慢慢走
+    // ---- 闲逛：小马在草地上慢慢走。小猫是真人在控制，停在哪就留在哪（v66；以前停 20 秒就自己走回家附近溜达，两边屏幕的位置就对不上了）
     if (!S.busy && !busyFishing("her") && !SLOTS.her.atDock && t > wanderAt && t > manualUntil) {
       wanderAt = t + 5 + Math.random() * 6;
-      if (!S.asleep && !S.riding && S.online) {
-        const a = Math.random() * Math.PI * 2, r = 0.3 + Math.random() * 0.8;
-        aim(her, HER_HOME.clone().add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r)));
-        her.face = null;
-      }
       if (!S.riding && !S.asleep && Math.random() < 0.6) {
         const a = Math.random() * Math.PI * 2, r = Math.random() * 0.7;
         horse.target.copy(PONY_HOME).add(new THREE.Vector3(Math.cos(a) * r, 0, Math.sin(a) * r));
@@ -855,7 +861,7 @@ export function createCast(ctx) {
     if (napping && !S.riding && !S.inBed && kitten.root.parent === world) {
       const side = BED ? BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62).applyAxisAngle(UP, BED.root.rotation.y)).setY(0) : nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.5 * GAP);
       if (kitten.root.position.clone().setY(0).distanceTo(side) > 0.15) {
-        if (!her.walking && !her.arrive) { her.face = null; move(her, side, 1.6).then(() => { if ((S.asleep || !S.online) && !S.busy && T > manualUntil) { if (BED) bedKitten(true); else seatKitten(true); } }); }
+        if (!her.walking && !her.arrive) { her.face = null; toBed = true; move(her, side, 1.6).then(() => { toBed = false; if ((S.asleep || !S.online) && !S.busy && T > manualUntil) { if (BED) bedKitten(true); else seatKitten(true); } }); }
       } else if (BED) bedKitten(true); else seatKitten(true);
     }
     if (!napping && (S.riding || S.inBed) && !S.busy) getUp();
@@ -984,7 +990,10 @@ export function createCast(ctx) {
   }
 
   function setState(next) {
-    if ("online" in next) S.online = next.online;
+    if ("online" in next) {
+      if (next.online && !S.online && toBed && !S.asleep) { toBed = false; her.arrive = null; her.path = null; her.target.copy(kitten.root.position).setY(0); } // 正往床上走时发现其实在线：停下
+      S.online = next.online;
+    }
     if ("asleep" in next) S.asleep = next.asleep;
     if ("mood" in next) {
       S.mood = next.mood || null;
@@ -993,7 +1002,7 @@ export function createCast(ctx) {
   }
 
   return {
-    update, play, setState, fish, pull, setBook, walkHer, steerHer, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
+    update, play, setState, fish, pull, setBook, walkHer, steerHer, herFree, placeHer, herWalking: () => her.walking, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
     // 小游戏用：让小猫走到某处（返回到达的 promise）/ 朝向某处
     herGo: (p) => { getUp(); manualUntil = T + 25; her.face = null; return move(her, p, 1.6); },
     herFace: (fn) => { her.face = fn; },
