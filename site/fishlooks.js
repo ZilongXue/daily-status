@@ -250,7 +250,7 @@ export const LOOKS = {
   },
   boxfish: { // 粒突箱鲀（黄色）
     body: { H: 0.24, D: 0.23, W: 0.2, tp: 0.4, ped: 0.25, head: 0.35, p: 4.2, nose: 0.12 },
-    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0x1e1e28, { f: 24, r: 0.13, t: [0.08, 0.92] }], ["ring", 0xffffff, { f: 24, r: 0.13, k: 0.6 }]] },
+    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0xffffff, { f: 15, r: 0.25, t: [0.08, 0.92] }], ["spots", 0x1e1e28, { f: 15, r: 0.16, t: [0.08, 0.92] }]] },
     eye: { r: 0.075, sy: 0.4, t: 0.18, ring: 0x3a3a4a }, mouth: false, extras: [["lips", { y: -0.1, col: 0xffb030, r: 0.025 }]],
     fin: fin(0xffd83a, 0xfff0a0, 0xe0b020, 6), dorsal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }], anal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }],
     tail: { shape: "round", s: 0.2 }, pec: { s: 0.08, shape: "fan" }, gill: false,
@@ -278,7 +278,7 @@ export const LOOKS = {
     col: { side: 0xffe02a, back: 0xffd810, belly: 0xffea60, pat: [["dots", 0xffffff, { at: [[0.86, 0.0, 0.02]], asp: 3 }]] },
     fin: fin(0xffe02a, 0xfff080, 0xf0c010, 12), tail: { shape: "trunc", s: 0.22 }, eye: { t: 0.2, sy: 0.35, ring: 0x3a3a3a }, mouth: { len: 0.03, y: 0.0 },
   }),
-  skate: { a: "ray", span: 0.6, thick: 0.07, sweep: 0.15, head: 0.7, tailLen: 0.7, tailR: 0.03, tailFins: true, col: { side: 0xb89a70, back: 0x9a7e58, pat: [["spots", 0x6a5236, { f: 12, r: 0.12 }], ["dots", 0x3a4a6a, { at: [[0.42, 0.9, 0.05]], asp: 6 }]] }, under: 0xfaf6ee, eye: { r: 0.04, ring: 0xd0a860 } },
+  skate: { a: "ray", span: 0.6, thick: 0.07, sweep: 0.15, head: 0.7, tailLen: 0.7, tailR: 0.03, tailFins: true, col: { side: 0xb89a70, back: 0x9a7e58, pat: [["spots", 0x6a5236, { f: 12, r: 0.12 }], ["dots", 0x3a4a6a, { at: [[0.46, 0.5, 0.075]], asp: 1.6 }]] }, under: 0xfaf6ee, eye: { r: 0.04, ring: 0xd0a860 } },
   moray: mk(EEL, { // 海鳗（灰海鳗）
     body: { H: 0.07, D: 0.065, W: 0.06 },
     col: { side: 0xb8a88a, back: 0x7a6a50, belly: 0xf2eadc, at: 0.1 }, fin: fin(0x8a7a5e, 0x5a4a38, 0x6a5a44, 30),

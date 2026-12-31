@@ -623,6 +623,10 @@
   }
   // v33 右下角的钓鱼按钮：一个大圆按钮随状态变（甩竿 → 等鱼 → ❗拉！），上面一个小的"收竿"
   let biteOn = false;
+  // v72 展示渔获的时候（普通的鱼，没有要看的卡片）按钮就已经是"甩竿"：点一下，这条鱼马上放回去、接着甩下一竿
+  let liteCatch = false, castAgain = false;
+  const canSkip = () => fishingNow && liteCatch && !castAgain && !!(window.NEST3D && window.NEST3D.fishRevealing && window.NEST3D.fishRevealing());
+  function skipToNext() { if (!canSkip() || !window.NEST3D.fishSkip()) return false; castAgain = true; syncFishBar(); return true; }
   function syncFishBar() {
     const R = window.NEST3D, bar = $("#fish-bar");
     if (!bar) return;
@@ -630,7 +634,7 @@
     bar.hidden = !spot;
     if (!spot) return;
     const { used, R: rules } = castsLeft(), busy = fishingNow || R.fishBusy();
-    const st = biteOn ? "bite" : busy ? "wait" : "idle";
+    const st = biteOn ? "bite" : busy && !canSkip() ? "wait" : "idle";
     if (bar.dataset.st !== st) {
       bar.dataset.st = st;
       bar.querySelector("[data-fb=again]").innerHTML = st === "bite" ? `<span class="fb-ico">❗</span><span class="fb-lbl">拉！</span>` : st === "wait" ? `<span class="fb-ico">🫧</span><span class="fb-lbl">等鱼…</span>` : `<span class="fb-ico">🎣</span><span class="fb-lbl">甩竿</span>`;
@@ -717,7 +721,7 @@
     }
     const at = R && R.fishSpot ? R.fishSpot() : null;
     if (at && at !== spot) await leaveFish(); // 换钓点：先收竿
-    fishingNow = true;
+    fishingNow = true; liteCatch = castAgain = false;
     if (!spot.startsWith("far:")) { fishAt = spot; tellFish("fish_on"); }
     // 从下面的按钮点进来时页面是往下滚的：先把小岛滚回来，才看得到浮漂、点得到水面
     const sc = $("#scene").getBoundingClientRect();
@@ -737,7 +741,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=70").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res, feed) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=72").then((m) => m.reelGame({ id: res.catch, feed, emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -749,6 +753,7 @@
     loadWallet().catch(() => {}).then(() => syncFishBar());
     poll().then(() => { render(); renderTimeline(); }).catch(() => {});
     if (castsLeft().used >= rules.max) setTimeout(leaveFish, 2500);
+    else if (castAgain && R && R.fishSpot && R.fishSpot() === spot) { castAgain = false; goFish(spot); }
     else fishIdle = setTimeout(leaveFish, 45000);
   }
   (() => {
@@ -759,7 +764,7 @@
     bar.addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b || b.disabled) return;
-      if (b.dataset.fb === "again") { if (biteOn) pullNow(); else if (!fishingNow && !window.NEST3D.fishBusy()) goFish(window.NEST3D.fishSpot() || "sea"); }
+      if (b.dataset.fb === "again") { if (biteOn) pullNow(); else if (skipToNext()) return; else if (!fishingNow && !window.NEST3D.fishBusy()) goFish(window.NEST3D.fishSpot() || "sea"); }
       else leaveFish();
     });
   })();
@@ -800,6 +805,7 @@
     if (d.catch === "boot") extra = `<p class="muted">……是谁的靴子啊 😂</p>`;
     const card = document.createElement("div");
     const lite = (d.rarity || c[2]) === "common" && !d.first && !d.record && !extra && !d.poolBonus && !d.q && !(d.ups || []).length;
+    if (d.local !== false && d.who === me) { liteCatch = lite; setTimeout(syncFishBar, 720); }
     const atSpot = window.NEST3D && window.NEST3D.fishSpot && window.NEST3D.fishSpot();
     card.className = "catch-card r-" + (d.rarity || c[2]) + (lite ? " lite" : "");
     card.innerHTML = `<div class="cc-in"><small style="color:${rar[1]}">${"★".repeat({ common: 1, rare: 2, epic: 3, legend: 4 }[d.rarity] || 1)} ${rar[0]}</small>

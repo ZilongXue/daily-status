@@ -1,11 +1,12 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=70";
-import { FISH } from "./fishdata.js?v=70";
-import { POOL, ISLE_K as K } from "./island3d.js?v=70";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=70";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=70";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=72";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=72";
+import { FISH } from "./fishdata.js?v=72";
+import { POOL, ISLE_K as K } from "./island3d.js?v=72";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=72";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, buildSchoolFish, schoolTick } from "./fish3d.js?v=72";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -369,7 +370,7 @@ export function createCast(ctx) {
 
   /* ------------------------------------------------------------ 钓鱼（两个"钓位"：恐龙一个、小猫一个，钓鱼大赛时可以一起钓） */
   const ROD_REST = 1.0;
-  const CAST_WIND = 0.38, CAST_FLY = 0.8; // v34 甩竿：先往后蓄力，再一甩，浮漂划一道弧落水
+  const CAST_WIND = 0.42, CAST_REL = 0.1, CAST_FLY = 0.72; // v34 甩竿：先往后蓄力，再一甩（竿子甩到前面 0.1 秒后才松线），浮漂划一道弧落水
   let haloT = null, alertT = null;
   function haloTex() {
     if (haloT) return haloT;
@@ -405,15 +406,11 @@ export function createCast(ctx) {
     rod.root.visible = false;
     bob.root.visible = false;
     world.add(bob.root);
-    const lineGeo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 12 }, () => new THREE.Vector3()));
-    const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
-    line.visible = false;
-    line.frustumCulled = false;
-    world.add(line);
+    const fline = buildLine(world), drops = buildDrops(world, haloTex());
     const glow = new THREE.PointLight(0xffffff, 0, 3.5, 1.5);
     world.add(glow);
     const beamMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 3.2, 20, 1, true), beamMat);
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.55, 3.2, 32, 1, true), beamMat);
     beam.visible = false;
     world.add(beam);
     // v34 看得清的浮漂：放大、水面上一圈柔光（夜里也看得到）、头上一颗夜光漂、咬钩时冒一个大"❗"
@@ -428,8 +425,10 @@ export function createCast(ctx) {
     world.add(alert);
     const trail = Array.from({ length: 7 }, () => { const d = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex(), color: 0xffffff, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending })); d.visible = false; d.raycast = () => {}; world.add(d); return d; });
     return {
-      actor, rod, bob, line, lineGeo, glow, beam, beamMat, halo, lamp, alert, trail, hist: [], nibs: [],
+      actor, rod, bob, fline, drops, glow, beam, beamMat, halo, lamp, alert, trail, hist: [], nibs: [],
       state: "idle", caught: null, pull: null, atDock: false, local: false,
+      // v72 会动的量全走弹簧（fishfx.js）：竿的角度 / 弯度 / 侧弯、浮漂的位置 / 沉浮 / 歪斜、光的亮度、竿拿出来的大小
+      M: { ang: new Spring(ROD_REST, 8, 0.8), bend: new Spring(0, 22, 0.3), side: new Spring(0, 9, 0.6), bob: new Spring3(6, 1), dip: new Spring(0, 11, 0.25), tilt: new Spring(0, 9, 0.35), lean: new Spring(0, 9, 0.35), glow: new Spring(0, 7, 1), beam: new Spring(0, 7, 1), grow: new Spring(0, 11, 0.7) },
       // 码头只有 0.62 宽：两个人一前一后站（恐龙在最前面，小猫往回半步），各自偏一点
       stand: DOCK.tip.clone().addScaledVector(PERP, side * 0.17).addScaledVector(DOCK.dir, side > 0 ? 0 : -0.6),
       // v34：浮漂甩到画面正前方偏右的海面上（以前恐龙那根往画面左边甩，被人挡住/出画）。小猫站后半步，甩得更靠右，两根线不打架
@@ -444,13 +443,28 @@ export function createCast(ctx) {
     const who = sl.actor;
     const parts = who === "her" ? kitten : dino.parts();
     const arm = parts.arms[1];
+    sl.rodK = 1 / (who === "her" ? KITTEN_SCALE : dino.scale()) * 0.95;
+    if (sl.rod.root.parent === arm && sl.rod.root.visible) return; // 连着钓：竿一直在手里，不重新挂（重新挂会让动态合批重建一次，卡一下）
     arm.add(sl.rod.root);
     sl.rod.root.position.set(0.02, -0.18, 0.1);
+    sl.M.ang.set(ROD_REST); sl.M.bend.set(0); sl.M.side.set(0); sl.M.grow.set(0.05);
     sl.rod.root.rotation.set(ROD_REST, 0, 0);
-    sl.rod.root.scale.setScalar(1 / (who === "her" ? KITTEN_SCALE : dino.scale()) * 0.95);
+    sl.rod.root.scale.setScalar(sl.rodK * 0.05);
     sl.rod.root.visible = true;
   }
   function dropRod(sl) { sl.rod.root.removeFromParent(); sl.rod.root.visible = false; }
+  // v72 鱼的模型在等鱼的时候就先造好、着色器先编好；出水那一刻不再卡一下
+  function prepFish(sl, id) {
+    dropPrep(sl);
+    sl.prep = { id, it: null };
+    const p = sl.prep;
+    wait(0.45).then(() => {
+      if (sl.prep !== p) return;
+      p.it = buildFish(id, { toon, outlined });
+      if (ctx.precompile) ctx.precompile(p.it.root);
+    });
+  }
+  function dropPrep(sl) { if (sl.prep && sl.prep.it) disposeBuilt(sl.prep.it.root); sl.prep = null; }
 
   // 普通钓鱼：request() 一开始就发，返回最终结果 { catch, rarity, ... }。
   // 比赛（opts.derby）：浮漂落水时才调 request()，它返回 { bite: 毫秒, reel(react|null) → Promise<结果> }；
@@ -497,13 +511,16 @@ export function createCast(ctx) {
     await wait(0.3);
     // 甩竿
     sl.state = "casting";
-    sl.castT = T; sl.released = false; sl.hist.length = 0;
+    sl.water = sl.atPool ? sl.bobTo.y : SEA_Y;
+    sl.castT = T; sl.released = false; sl.landed = false; sl.hist.length = 0; sl.fight = null;
     sl.bob.root.scale.setScalar(sl.atPool ? 1.6 : 2.6);
     sl.rod.tip.getWorldPosition(sl.bobFrom); world.worldToLocal(sl.bobFrom);
-    sl.bob.root.visible = true; sl.line.visible = true;
-    await w(CAST_WIND + CAST_FLY);
-    W.splash(sl.bobTo, 1.1);
-    sl.landT = T; sl.nibs = [];
+    sl.M.bob.set(sl.bobFrom.clone().setY(sl.bobFrom.y - 0.2)); sl.M.dip.set(0); sl.M.tilt.set(0); sl.M.lean.set(0);
+    sl.bob.root.position.copy(sl.M.bob.x); sl.fline.reset();
+    sl.bob.root.visible = true;
+    await w(CAST_WIND + CAST_REL + CAST_FLY);
+    if (!sl.landed) sl.landT = T;
+    sl.nibs = [];
     sl.state = "waiting";
     let result, pulled = false;
     if (opts.derby) {
@@ -514,7 +531,6 @@ export function createCast(ctx) {
       await wait(c.bite / 1000);
       sl.state = "bite";
       sl.biteT = T;
-      W.splash(sl.bobTo, 1);
       const t0 = performance.now();
       if (sl.local) dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who, derby: true, ...screenOf(world.localToWorld(sl.bobTo.clone())) } }));
       pulled = await Promise.race([new Promise((r) => { sl.pull = () => r(true); }), wait(1.6).then(() => false)]);
@@ -525,11 +541,11 @@ export function createCast(ctx) {
       try { result = await res; } catch (e) { result = { error: e.message || "失败" }; }
       if (result.error) { await wait(0.8); await endFishing(sl, opts.stay); return result; }
       const biteIn = opts.biteIn != null ? opts.biteIn : 1.6 + Math.random() * 2.4;
+      if (result.catch) prepFish(sl, result.catch);
       planNibbles(sl, biteIn);
       await w(biteIn);
       sl.state = "bite";
       sl.biteT = T;
-      W.splash(sl.bobTo, 1);
       if (sl.local && !sl.abort) dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who, ...screenOf(world.localToWorld(sl.bobTo.clone())) } }));
       // 等"拉"：最多 2.2 秒，不拉也会自己拉上来（差点跑了）
       pulled = await Promise.race([new Promise((r) => { sl.pull = () => r(true); }), wait(opts.local === false ? 0.4 : 2.2).then(() => false), ab.then(() => false)]);
@@ -537,51 +553,61 @@ export function createCast(ctx) {
       // v33 稀有以上：拉住以后进入拉竿小游戏，赢了才算钓到；没拉 = 跑了
       if (result.pending && result.land) {
         let g = { ok: false, perfect: false };
-        if (pulled && opts.mini) { sl.state = "fight"; sl.biteT = T; try { g = await opts.mini(result); } catch (e) { g = { ok: false }; } }
+        if (pulled && opts.mini) { sl.state = "fight"; sl.biteT = T; try { g = await opts.mini(result, (st) => { sl.fight = st; }); } catch (e) { g = { ok: false }; } }
         try { result = await result.land(g.ok, g.perfect); } catch (e) { result = { error: e.message || "失败" }; }
         if (result.catch) pulled = true;
       }
     }
     if (result.error || !result.catch) { // 鱼跑了 / 出错
-      W.splash(sl.bobTo, 1.4);
+      splash(sl, sl.M.bob.x, 1.2, 10);
+      sl.M.dip.v += 1.6; // 线一松，浮漂弹起来晃两下
+      dropPrep(sl);
+      sl.landT = -9; sl.nibs = [];
       sl.state = "waiting";
       dispatchEvent(new CustomEvent("nest:fish-miss", { detail: { ...result, who: whoReal, derby: !!opts.derby, local: sl.local, ...screenOf(world.localToWorld(sl.bobTo.clone())) } }));
       await wait(0.6);
       await endFishing(sl, opts.stay);
       return result;
     }
+    const it = sl.prep && sl.prep.it && sl.prep.id === result.catch ? sl.prep.it : buildFish(result.catch, { toon, outlined });
+    if (sl.prep && sl.prep.it === it) sl.prep = null; else dropPrep(sl);
+    if (result.king) it.root.scale.multiplyScalar(2.2); // 鱼王：大一圈
+    const hh = world.worldToLocal(headOf(who === "her" ? kitten : dino.parts()));
+    const dst = hh.add(new THREE.Vector3(0, 0.9, 0)).lerp(sl.stand.clone().add(DOCK.dir.clone().multiplyScalar(0.6)).setY(1.6), 0.4);
+    sl.flight = catchFlight(it, { from: sl.M.bob.x, to: dst, water: sl.water });
+    sl.caught = it;
+    it.root.traverse((n) => { n.raycast = () => {}; });
+    world.add(it.root);
     sl.state = "reeling";
     sl.reelT = T;
-    const it = buildFish(result.catch, { toon, outlined });
-    if (result.king) it.root.scale.multiplyScalar(2.2); // 鱼王：大一圈
-    sl.caught = it;
-    it.root.position.copy(sl.bobTo);
-    world.add(it.root);
     const col = RARITY_COL[result.rarity] || 0xffffff;
     sl.glow.color.setHex(col); sl.beamMat.color.setHex(col);
-    W.splash(sl.bobTo, 1.6);
-    sl.bob.root.visible = false;
-    await wait(1.0);
+    splash(sl, sl.M.bob.x, 0.8, 0);
+    await wait(1.05);
     sl.state = "reveal";
     sl.revealT = T;
     if (result.rarity === "epic" || result.rarity === "legend") burst(stars, it.root.position.clone(), 10, 1.4);
     const at = screenOf(world.localToWorld(it.root.position.clone()));
     dispatchEvent(new CustomEvent("nest:fish-reveal", { detail: { ...result, quick: result.quick ?? pulled, derby: !!opts.derby, local: sl.local, ...at } }));
-    await wait(opts.derby ? 1.9 : result.rarity === "legend" ? 3.0 : result.rarity === "common" ? 1.5 : 2.2); // v33：快一点，钓完马上能再甩
-    // 鱼放回海里（以后在浅水区游）；其他东西"噗"一下收进背包
+    // v33：快一点，钓完马上能再甩；v72：看清楚了就能直接点"甩竿"，剩下的展示不用等（skipReveal）
+    await Promise.race([wait(opts.derby ? 1.9 : result.rarity === "legend" ? 3.0 : result.rarity === "common" ? 1.5 : 2.2), new Promise((r) => { sl.skip = r; })]);
+    sl.skip = null;
+    // 鱼一个小弧线跳回海里（以后在浅水区游）
     sl.state = "release";
     sl.relT = T;
-    await wait(0.5);
+    sl.flight.drop(T, sl.bobTo);
+    await wait(0.72);
     world.remove(it.root);
-    sl.caught = null;
+    disposeBuilt(it.root);
+    sl.caught = null; sl.flight = null;
     addSwimmer(result.catch);
     await endFishing(sl, opts.stay);
     return result;
   }
   async function endFishing(sl, stay) {
-    sl.line.visible = false; sl.bob.root.visible = false; sl.alert.visible = false;
+    sl.bob.root.visible = false; sl.alert.visible = false;
     for (const d of sl.trail) d.visible = false;
-    sl.glow.intensity = 0; sl.beam.visible = false;
+    dropPrep(sl); sl.skip = null;
     if (stay) { sl.state = "idle"; return; } // 比赛：竿还拿着，人留在码头
     sl.abort = false;
     dropRod(sl);
@@ -656,109 +682,126 @@ export function createCast(ctx) {
       }
     }
   }
+  // v72 展示渔获时提前结束（至少看 0.7 秒）：玩家已经点了"再甩一竿"
+  const revealing = () => slotList.find((sl) => sl.local && sl.state === "reveal" && sl.skip && T - sl.revealT > 0.7);
+  function skipReveal() { const sl = revealing(); if (!sl) return false; sl.skip(); return true; }
+  // 一圈水纹 + 几颗水珠
+  function splash(sl, p, big, n = 0, up = 1.6) {
+    const y = sl.water ?? SEA_Y;
+    W.splash(p, sl.atPool ? big * 0.5 : big, y);
+    if (n) sl.drops.burst(new THREE.Vector3(p.x, y + 0.03, p.z), n, sl.atPool ? up * 0.7 : up, sl.atPool ? 0.4 : 0.75);
+  }
   function pull() { for (const sl of slotList) if (sl.pull && sl.local) { sl.pull(); return true; } return false; }
 
-  function updateSlot(sl, t, cameraLocal) {
-    if (sl.state === "idle" || sl.state === "walking") return;
-    const { rod, bob, line, lineGeo, glow, beam, beamMat, bobFrom, bobTo } = sl;
-    const tip = rod.tip.getWorldPosition(new THREE.Vector3()); world.worldToLocal(tip);
-    const hh = world.worldToLocal(headOf(sl.actor === "her" ? kitten : dino.parts()));
-    const { halo, lamp, alert, trail, hist } = sl;
+  const tipP = new THREE.Vector3(), topP = new THREE.Vector3(), aimP = new THREE.Vector3(), mouthP = new THREE.Vector3(), tmpA = new THREE.Vector3();
+  function updateSlot(sl, t, cameraLocal, dt) {
+    const { rod, bob, M, bobTo, halo, lamp, trail, hist, glow, beam, beamMat } = sl, st = sl.state, water = sl.water ?? SEA_Y;
+    sl.drops.update(dt, water);
+    if (!rod.root.visible) { // 没拿着竿：线、光都收干净
+      sl.fline.line.visible = false; glow.intensity = 0; beam.visible = false; M.glow.set(0); M.beam.set(0);
+      return;
+    }
+    rod.root.scale.setScalar(sl.rodK * Math.max(0.05, M.grow.to(1, dt)));
+    rod.tip.getWorldPosition(tipP); world.worldToLocal(tipP);
     const ct = t - sl.castT;
-    if (sl.state === "casting" && ct < CAST_WIND) { // 蓄力：竿往后举过头顶，浮漂吊在竿尖下面晃
-      const k = ct / CAST_WIND;
-      rod.root.rotation.x = ROD_REST - 1.55 * (1 - Math.pow(1 - k, 2));
-      bob.root.position.copy(tip).y -= 0.18;
-      bob.float.rotation.set(0, 0, 0);
-    } else if (sl.state === "casting") { // 一甩：竿猛地往前压，浮漂划高弧线飞出去，后面拖一串小光点
-      if (!sl.released) { sl.released = true; bobFrom.copy(tip); }
-      const k = Math.min(1, (ct - CAST_WIND) / CAST_FLY), e = 1 - Math.pow(1 - k, 1.6);
-      const kr = Math.min(1, (ct - CAST_WIND) / 0.22);
-      rod.root.rotation.x = ROD_REST - 1.55 + (1.55 + 0.35) * (1 - Math.pow(1 - kr, 3)) - 0.35 * Math.max(0, (ct - CAST_WIND - 0.22) / (CAST_FLY - 0.22));
-      bob.root.position.lerpVectors(bobFrom, bobTo, e);
-      bob.root.position.y = lerp(bobFrom.y, SEA_Y, e) + Math.sin(e * Math.PI) * 1.5;
-      bob.float.rotation.x = -e * 6;
-    } else if (sl.state === "waiting") {
-      const lt = t - (sl.landT || 0);
-      bob.root.position.copy(bobTo); bobberIdle(bob, t);
-      if (lt < 0.6) { const b = Math.sin(Math.min(1, lt / 0.6) * Math.PI * 2.5) * (1 - lt / 0.6); bob.float.position.y -= 0.07 * b; } // 落水先沉一下再弹起来
+    // 每个状态只定"目标"：竿的角度 a（快慢 aw / 阻尼 az）、受力的弯度 load、侧弯 side、线的松紧 slack
+    let a = ROD_REST + Math.sin(t * 1.3) * 0.02, aw = 7, az = 0.85, load = 0.05 + Math.sin(t * 1.3 + 1) * 0.015, side = 0, slack = 0.07, dip = 0, dw = 11, dz = 0.25, tilt = Math.sin(t * 1.3) * 0.08, lean = Math.sin(t * 1.7) * 0.06, spin = 0;
+    let lineOn = false, light = 0, bobAt = null;
+    if (st === "casting") {
+      lineOn = true; tilt = lean = 0;
+      if (ct < CAST_WIND) { a = ROD_REST - 1.5; aw = 12; az = 1; slack = 0; } // 蓄力：竿往后举过头顶
+      else if (ct < CAST_WIND + 0.3) { a = ROD_REST + 0.34; aw = 23; az = 0.62; slack = 0.02; } // 一甩
+      else { a = ROD_REST + 0.05; aw = 7; az = 0.7; slack = 0.05; }
+      if (ct < CAST_WIND + CAST_REL) M.bob.to(aimP.copy(tipP).setY(tipP.y - 0.2), dt, 17, 0.4); // 浮漂吊在竿尖下面，跟着荡
+      else {
+        if (!sl.released) { sl.released = true; sl.relAt = t; sl.bobFrom.copy(M.bob.x); }
+        const f = sl.bobFrom, k = Math.min(1, (t - sl.relAt) / CAST_FLY), e = k * (1.22 - 0.22 * k);
+        aimP.lerpVectors(f, bobTo, e); aimP.y = lerp(f.y, water, k) + (sl.atPool ? 0.7 : 1.25) * 4 * k * (1 - k) * 0.9;
+        M.bob.set(aimP); spin = -Math.PI * 2 * smooth01(k);
+        if (k >= 1 && !sl.landed) { sl.landed = true; sl.landT = t; M.dip.v = -1.5; splash(sl, bobTo, 1.1, 12, 1.5); }
+      }
+      if (sl.landed) dw = 10;
+    } else if (st === "waiting") {
+      lineOn = true; bobAt = bobTo;
+      const calm = clamp01((t - (sl.landT || 0)) / 1.6);
+      dip = Math.sin(t * 2) * 0.011 * calm; dw = 10; dz = 0.2;
       while (sl.nibs.length && t > sl.nibs[0] + 0.45) sl.nibs.shift();
       const nb = sl.nibs.length && t >= sl.nibs[0] ? (t - sl.nibs[0]) / 0.45 : -1;
-      if (nb >= 0) { // 试探：轻轻往下点一下
-        if (!sl.nibFx) { sl.nibFx = true; W.splash(bobTo, 0.35); }
-        bob.float.position.y -= 0.045 * Math.sin(Math.min(1, nb / 0.5) * Math.PI);
-        bob.float.rotation.z += Math.sin(nb * 40) * 0.12 * (1 - nb);
-      } else sl.nibFx = false;
-      rod.root.rotation.x = ROD_REST + Math.sin(t * 1.3) * 0.03 + (nb >= 0 ? 0.05 * Math.sin(nb * Math.PI) : 0);
-    }
-    else if (sl.state === "bite") {
+      if (nb >= 0) { // 试探：轻轻往下点一下，竿梢跟着点一下
+        if (sl.nibFx !== sl.nibs[0]) { sl.nibFx = sl.nibs[0]; M.dip.v -= 0.75; M.lean.v += (Math.random() - 0.5) * 5; splash(sl, bobTo, 0.35); }
+        if (nb < 0.4) load += 0.16;
+      }
+    } else if (st === "bite") {
       // v35 咬钩：不变色，靠动作——浮漂被一下一下猛拽到水下、被鱼往外拖着走，每拽一下溅水、鱼线绷直、竿尖往下点
       const bt = t - sl.biteT, per = 0.7, n = Math.floor(bt / per), p = (bt % per) / per;
-      if (n !== sl.biteN) { sl.biteN = n; W.splash(bob.root.position, n === 0 ? 1.1 : 0.6); if (!sl.dragDir || n === 0) sl.dragDir = DOCK.dir.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 1.6); }
-      const drag = Math.min(1, bt / 1.6), dk = drag * drag * (3 - 2 * drag);
-      bob.root.position.copy(bobTo).addScaledVector(sl.dragDir, 0.35 * dk).addScaledVector(PERP, Math.sin(bt * 7) * 0.03);
-      bobberBite(bob, bt);
-      const under = p < 0.15 ? p / 0.15 : p < 0.35 ? 1 : Math.max(0, 1 - (p - 0.35) / 0.15); // 猛地沉下去 → 在水下顿一下 → 弹回来
-      const pop = p > 0.5 && p < 0.9 ? Math.sin(((p - 0.5) / 0.4) * Math.PI) * 0.03 : 0;
-      bob.float.position.y = 0.012 - 0.19 * Math.pow(under, 0.7) + pop;
-      bob.float.rotation.x = -0.5 * under + Math.sin(t * 21) * 0.08; bob.float.rotation.z = Math.sin(t * 17) * 0.15 * (1 - under);
-      rod.root.rotation.x = ROD_REST + 0.12 + 0.22 * under + Math.sin(t * 25) * 0.04;
-    }
-    else if (sl.state === "fight") { // v33 拉竿小游戏中：竿压弯、浮漂被鱼拖着左右乱窜
-      bob.root.position.copy(bobTo).addScaledVector(PERP, Math.sin(t * 2.3) * 0.35 + Math.sin(t * 5.1) * 0.1).addScaledVector(DOCK.dir, Math.sin(t * 1.7) * 0.2);
-      bobberBite(bob, t - sl.biteT);
-      rod.root.rotation.x = ROD_REST + 0.45 + Math.sin(t * 9) * 0.06;
-    }
-    else if (sl.state === "reeling" && sl.caught) {
-      const k = Math.min(1, (t - sl.reelT) / 1.0);
-      rod.root.rotation.x = ROD_REST - Math.sin(k * Math.PI * 0.5) * 0.9;
-      const dst = hh.clone().add(new THREE.Vector3(0, 0.9, 0)).lerp(sl.stand.clone().add(DOCK.dir.clone().multiplyScalar(0.6)).setY(1.6), 0.4);
-      sl.caught.root.position.lerpVectors(bobTo, dst, k * k * (3 - 2 * k));
-      sl.caught.root.position.y += Math.sin(k * Math.PI) * 1.2;
-      sl.caught.root.rotation.y = t * 6;
-      swim(sl.caught, t, 3);
-      glow.position.copy(sl.caught.root.position); glow.intensity = 3 * k;
-    } else if ((sl.state === "reveal" || sl.state === "release") && sl.caught) {
-      const c = sl.caught.root;
-      if (sl.state === "reveal") {
-        c.position.y += Math.sin(t * 2.5) * 0.002;
-        c.rotation.y = lerpAngle(c.rotation.y % (Math.PI * 2), Math.atan2(cameraLocal.x - c.position.x, cameraLocal.z - c.position.z), 0.08); // 侧面朝镜头
-        const k = Math.min(1, (t - sl.revealT) / 0.6);
-        c.scale.setScalar(1 + Math.sin(k * Math.PI) * 0.4 + 0.3 * k);
-        if (sl.caught.openLid) sl.caught.openLid(Math.min(1, (t - sl.revealT) / 0.8));
-        if (sl.caught.puff) sl.caught.puff(Math.min(1, (t - sl.revealT) / 0.5));
-        beam.visible = true;
-        beam.position.set(c.position.x, c.position.y - 0.4, c.position.z);
-        beamMat.opacity = 0.35 * k;
-        swim(sl.caught, t, 1.5);
-      } else {
-        const k = Math.min(1, (t - sl.relT) / 0.9);
-        c.position.lerp(bobTo.clone().setY(SEA_Y - 0.3), k * 0.25);
-        c.scale.setScalar(Math.max(0.01, 1.3 * (1 - k)));
-        beamMat.opacity = 0.35 * (1 - k);
-        glow.intensity = 3 * (1 - k);
-        if (k >= 1) W.splash(bobTo, 1);
+      if (n !== sl.biteN || sl.biteOf !== sl.biteT) {
+        if (sl.biteOf !== sl.biteT) sl.dragDir = DOCK.dir.clone().applyAxisAngle(UP, (Math.random() - 0.5) * 1.6);
+        sl.biteN = n; sl.biteOf = sl.biteT;
+        splash(sl, M.bob.x, n === 0 ? 1.1 : 0.6, n === 0 ? 9 : 4, 1.3);
       }
-      glow.position.copy(c.position);
+      const down = p < 0.36;
+      lineOn = true; slack = 0.004;
+      bobAt = aimP.copy(bobTo).addScaledVector(sl.dragDir, (sl.atPool ? 0.12 : 0.38) * smooth01(bt / 1.6)).addScaledVector(PERP, Math.sin(bt * 7) * 0.03);
+      dip = down ? -0.19 : 0.015; dw = down ? 26 : 17; dz = down ? 0.9 : 0.42;
+      tilt = down ? 0.1 : Math.sin(t * 15) * 0.14; lean = down ? -0.5 : 0;
+      a = ROD_REST + 0.12 + (down ? 0.16 : 0); aw = 15; az = 0.6; load = down ? 0.75 : 0.28;
+    } else if (st === "fight") {
+      // v33 拉竿小游戏：v72 起岛上演的就是小游戏里的真实情况——鱼往上窜浮漂就往一边跑、进度越高离岸越近、按住时竿往后扬
+      const g = sl.fight || { f: 0.5 + 0.3 * Math.sin(t * 2.3), v: 0, p: 0.3, hold: false, on: true };
+      const wide = sl.atPool ? 0.28 : 1.5, near = sl.atPool ? 0.12 : 1.15;
+      bobAt = aimP.copy(bobTo).addScaledVector(PERP, (g.f - 0.5) * wide + Math.sin(t * 3.1) * 0.05).addScaledVector(DOCK.dir, -near * smooth01(g.p) + Math.sin(t * 1.7) * 0.06);
+      lineOn = true; slack = g.on ? 0.002 : 0.03; dip = -0.07 + Math.sin(t * 8) * 0.03; dw = 16; dz = 0.5;
+      tilt = -(g.f - 0.5) * 0.8; lean = -0.25;
+      a = ROD_REST + 0.2 - (g.hold ? 0.42 : 0); aw = 8; az = 0.75;
+      load = (g.on ? 1.0 : 0.6) + Math.min(0.35, Math.abs(g.v) * 0.3) + Math.sin(t * 11) * 0.05; side = -(g.f - 0.5) * 0.9;
+      if (g.hold) rod.handle.rotation.z -= dt * 16;
+      if (t > (sl.nextSp || 0)) { sl.nextSp = t + 0.4 + Math.random() * 0.4; splash(sl, M.bob.x, 0.6, 4, 1.2); }
+    } else if (sl.caught && sl.flight) {
+      const ev = sl.flight.update(t, dt, cameraLocal), c = sl.caught.root, k = clamp01((t - sl.reelT) / 0.9);
+      if (ev.out) { bob.root.visible = false; splash(sl, sl.M.bob.x, 1.6, 22, 2.6); }
+      if (ev.splash) splash(sl, bobTo, 1.2, 14, 1.8);
+      if (st === "reeling" && k < 1 && Math.floor(t * 14) !== sl.dripN) { sl.dripN = Math.floor(t * 14); sl.drops.burst(c.position, 1, 0.3, 0.25); } // 身上往下滴水
+      swim(sl.caught, t, 2.1 - 0.9 * smooth01((t - sl.reelT) / 1.6));
+      if (st === "reeling") { lineOn = k < 0.92; slack = 0.01; a = ROD_REST - 0.85; aw = 8; az = 0.7; load = 0.9 * (1 - smooth01(k)); rod.handle.rotation.z -= dt * 20; light = 1; dip = -0.25; dw = 14; dz = 0.9; }
+      else if (st === "reveal") {
+        a = ROD_REST - 0.35; aw = 5; light = 1;
+        if (sl.caught.openLid) sl.caught.openLid(smooth01((t - sl.revealT) / 0.9));
+        if (sl.caught.puff) sl.caught.puff(smooth01((t - sl.revealT) / 0.6));
+      }
+      // 光打在鱼朝镜头的上方，隔开一段：贴着鱼放会把花纹全照白（以前锦鲤的红斑就看不见）
+      glow.position.copy(c.position); if (cameraLocal) { tmpA.subVectors(cameraLocal, c.position).setLength(0.7); glow.position.add(tmpA); } glow.position.y += 0.7;
+      beam.position.set(c.position.x, c.position.y - 0.4, c.position.z);
     }
-    // v34 柔光 / 夜光漂 / ❗ / 甩竿拖尾
-    const flying = sl.state === "casting";
+
+    // 竿：角度走弹簧；弯度 = 受力 + 甩动的惯性（竿梢总是慢半拍，停下来还会抖两下）
+    M.ang.to(a, dt, aw, az);
+    M.bend.to(load - Math.max(-0.9, Math.min(0.9, M.ang.v * 0.055)), dt, 24, 0.26);
+    M.side.to(side, dt);
+    rod.root.rotation.x = M.ang.x;
+    rod.setBend(M.bend.x, M.side.x);
+    rod.root.updateWorldMatrix(true, true);
+    rod.tip.getWorldPosition(tipP); world.worldToLocal(tipP);
+
+    // 浮漂
+    if (bobAt) M.bob.to(bobAt, dt, st === "fight" ? 5 : 8, 1);
+    M.dip.to(dip, dt, dw, dz); M.tilt.to(tilt, dt); M.lean.to(lean, dt);
+    if (bob.root.visible) {
+      bob.root.position.copy(M.bob.x);
+      if (st !== "casting" || sl.landed) bob.root.position.y = water;
+      bob.float.position.y = 0.012 + M.dip.x;
+      bob.float.rotation.set(M.lean.x + spin, 0, M.tilt.x);
+      bob.ripple.visible = st !== "casting";
+      if (bob.ripple.visible) {
+        const rp = st === "waiting" ? ((t - (sl.landT || 0)) * 0.35) % 1 : ((t - sl.biteT) / 0.7) % 1, big = st === "waiting" ? 1.6 : 2.4, q = Math.max(0, rp);
+        bob.ripple.scale.setScalar(0.8 + big * (1 - (1 - q) * (1 - q))); bob.ripple.material.opacity = 0.5 * (1 - q) * Math.min(1, q * 8);
+      }
+    }
+    // v34 柔光 / 夜光漂 / 甩竿拖尾。柔光只是让人找得到浮漂（夜里尤其），不拿它报信号：咬钩时被搅散一点，不变色
+    const flying = st === "casting" && !sl.landed, pulse = 0.5 + 0.5 * Math.sin(t * 2.2), biting = st === "bite" || st === "fight";
     halo.visible = !flying;
-    if (!flying) {
-      // 柔光只是让人找得到浮漂（夜里尤其），不拿它报信号：咬钩时被搅散一点，不变色
-      const biting = sl.state === "bite" || sl.state === "fight";
-      const pulse = 0.5 + 0.5 * Math.sin(t * 2.2);
-      halo.material.opacity = biting ? 0.22 : 0.32 + 0.18 * pulse;
-      halo.scale.setScalar(biting ? 1.3 : 1 + 0.1 * pulse);
-    }
+    halo.material.opacity += ((flying ? 0 : biting ? 0.22 : 0.32 + 0.18 * pulse) - halo.material.opacity) * (1 - Math.exp(-dt * 8));
+    halo.scale.setScalar(halo.scale.x + ((biting ? 1.3 : 1 + 0.1 * pulse) - halo.scale.x) * (1 - Math.exp(-dt * 8)));
     lamp.material.opacity = 0.75 + 0.25 * Math.sin(t * 3);
-    const showAlert = false; // v35：浮漂上不再冒红色❗，咬钩靠浮漂动作 + 右下角按钮变红
-    alert.visible = showAlert;
-    if (showAlert) {
-      const k = Math.min(1, (t - sl.biteT) / 0.25), s = (sl.atPool ? 0.42 : 0.75) * (k < 1 ? 0.3 + 0.95 * Math.sin(k * Math.PI * 0.6) / Math.sin(Math.PI * 0.6) : 1 + 0.06 * Math.sin(t * 16));
-      alert.scale.setScalar(s);
-      alert.position.copy(bobTo).y += (sl.atPool ? 0.38 : 0.7) + 0.04 * Math.sin(t * 9);
-    }
     if (flying && sl.released) { hist.unshift(bob.root.position.clone()); if (hist.length > trail.length * 2) hist.pop(); }
     else if (hist.length) hist.pop();
     trail.forEach((d, i) => {
@@ -766,16 +809,15 @@ export function createCast(ctx) {
       d.visible = !!h;
       if (h) { d.position.copy(h); d.scale.setScalar(0.12 * (1 - i / trail.length)); d.material.opacity = 0.7 * (1 - i / trail.length); }
     });
-    // 鱼线：竿尖垂到浮漂，中间往下坠
-    const end = sl.caught && sl.state !== "reveal" && sl.state !== "release" ? sl.caught.root.position : world.worldToLocal(bob.top.getWorldPosition(new THREE.Vector3()));
-    const pts = lineGeo.attributes.position;
-    for (let i = 0; i < 12; i++) {
-      const k = i / 11;
-      const sag = sl.state === "casting" || sl.state === "bite" || sl.state === "fight" ? 0 : Math.sin(k * Math.PI) * 0.3;
-      pts.setXYZ(i, lerp(tip.x, end.x, k), lerp(tip.y, end.y, k) - sag, lerp(tip.z, end.z, k));
-    }
-    pts.needsUpdate = true;
-    line.visible = sl.state !== "reveal" && sl.state !== "release";
+    // 光
+    glow.intensity = 0.4 * M.glow.to(light, dt); beamMat.opacity = 0.16 * M.beam.to(st === "reveal" ? 1 : 0, dt); beam.visible = beamMat.opacity > 0.004;
+    // 鱼线：竿梢 → 浮漂（出水时 → 鱼嘴）
+    if (sl.caught && bob.root.visible === false) {
+      const c = sl.caught.root;
+      c.updateWorldMatrix(true, false); mouthP.set(sl.caught.swims ? 0.24 : 0, sl.caught.swims ? 0 : 0.2, 0); c.localToWorld(mouthP); world.worldToLocal(mouthP);
+      sl.lineEnd = mouthP;
+    } else if (bob.root.visible) { bob.root.updateWorldMatrix(true, true); world.worldToLocal(bob.top.getWorldPosition(topP)); sl.lineEnd = topP; }
+    if (sl.lineEnd) sl.fline.update(tipP, sl.lineEnd, { show: lineOn, slack, floor: water + 0.015, wind: slack > 0.03 ? 0.035 : 0 }, t, dt);
   }
 
   /* ------------------------------------------------------------ 浅水区游泳的鱼（钓到过的鱼都会在这里） */
@@ -969,7 +1011,7 @@ export function createCast(ctx) {
     }
 
     // ---- 钓鱼
-    for (const sl of slotList) updateSlot(sl, t, cameraLocal);
+    for (const sl of slotList) updateSlot(sl, t, cameraLocal, dt);
     walkAwayTick();
 
     // ---- 浅水区的鱼
@@ -1003,7 +1045,7 @@ export function createCast(ctx) {
   }
 
   return {
-    update, play, setState, fish, pull, setBook, walkHer, steerHer, herFree, placeHer, herWalking: () => her.walking, leaveDock, setKing, localSpot, localBusy, leaveLocal, fishFocus,
+    update, play, setState, fish, pull, setBook, walkHer, steerHer, herFree, placeHer, herWalking: () => her.walking, leaveDock, setKing, localSpot, localBusy, leaveLocal, skipReveal, revealing: () => !!revealing(), fishFocus,
     // 小游戏用：让小猫走到某处（返回到达的 promise）/ 朝向某处
     herGo: (p) => { getUp(); manualUntil = T + 25; her.face = null; return move(her, p, 1.6); },
     herFace: (fn) => { her.face = fn; },

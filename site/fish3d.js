@@ -58,7 +58,11 @@ function shared() {
   return SH;
 }
 
-const ell = (rx, ry, rz, ws = 16, hs = 12) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz);
+// v72 细节倍数：拿在手里 / 图鉴里的模型球面分得更细，近看轮廓不是折线；海里游的小鱼还是 1
+let DT = 1;
+export function setFishDetail(k) { DT = k; }
+const sg = (n) => Math.round(n * DT);
+const ell = (rx, ry, rz, ws = 16, hs = 12) => new THREE.SphereGeometry(1, sg(ws), sg(hs)).scale(rx, ry, rz);
 
 // 单位球 → 前胖后瘦的椭球（x<0 那半收窄），法线按椭球近似重算，没有接缝
 function eggify(g, rx, ry, rz, taper) {
@@ -72,13 +76,13 @@ function eggify(g, rx, ry, rz, taper) {
   }
   return g;
 }
-const egg = (rx, ry, rz, taper = 0.35, ws = 20, hs = 14) => eggify(new THREE.SphereGeometry(1, ws, hs), rx, ry, rz, taper);
+const egg = (rx, ry, rz, taper = 0.35, ws = 20, hs = 14) => eggify(new THREE.SphereGeometry(1, sg(ws), sg(hs)), rx, ry, rz, taper);
 // 单位球的下半片（肚皮）：theta 从 from·π 到 π
-const capGeo = (from = 0.6, ws = 20) => new THREE.SphereGeometry(1, ws, 5, 0, Math.PI * 2, Math.PI * from, Math.PI * (1 - from));
+const capGeo = (from = 0.6, ws = 20) => new THREE.SphereGeometry(1, sg(ws), sg(5), 0, Math.PI * 2, Math.PI * from, Math.PI * (1 - from));
 // 单位球上 x ∈ [xa, xb] 的一圈（条纹）
 function bandGeo(xa, xb, ws = 20) {
   const t0 = Math.acos(Math.min(1, xb)), t1 = Math.acos(Math.max(-1, xa));
-  return new THREE.SphereGeometry(1, ws, 3, 0, Math.PI * 2, t0, t1 - t0).rotateZ(-Math.PI / 2);
+  return new THREE.SphereGeometry(1, sg(ws), sg(3), 0, Math.PI * 2, t0, t1 - t0).rotateZ(-Math.PI / 2);
 }
 
 // 椭球侧面上的点：fx / fy 是相对半径的坐标，s = ±1 选 +z / -z 那面
@@ -126,6 +130,7 @@ function smile(r, tube = 0.006, arc = Math.PI) {
 // 一条渐细的管子（触手、须、海草）
 function taperTube(pts, r0, r1, tub = 10, rad = 6) {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)));
+  tub = sg(tub); rad = sg(rad);
   const g = new THREE.TubeGeometry(curve, tub, 1, rad, false);
   const p = g.attributes.position, c = V(), v = V();
   for (let j = 0; j <= tub; j++) {
@@ -1041,7 +1046,12 @@ export function buildCatch(id, { toon, outlined }) {
 // 游泳：尾巴摆 + 身体反向轻摇 + 鳍扇动。物件（kind: "item"）什么都不做。
 export function swim(o, t, speed = 1) {
   if (!o || !o.swims) return;
-  const w = t * speed;
+  // v72 相位按"走过的时间 × 速度"累加：中途换速度（出水猛甩 → 慢慢游）不会突然跳一下
+  const dt = o._t == null ? -1 : t - o._t;
+  o._w = dt < 0 || dt > 0.5 ? t * speed : o._w + dt * speed;
+  o._t = t;
+  const w = o._w;
+  if (o.wave) { o.wave.x = w * 9 * (o.waveK ?? 1); o.wave.y = o.waveAmp * (o.veil ?? 1) * (o.vigor ?? 1); }
   if (o.tail) o.tail.rotation[o.tailAxis || "y"] = Math.sin(w * 9) * (o.tailAmp ?? 0.45);
   const ax = o.swayAxis || "y";
   o.sway.rotation[ax] = Math.sin(w * 9 - 1.3) * 0.08 * (o.swayAmp ?? 1);
@@ -1103,28 +1113,37 @@ export function buildRod({ toon, outlined }) {
   reel.add(arm, spool, cap, handle);
   root.add(reel);
   // 竿身：白色，带浅蓝缠线，导环在 +x 一侧
-  const len = 0.76;
-  const blank = mk(new THREE.CylinderGeometry(0.008, 0.017, len, 8), 0xfff8ee, 0.007);
-  blank.position.y = 0.34 + len / 2;
-  root.add(blank);
+  // v72 竿身分 10 节、一节套一节，setBend(k) 让它像真鱼竿一样越往竿梢弯得越厉害（每节都是刚体，合批照常）
+  const len = 0.76, N = 10, seg = len / N, rAt = (f) => lerp(0.017, 0.007, f), joints = [];
+  let par = root;
+  for (let i = 0; i < N; i++) {
+    const j = new THREE.Group();
+    j.position.y = i ? seg : 0.34;
+    par.add(j); joints.push(j); par = j;
+    const m = mk(new THREE.CylinderGeometry(rAt((i + 1) / N), rAt(i / N), seg * 1.06, 10), 0xfff8ee, 0.007);
+    m.position.y = seg / 2;
+    j.add(m);
+  }
   for (const f of [0.08, 0.36, 0.62, 0.86]) {
-    const y = 0.34 + len * f, r = lerp(0.017, 0.008, f);
-    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.003, r + 0.003, 0.018, 8), toon(0x8fc7ff));
+    const i = Math.min(N - 1, Math.floor(f * N)), y = (f * N - i) * seg, r = rAt(f);
+    const wrap = new THREE.Mesh(new THREE.CylinderGeometry(r + 0.003, r + 0.003, 0.018, 10), toon(0x8fc7ff));
     wrap.position.y = y;
-    root.add(wrap);
-    const g = new THREE.Mesh(new THREE.TorusGeometry(0.012 * (1 - f * 0.4), 0.003, 4, 10), toon(0xd8dde8));
+    const g = new THREE.Mesh(new THREE.TorusGeometry(0.012 * (1 - f * 0.4), 0.003, 5, 14), toon(0xd8dde8));
     g.rotation.y = Math.PI / 2;
     g.position.set(r + 0.012, y, 0);
-    root.add(g);
+    joints[i].add(wrap, g);
   }
-  const tipBall = mk(new THREE.SphereGeometry(0.014, 10, 8), 0xff6b7a, 0.005);
-  tipBall.position.y = 0.34 + len;
-  root.add(tipBall);
+  const tipBall = mk(new THREE.SphereGeometry(0.014, 12, 9), 0xff6b7a, 0.005);
+  tipBall.position.y = seg;
+  par.add(tipBall);
   const tip = new THREE.Object3D();
-  tip.position.y = 0.34 + len + 0.01;
-  root.add(tip);
+  tip.position.y = seg + 0.01;
+  par.add(tip);
   root.traverse((n) => { n.userData.what = "rod"; });
-  return { root, tip, reel, handle, length: tip.position.y };
+  const WS = N * (N + 1) / 2;
+  // k = 竿梢总共弯多少弧度（往前 / 往下为正），side = 往旁边
+  const setBend = (k, side = 0) => { for (let i = 0; i < N; i++) { const w = (i + 1) / WS; joints[i].rotation.x = k * w; joints[i].rotation.z = side * w; } };
+  return { root, tip, reel, handle, setBend, length: 0.34 + len + 0.01 };
 }
 
 /* ---------------------------------------------------------------- bobber */
@@ -1134,9 +1153,9 @@ export function buildBobber({ toon, outlined }) {
   const float = new THREE.Group();
   root.add(float);
   const r = 0.06;
-  const red = outlined(new THREE.Mesh(new THREE.SphereGeometry(r, 18, 9, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff5d5d)), 0.008);
-  const white = outlined(new THREE.Mesh(new THREE.SphereGeometry(r, 18, 9, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), toon(0xffffff)), 0.008);
-  const band = new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.007, 5, 22), toon(0xfff0c8));
+  const red = outlined(new THREE.Mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2), toon(0xff5d5d)), 0.008);
+  const white = outlined(new THREE.Mesh(new THREE.SphereGeometry(r, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), toon(0xffffff)), 0.008);
+  const band = new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.007, 8, 32), toon(0xfff0c8));
   band.rotation.x = Math.PI / 2;
   const stem = outlined(new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.011, 0.05, 8), toon(0xff5d5d)), 0.005);
   stem.position.y = r + 0.02;
@@ -1155,7 +1174,7 @@ export function buildBobber({ toon, outlined }) {
   float.add(top);
   // 水波
   const ripMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5, depthWrite: false });
-  const ripple = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.09, 28), ripMat);
+  const ripple = new THREE.Mesh(new THREE.RingGeometry(0.075, 0.09, 48), ripMat);
   ripple.rotation.x = -Math.PI / 2;
   ripple.position.y = 0.002;
   ripple.raycast = () => {};

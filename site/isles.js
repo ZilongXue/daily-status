@@ -7,9 +7,12 @@
 //   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=70";
-import { buildNav } from "./navgrid.js?v=70";
-import { ISLES } from "./lifedata.js?v=70";
+import { buildFarIsland } from "./events3d.js?v=72";
+import { buildNav } from "./navgrid.js?v=72";
+import { ISLES } from "./lifedata.js?v=72";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=72";
+import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=72";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=72";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
@@ -406,7 +409,8 @@ export function createIsle(kind, ctx) {
       if (d < 0.05) { p.target = null; p.path = null; if (p.onArrive) { const f = p.onArrive; p.onArrive = null; f(); } }
       else { walking = true; r.position.addScaledVector(tmp.normalize(), Math.min(d, dt * p.speed)); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.2); }
     }
-    if (!walking && cam) { tmp.subVectors(cam, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.04); }
+    if (!walking && p.look) { tmp.subVectors(p.look, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 1 - Math.exp(-dt * 10)); }
+    else if (!walking && cam) { tmp.subVectors(cam, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.04); }
     if (nav.ready()) r.position.y += (nav.groundY(r.position.x, r.position.z) - r.position.y) * Math.min(1, dt * 14);
     const b = p.m.body;
     if (b) { b.position.y = walking && !p.m.rig ? Math.abs(Math.sin(t * 11)) * 0.12 : 0; b.rotation.z = walking ? (p.m.rig ? 0 : Math.sin(t * 11) * 0.08) : Math.sin(t * 1.8) * 0.04; }
@@ -415,27 +419,115 @@ export function createIsle(kind, ctx) {
   const headOf = (p) => { const h = p.m.head ? p.m.head.getWorldPosition(new THREE.Vector3()) : p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.9, 0)); return h.add(new THREE.Vector3(0, 0.25, 0)); };
 
   /* ---------------- 钓鱼：码头尽头，浮漂落在前面的海里 */
-  const bob = mk(new THREE.SphereGeometry(0.09, 10, 8), 0xff6b6b, 0.012);
-  bob.visible = false; root.add(bob);
+  // v72：和主岛一样有鱼竿、鱼线、浮漂和出水的鱼（以前只有一颗红球，咬钩时看不出动静，钓到了也看不见鱼）
   const BOB_AT = land.BOB_AT ? land.BOB_AT.clone() : PIER_TIP.clone().add(new THREE.Vector3(0, 0, 1.5)).setY(SEA_Y + 0.03);
+  const rod = buildRod({ toon, outlined }), bob = buildBobber({ toon, outlined }), fline = buildLine(root), drops = buildDrops(root, dropTex());
+  bob.root.visible = false; bob.root.scale.setScalar(1.7); root.add(bob.root);
+  const REST = 1.0, M = { ang: new Spring(REST, 8, 0.8), bend: new Spring(0, 24, 0.26), grow: new Spring(0, 11, 0.7), bob: new Spring3(8, 1), dip: new Spring(0, 11, 0.25), tilt: new Spring(0, 9, 0.35) };
+  const F = { st: "off", at: 0, from: new THREE.Vector3(), rel: null, landed: false, it: null, flight: null };
+  const tipP = new THREE.Vector3(), endP = new THREE.Vector3(), aimP = new THREE.Vector3();
   let pullFn = null, T = 0;
   const waitS = (s) => new Promise((r) => setTimeout(r, s * 1000));
+  const phase = (st) => { F.st = st; F.at = T; };
+  function dropTex() {
+    const c = document.createElement("canvas"); c.width = c.height = 32;
+    const g = c.getContext("2d"), gr = g.createRadialGradient(16, 16, 0, 16, 16, 16);
+    gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.5, "rgba(255,255,255,.7)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gr; g.fillRect(0, 0, 32, 32);
+    return new THREE.CanvasTexture(c);
+  }
+  function rodUp() {
+    const arm = me.m.arms && me.m.arms[1];
+    if (!arm) return;
+    F.arm = arm; F.arm0 = arm.rotation.clone();
+    arm.add(rod.root); rod.root.position.set(0.02, -0.18, 0.1); rod.root.rotation.set(REST, 0, 0); rod.root.visible = true;
+    M.ang.set(REST); M.bend.set(0); M.grow.set(0.05); rod.root.scale.setScalar(0.05);
+  }
+  function rodDown() { rod.root.removeFromParent(); if (F.arm) F.arm.rotation.copy(F.arm0); F.arm = null; me.look = null; F.st = "off"; bob.root.visible = false; fline.line.visible = false; }
   async function fish(request) {
-    const res = request();
-    me.root.rotation.y = Math.atan2(BOB_AT.x - me.root.position.x, BOB_AT.z - me.root.position.z);
-    bob.visible = true; bob.position.copy(BOB_AT);
-    await waitS(1.2 + Math.random() * 1.8);
-    bob.position.y = BOB_AT.y - 0.09;
+    const res = Promise.resolve(request()).catch((e) => ({ error: e.message || "失败" }));
+    me.look = BOB_AT; rodUp();
+    await waitS(0.25);
+    F.rel = null; F.landed = false; phase("cast");
+    M.bob.set(tipP); M.dip.set(0); fline.reset(); bob.root.visible = true;
+    await waitS(1.25);
+    phase("wait");
+    let made = null;
+    const early = res.then((r) => { if (r && r.catch && !r.error) { made = buildFish(r.catch, { toon, outlined }); made.id0 = r.catch; } }).catch(() => {});
+    await waitS(0.6 + Math.random() * 1.6);
+    phase("bite");
     const at = screenOf(BOB_AT.clone());
     dispatchEvent(new CustomEvent("nest:fish-bite", { detail: { who: "me", ...at } }));
     await Promise.race([new Promise((r) => { pullFn = r; }), waitS(2.2)]);
     pullFn = null;
-    let result;
-    try { result = await res; } catch (e) { result = { error: e.message || "失败" }; }
-    bob.visible = false;
-    if (result.error || !result.catch) { dispatchEvent(new CustomEvent("nest:fish-miss", { detail: { ...result, local: true, ...at } })); return result; }
+    const result = await res; await early;
+    if (result.error || !result.catch) {
+      if (made) disposeBuilt(made.root);
+      dispatchEvent(new CustomEvent("nest:fish-miss", { detail: { ...result, local: true, ...at } }));
+      phase("wait"); M.dip.v += 1.4; drops.burst(BOB_AT, 8, 1.3, 0.6);
+      await waitS(0.5); rodDown(); return result;
+    }
+    const it = F.it = made || buildFish(result.catch, { toon, outlined });
+    it.root.traverse((n) => { n.raycast = () => {}; });
+    const h = headOf(me), to = new THREE.Vector3(h.x, h.y + 0.55, h.z).lerp(new THREE.Vector3(BOB_AT.x, h.y + 0.3, BOB_AT.z), 0.3);
+    F.flight = catchFlight(it, { from: M.bob.x, to, water: BOB_AT.y, scale: 1.1 });
+    root.add(it.root); phase("reel");
+    await waitS(1.05);
     dispatchEvent(new CustomEvent("nest:fish-reveal", { detail: { ...result, local: true, ...at } }));
+    phase("show");
+    await waitS(1.5);
+    F.flight.drop(T, BOB_AT); phase("drop");
+    await waitS(0.75);
+    root.remove(it.root); disposeBuilt(it.root); F.it = F.flight = null;
+    rodDown();
     return result;
+  }
+  function fishTick(t, dt, cam) {
+    drops.update(dt, BOB_AT.y);
+    if (F.st === "off" || !rod.root.parent) { if (rod.root.parent) rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 / ctx.meScale); return; }
+    const st = F.st, ct = t - F.at, water = BOB_AT.y;
+    F.arm.rotation.z += (0.5 - F.arm.rotation.z) * (1 - Math.exp(-dt * 14)); F.arm.rotation.x += (-0.6 - F.arm.rotation.x) * (1 - Math.exp(-dt * 14));
+    rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 / ctx.meScale);
+    rod.root.updateWorldMatrix(true, true); root.worldToLocal(rod.tip.getWorldPosition(tipP));
+    let a = REST, aw = 7, az = 0.8, load = 0.05, slack = 0.07, dip = 0, dw = 11, dz = 0.22, tilt = Math.sin(t * 1.3) * 0.08, line = true, spin = 0;
+    if (st === "cast") {
+      if (ct < 0.42) { a = REST - 1.5; aw = 12; az = 1; } else if (ct < 0.72) { a = REST + 0.34; aw = 23; az = 0.62; }
+      if (ct < 0.52) M.bob.to(aimP.copy(tipP).setY(tipP.y - 0.2), dt, 17, 0.4);
+      else {
+        if (F.rel == null) { F.rel = t; F.from.copy(M.bob.x); }
+        const k = Math.min(1, (t - F.rel) / 0.7);
+        aimP.lerpVectors(F.from, BOB_AT, k * (1.22 - 0.22 * k)); aimP.y = F.from.y + (water - F.from.y) * k + 2.4 * k * (1 - k);
+        M.bob.set(aimP); spin = -Math.PI * 2 * smooth01(k); slack = 0.03;
+        if (k >= 1 && !F.landed) { F.landed = true; M.dip.v = -1.4; drops.burst(BOB_AT, 12, 1.4, 0.6); }
+      }
+    } else if (st === "wait") { M.bob.to(BOB_AT, dt); dip = Math.sin(t * 2) * 0.012; }
+    else if (st === "bite") {
+      const p = (ct % 0.7) / 0.7, down = p < 0.36, n = Math.floor(ct / 0.7);
+      if (n !== F.n || F.of !== F.at) { F.n = n; F.of = F.at; drops.burst(M.bob.x, n ? 4 : 9, 1.2, 0.6); }
+      M.bob.to(aimP.copy(BOB_AT).setX(BOB_AT.x + 0.2 * Math.sin(ct * 3) * smooth01(ct)), dt);
+      dip = down ? -0.19 : 0.015; dw = down ? 26 : 17; dz = down ? 0.9 : 0.42; a = REST + (down ? 0.28 : 0.12); aw = 15; az = 0.6; load = down ? 0.75 : 0.28; slack = 0.004;
+      tilt = Math.sin(t * 15) * 0.14;
+    } else if (F.flight) {
+      const e = F.flight.update(t, dt, cam);
+      if (e.out) { bob.root.visible = false; drops.burst(aimP.copy(M.bob.x).setY(water), 22, 2.4, 0.7); }
+      if (e.splash) drops.burst(BOB_AT, 14, 1.7, 0.6);
+      animateCatch(F.it, t, 1.6);
+      if (F.it.openLid && st === "show") F.it.openLid(smooth01(ct / 0.9));
+      if (F.it.puff && st === "show") F.it.puff(smooth01(ct / 0.6));
+      a = st === "reel" ? REST - 0.85 : REST - 0.3; load = st === "reel" ? 0.8 * (1 - smooth01(ct)) : 0.05; line = st === "reel" && ct < 0.85; slack = 0.01;
+    }
+    M.ang.to(a, dt, aw, az); M.bend.to(load - Math.max(-0.9, Math.min(0.9, M.ang.v * 0.055)), dt);
+    rod.root.rotation.x = M.ang.x; rod.setBend(M.bend.x);
+    rod.root.updateWorldMatrix(true, true); root.worldToLocal(rod.tip.getWorldPosition(tipP));
+    M.dip.to(dip, dt, dw, dz); M.tilt.to(tilt, dt);
+    if (bob.root.visible) {
+      bob.root.position.copy(M.bob.x); if (st !== "cast" || F.landed) bob.root.position.y = water;
+      bob.float.position.y = 0.012 + M.dip.x; bob.float.rotation.set(spin, 0, M.tilt.x);
+      bob.ripple.visible = st !== "cast";
+      const q = (t * (st === "wait" ? 0.35 : 1.4)) % 1; bob.ripple.scale.setScalar(0.8 + 1.8 * q); bob.ripple.material.opacity = 0.5 * (1 - q) * clamp01(q * 8);
+      bob.root.updateWorldMatrix(true, true); root.worldToLocal(bob.top.getWorldPosition(endP));
+    } else if (F.it) { F.it.root.updateWorldMatrix(true, false); endP.set(F.it.swims ? 0.24 : 0, F.it.swims ? 0 : 0.2, 0); F.it.root.localToWorld(endP); root.worldToLocal(endP); }
+    fline.update(tipP, endP, { show: line, slack, floor: water + 0.015, wind: slack > 0.03 ? 0.03 : 0 }, t, dt);
   }
   const pull = () => { if (pullFn) { pullFn(); return true; } return false; };
 
@@ -471,7 +563,7 @@ export function createIsle(kind, ctx) {
     land.update(t, dt, me.root.position);
     stepPuppet(me, t, dt, cam);
     if (other) stepPuppet(other, t, dt, cam);
-    if (bob.visible) bob.position.y = BOB_AT.y + Math.sin(t * 3) * 0.02;
+    fishTick(t, dt, cam);
     for (const n of Object.values(nodes)) if (n.spark && n.spark.visible) n.spark.position.y = 0.75 + Math.sin(t * 2.4) * 0.06;
   }
   return { kind, scene, root, nav, me, get other() { return other; }, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo: land.setDuo, setState: land.setState, fx: land.fx, fish, pull, syncLights, PIER_TIP, TOP };

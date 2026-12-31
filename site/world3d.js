@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=70";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=72";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=70";
-import { cloudGeometry } from "./weather3d.js?v=70";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=70";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=72";
+import { cloudGeometry } from "./weather3d.js?v=72";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=72";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -1106,10 +1106,10 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
 
   // 在海面某处打一圈水花（点海、鱼咬钩时用）
   const splashes = [];
-  function splash(p, big = 1) {
-    const r = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.18, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
+  function splash(p, big = 1, y = SEA_Y) { // y：水面高度（水潭比海高）
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.13, 0.17, 48), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
     r.rotation.x = -Math.PI / 2;
-    r.position.set(p.x, SEA_Y + 0.02, p.z);
+    r.position.set(p.x, y + 0.02, p.z);
     r.userData = { t0: performance.now(), big };
     env.add(r);
     splashes.push(r);
@@ -1119,8 +1119,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     for (let i = splashes.length - 1; i >= 0; i--) {
       const r = splashes[i], k = (now - r.userData.t0) / 900;
       if (k >= 1) { env.remove(r); r.geometry.dispose(); r.material.dispose(); splashes.splice(i, 1); continue; }
-      r.scale.setScalar(1 + k * 4 * r.userData.big);
-      r.material.opacity = 1 - k;
+      r.scale.setScalar(1 + (1 - (1 - k) * (1 - k)) * 3.4 * r.userData.big); // 刚溅开时快，后面慢慢散
+      r.material.opacity = 0.85 * (1 - k) * (1 - k);
     }
   });
 
