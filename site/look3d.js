@@ -1,12 +1,19 @@
-// v67 主岛的新光影和质感（造型不变）。分四块：
+// v68 主岛的新光影和质感（造型不变）。分四块：
 //   1. 受光曲线 + 色调：背光面压得更深，暗部偏冷、亮部偏暖。写在材质的色调映射里，不多一遍全屏
 //   2. 材质细节：石头 / 木头 / 树叶 / 泥土四张平铺图，按世界坐标三向投影，模型不用展 UV
 //   3. 泛光：灯、窗户、月亮外面一圈柔光，只在 1/4 分辨率上算
 //   4. 每个时段的灯光表
-// 外岛和小木屋室内还是原来的样子（setLook(true)），等主岛定稿再推过去。?look=classic 整个切回旧画面做对比。
+// 外岛和小木屋室内还是原来的样子（setLook(true)），等主岛定稿再推过去。?look=classic 切回旧画面。
 import * as THREE from "three";
 
-export const CLASSIC = new URLSearchParams(location.search).get("look") === "classic";
+// 记在这台设备上：?look=classic 打开一次以后都是旧画面，?look=new 换回来（万一哪台手机跑不动，先退回去用）
+export const CLASSIC = (() => {
+  const q = new URLSearchParams(location.search).get("look");
+  try {
+    if (q === "classic") localStorage.setItem("nest.look", "classic"); else if (q) localStorage.removeItem("nest.look");
+    return (q || localStorage.getItem("nest.look")) === "classic";
+  } catch { return q === "classic"; }
+})();
 
 /* ---------------------------------------------------------------- 1. 受光曲线、色调 */
 const curve = (lo) => Uint8Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(lo + (255 - lo) * k); });
