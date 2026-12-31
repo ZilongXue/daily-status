@@ -20,11 +20,11 @@
   // 有面板 / 表情托盘 / 写纸条打开时抽屉自动拉起来；用户自己拉过就听用户的，直到面板开关又变了
   let diary = false, wasOpen = false;
   const wantOpen = () => (manual ? manual === "open" : diary || !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
-  // v67：现在开着哪些东西。只有它真的变了，才让"用户自己拉过"失效。以前是看到 hidden 被写了一次就算数——
+  // v68：现在开着哪些东西。只有它真的变了，才让"用户自己拉过"失效。以前是看到 hidden 被写了一次就算数——
   // 可 social.js 每次后台刷新（十几秒一次、对方上线、来新动态）都会重写一遍 hidden，值没变也触发，刚打开的手机就自己缩回去了
   const openKey = () => [...document.querySelectorAll("#social .panel, #tray, #note-form, #who-pick")].filter((el) => !el.hidden).map((el) => el.id).join();
   let lastOpen = openKey(), openedAt = -1e9;
-  // v67：手机弹出来的那一小会儿不收点按：连点两下 📱 时，第二下会落在刚盖上来的手机 / 暗边上，等于打开又马上关掉
+  // v68：手机弹出来的那一小会儿不收点按：连点两下 📱 时，第二下会落在刚盖上来的手机 / 暗边上，等于打开又马上关掉
   // 用手指点下去的时间算，页面正卡着、点击晚到也认得出来
   const justOpened = (e) => e.timeStamp - openedAt < 400;
   // v19 游戏模式：抽屉平时完全收起（只留屏幕上的摇杆和按钮），☰ 或者打开面板时才拉起来
