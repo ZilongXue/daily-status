@@ -11,6 +11,7 @@
 // 结构变了（加减子物体、换材质、换几何体、改渲染状态）→ 下一帧重建这一组；一组 10 秒内重建太多次就放弃合并它。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { SURF_OBC } from "./look3d.js?v=64";
 
 export const RIGID_LAYER = 5;
 const DEBUG = /[?&]perf/.test(location.search) ? (window.__rigidLog = []) : null;
@@ -47,7 +48,7 @@ const isOutline = (m) => m && m.userData && m.userData.outline != null;
 function okMaterial(m) {
   if (!m || Array.isArray(m) || !m.visible) return false;
   if (!(m.isMeshToonMaterial || m.isMeshBasicMaterial)) return false;
-  if (m.onBeforeCompile !== DEFAULT_OBC && !isOutline(m) && !m.userData.rim) return false; // 角色的轮廓光（只改片元）可以叠
+  if (m.onBeforeCompile !== DEFAULT_OBC && m.onBeforeCompile !== SURF_OBC && !isOutline(m) && !m.userData.rim) return false; // 角色的轮廓光（只改片元）可以叠
   if (m.wireframe || m.alphaTest > 0 || m.clippingPlanes) return false;
   for (const k of BAD_MAPS) if (m[k]) return false;
   if (m.isMeshBasicMaterial && m.map && isOutline(m)) return false;
@@ -70,7 +71,7 @@ const STATE = ["vertexColors", "side", "transparent", "depthTest", "depthWrite",
   "polygonOffset", "polygonOffsetFactor", "polygonOffsetUnits", "premultipliedAlpha", "dithering"];
 function keyOf(o) {
   const m = o.material, parts = [m.type, m.map ? m.map.uuid : "-", m.gradientMap ? m.gradientMap.uuid : "-", isOutline(m) ? "ol" : "",
-    m.transparent ? m.uuid : "", o.castShadow, o.receiveShadow, o.renderOrder];
+    m.onBeforeCompile === SURF_OBC ? "surf" : "", m.transparent ? m.uuid : "", o.castShadow, o.receiveShadow, o.renderOrder];
   for (const k of STATE) parts.push(m[k]);
   return parts.join("|");
 }
@@ -179,7 +180,10 @@ export function createRigid(scene, { enabled = true, renderer = null, camera = n
       if (mat.emissive) { mat.emissive.set(0x000000); mat.emissiveIntensity = 1; }
       const lit = !mat.isMeshBasicMaterial;
       const rm = rep.material;
-      if (rm.userData.rim && !isOutline(rm)) { // 先套原来的轮廓光补丁（只改片元），再套合批的
+      if (rm.onBeforeCompile === SURF_OBC) { // v67 材质细节：先套细节补丁，再套合批的
+        mat.onBeforeCompile = (sh) => { SURF_OBC(sh); patch(sh, rec.tex, lit); };
+        mat.customProgramCacheKey = () => "rigid-surf" + (lit ? 1 : 0);
+      } else if (rm.userData.rim && !isOutline(rm)) { // 先套原来的轮廓光补丁（只改片元），再套合批的
         mat.onBeforeCompile = (sh, r) => { rm.onBeforeCompile.call(mat, sh, r); patch(sh, rec.tex, lit); };
         mat.customProgramCacheKey = () => "rigid-rim" + (lit ? 1 : 0);
       } else {
@@ -380,7 +384,7 @@ function prepBase(src, outline, wantUv, wantNormal, neg, wantColor) {
     else { g.setIndex(indexOf(src)); g.computeVertexNormals(); }
   }
   if (wantUv) g.setAttribute("uv", src.attributes.uv ? toF32(src.attributes.uv, 2) : new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
-  if (wantColor) { const c = src.attributes.color; g.setAttribute("color", c ? toF32(c, c.itemSize) : new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3)); }
+  if (wantColor) { const c = src.attributes.color; g.setAttribute("color", c ? toF32(c, c.itemSize) : new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3)); g.setAttribute("surf", src.attributes.surf ? toF32(src.attributes.surf, 1) : new THREE.BufferAttribute(new Float32Array(pos.count), 1)); }
   g.setIndex(indexOf(src));
   // 镜像缩放（行列式 < 0）：正常渲染时 three 会反转正反面判断，合并后不会，所以把三角形顺序翻过来
   if (neg) flip(g);

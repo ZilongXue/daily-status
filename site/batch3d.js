@@ -9,6 +9,7 @@
 // 标了 userData.dynamic 的物件（和它的子孙）一律跳过。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { SURF_OBC, surfMaterial } from "./look3d.js?v=64";
 
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
@@ -17,7 +18,7 @@ const SETTLE = 2.5; // 秒（动画时间）
 function plainToon(m) {
   return m && m.isMeshToonMaterial && m.visible && !m.map && !m.bumpMap && !m.normalMap && !m.alphaMap && !m.emissiveMap
     && !m.transparent && m.opacity === 1 && !m.wireframe && m.side === THREE.FrontSide
-    && m.onBeforeCompile === DEFAULT_OBC && m.emissive.getHex() === 0;
+    && (m.onBeforeCompile === DEFAULT_OBC || m.onBeforeCompile === SURF_OBC) && m.emissive.getHex() === 0;
 }
 const isOutline = (o) => o.isMesh && o.material && o.material.userData && o.material.userData.outline != null;
 
@@ -66,7 +67,7 @@ export function createBatcher(root, { enabled = true } = {}) {
       rel.multiplyMatrices(inv, o.matrixWorld);
       const key = [m.gradientMap ? m.gradientMap.uuid : "-", m.flatShading, o.castShadow, o.receiveShadow, m.fog].join("|");
       add(groups, key, () => {
-        const mm = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: m.gradientMap, vertexColors: true, flatShading: m.flatShading, fog: m.fog });
+        const mm = surfMaterial(new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: m.gradientMap, vertexColors: true, flatShading: m.flatShading, fog: m.fog }));
         const mesh = new THREE.Mesh(undefined, mm);
         mesh.castShadow = o.castShadow; mesh.receiveShadow = o.receiveShadow;
         return mesh;
@@ -120,6 +121,7 @@ function prepSolid(src, matrix, color) {
     col[i * 3] = color.r * k[0]; col[i * 3 + 1] = color.g * k[1]; col[i * 3 + 2] = color.b * k[2];
   }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  g.setAttribute("surf", src.attributes.surf ? src.attributes.surf.clone() : new THREE.BufferAttribute(new Float32Array(n), 1)); // v67 材质细节（0 = 没有）
   return g;
 }
 

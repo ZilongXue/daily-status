@@ -7,6 +7,7 @@ const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
 import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=64";
 import { cloudGeometry } from "./weather3d.js?v=64";
 import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=64";
+import { CLASSIC, SURF_GLSL, bindSurf, surfReady } from "./look3d.js?v=64";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -164,12 +165,14 @@ export function makeIsland({ R0, H = 0, seed = 1, cliff = () => 0, wob = 0.14, s
 // 地形材质：顶点色 + 卡通光照 + 下雪时草地部分变白。
 // 陡坡（岩壁）的颜色不用顶点色：网格是 0.085 一格的高度场，一面崖只有两三个顶点高，顶点色会被拉成一条条竖纹。
 // 改成在像素里按"世界高度"算水平的岩层：一层一层颜色交替，每层底下一道暗缝、顶上一道亮边，边界带一点噪声起伏。
+// v67：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
 const ROCK = [0xc79a72, 0xdcb486, 0xb08a6e, 0xd1a47a, 0xa89486].map((h) => new THREE.Color(h));
 function terrainMaterial(toon, snowU) {
   const m = toon(0xffffff, { vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = snowU;
     sh.uniforms.uRock = { value: ROCK };
+    if (surfReady()) bindSurf(sh);
     sh.vertexShader = "attribute float snowable;\nvarying float vSnow;\nvarying vec3 vWPos;\nvarying vec3 vWN;\n" + sh.vertexShader.replace("#include <begin_vertex>",
       "#include <begin_vertex>\nvSnow = snowable;\nvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvWN = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = `uniform float uSnow; uniform vec3 uRock[5];
@@ -177,7 +180,8 @@ varying float vSnow; varying vec3 vWPos; varying vec3 vWN;
 float th(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(th(i), th(i + vec2(1.0, 0.0)), f.x), mix(th(i + vec2(0.0, 1.0)), th(i + vec2(1.0, 1.0)), f.x), f.y); }
-` + sh.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+` + (surfReady() ? SURF_GLSL + "#define SURF_ON\n" : "") + sh.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
+vec3 surfBump = vec3( 0.0 );
 {
   float rockK = smoothstep(0.7, 0.56, normalize(vWN).y) * smoothstep(${(SEA_Y + 0.12).toFixed(2)}, ${(SEA_Y + 0.3).toFixed(2)}, vWPos.y);
   if (rockK > 0.001) {
@@ -191,10 +195,20 @@ float tn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
     rc = mix(rc, rc * 1.12, smoothstep(0.86, 0.95, f)); // 每层顶上的亮边
     diffuseColor.rgb = mix(diffuseColor.rgb, rc, rockK);
   }
+  #ifdef SURF_ON
+  float green = smoothstep(0.02, 0.2, diffuseColor.g - diffuseColor.r);   // 草地细节轻一点，露土的地方重一点
+  if (rockK > 0.5) { vec4 sD = surfDetail(vWPos, normalize(vWN), 0.0, 0.62); diffuseColor.rgb *= sD.a; surfBump = sD.rgb * 1.5; }
+  else {
+    vec3 gp = vWPos * 0.7;
+    vec3 t = texture(uSurf, vec3(gp.xz, 3.0)).rgb, t2 = texture(uSurf, vec3(gp.zx * 0.23 + 0.37, 3.0)).rgb;
+    diffuseColor.rgb *= mix(1.0, t.r * 1.992, mix(1.15, 0.8, green)) * mix(1.0, t2.r * 1.992, 0.75);
+    surfBump = vec3(t.g - 0.502, 0.0, t.b - 0.502) * mix(2.2, 1.0, green);
+  }
+  #endif
 }
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
   };
-  m.customProgramCacheKey = () => "terrain-strata";
+  m.customProgramCacheKey = () => "terrain-strata-v67";
   return m;
 }
 
@@ -381,7 +395,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   }
 
   // 雾：远处的小岛有点空气感（颜色跟天色走）
-  scene.fog = new THREE.Fog(0xc4e9ff, 24 * K, 46 * K);
+  // v67：起雾的地方往前提，对面的岛明显淡下去，前后分得开
+  scene.fog = new THREE.Fog(0xc4e9ff, (CLASSIC ? 24 : 12) * K, (CLASSIC ? 46 : 40) * K);
 
   /* ------------------------------------------------------------ 海 */
   const SHORE_N = 512;
@@ -591,7 +606,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   lPole.position.y = 0.27;
   const lBox = new THREE.Mesh(new THREE.SphereGeometry(0.08, 10, 8), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }));
   lBox.position.y = 0.58;
-  const lLight = new THREE.PointLight(0xffc870, 0, 3, 1.6);
+  const lLight = new THREE.PointLight(CLASSIC ? 0xffc870 : 0xff9a45, 0, CLASSIC ? 3 : 4.5, 1.6);
   lLight.position.y = 0.6;
   const lGlow = glowSprite(0xffc870, 1.1);
   lGlow.position.y = 0.58;
@@ -642,7 +657,11 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   };
   const TUFTS = 2400; // v37：草密一点，一丛 5 片；v49 岛变大，按面积加到 2400
   // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
-  const grass = new THREE.InstancedMesh(models && models.grass_tuft ? models.grass_tuft : tuftGeo, grassMat, TUFTS);
+  // v67：草叶的法线一律朝上，叶片中间那条弯曲的棱看不出来，只留两边和叶尖：一丛 216 面 → 近处 108、远处 36，
+  // 画面外的草丛不画。近 / 远各一个 InstancedMesh，镜头动了才重新分（cullGrass）
+  const nearGeo = grassLite(models && models.grass_tuft, [0, 1, 2, 3, 4]) || tuftGeo, farGeo = grassLite(models && models.grass_tuft, [0, 2]) || tuftGeo;
+  const grass = new THREE.InstancedMesh(nearGeo, grassMat, TUFTS), grassFar = new THREE.InstancedMesh(farGeo, grassMat, TUFTS);
+  const tuftM = new Float32Array(TUFTS * 16), tuftC = new Float32Array(TUFTS * 3), tc = new THREE.Color();
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
   const gc = [0x63b45a, 0x72c264, 0x84cc6c, 0x58a852, 0x8fd073].map((c) => new THREE.Color(c));
   let n = 0, seed = 1;
@@ -667,13 +686,48 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
     const s = 0.75 + rnd() * 0.6;
     sc.set(s, s * (0.8 + rnd() * 0.5), s);
-    grass.setMatrixAt(n, m4.compose(ps, q, sc));
-    grass.setColorAt(n, gc[n % gc.length]);
+    m4.compose(ps, q, sc).toArray(tuftM, n * 16);
+    tc.copy(gc[n % gc.length]);
+    if (!CLASSIC) { // 跟着地面的明暗走：一片一片深浅不同，不再是均匀的一层绿
+      const k = Math.max(0, Math.min(1, vnoise2(x * 0.55 + 11, z * 0.55) * 0.7 + rnd() * 0.3));
+      tc.multiplyScalar(0.62 + k * 0.45); tc.r *= 0.92 + k * 0.3;
+    }
+    tc.toArray(tuftC, n * 3);
     n++;
   }
-  grass.receiveShadow = true;
-  grass.raycast = () => {};
-  env.add(grass);
+  for (const g of [grass, grassFar]) {
+    g.receiveShadow = true; g.frustumCulled = false; g.raycast = () => {}; g.count = 0;
+    g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    g.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TUFTS * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    env.add(g);
+  }
+  const cullPos = new THREE.Vector3(1e9, 0, 0), cullQ = new THREE.Quaternion(), camP = new THREE.Vector3(), camQ = new THREE.Quaternion(), fr = new THREE.Frustum(), sph = new THREE.Sphere(new THREE.Vector3(), 1.1);
+  let cullProj = 0;
+  const NEAR_GRASS = 11;
+  function cullGrass(camera) {
+    camera.updateMatrixWorld();
+    camera.getWorldPosition(camP); camera.getWorldQuaternion(camQ);
+    const pr = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[5] * 7;
+    if (camP.distanceToSquared(cullPos) < 0.09 && camQ.angleTo(cullQ) < 0.03 && Math.abs(pr - cullProj) < 1e-3) return; // 包围球留了余量，小动不用重分
+    cullPos.copy(camP); cullQ.copy(camQ); cullProj = pr;
+    env.updateWorldMatrix(true, false);
+    fr.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(env.matrixWorld));
+    env.worldToLocal(camP);
+    let a = 0, b = 0;
+    for (let i = 0; i < n; i++) {
+      const o = i * 16;
+      sph.center.set(tuftM[o + 12], tuftM[o + 13], tuftM[o + 14]);
+      if (!fr.intersectsSphere(sph)) continue;
+      const near = sph.center.distanceToSquared(camP) < NEAR_GRASS * NEAR_GRASS, g = near ? grass : grassFar, j = near ? a++ : b++;
+      const M = g.instanceMatrix.array, C = g.instanceColor.array;
+      for (let k = 0; k < 16; k++) M[j * 16 + k] = tuftM[o + k];
+      C[j * 3] = tuftC[i * 3]; C[j * 3 + 1] = tuftC[i * 3 + 1]; C[j * 3 + 2] = tuftC[i * 3 + 2];
+    }
+    for (const [g, c] of [[grass, a], [grassFar, b]]) {
+      g.count = c; g.visible = c > 0;
+      for (const [at, s] of [[g.instanceMatrix, 16], [g.instanceColor, 3]]) { at.clearUpdateRanges(); at.addUpdateRange(0, c * s); at.needsUpdate = true; }
+    }
+  }
   updaters.push((t) => { windU.value = t; });
 
   /* ------------------------------------------------------------ 小灌木 */
@@ -889,7 +943,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const skyU = {
     uTop: { value: new THREE.Color() }, uMid: { value: new THREE.Color() }, uHor: { value: new THREE.Color() },
     uSunDir: { value: SUN_DIR }, uDiskC: { value: new THREE.Color() }, uGlowC: { value: new THREE.Color() },
-    uDisk: { value: 0.9992 }, uMoon: { value: 0 }, uStars: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0.6 }, uDip: { value: 0 },
+    uDisk: { value: 0.9992 }, uMoon: { value: 0 }, uStars: { value: 0 }, uT: { value: 0 }, uCloud: { value: 0.6 }, uDip: { value: 0 }, uRidge: { value: CLASSIC ? 0 : 1 },
   };
   const SKY_COLS = { // 顶、中、（天边取 SEA_COLS 的远处色）、日月、光晕、日月大小
     day: [0x5aaeef, 0x9dd4ff, 0xfff8dc, 0xfff1c0, 0.9994],
@@ -900,7 +954,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(56, 40, 20), new THREE.ShaderMaterial({
     uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: "varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }",
-    fragmentShader: `varying vec3 vW; uniform vec3 uTop, uMid, uHor, uSunDir, uDiskC, uGlowC; uniform float uDisk, uMoon, uStars, uT, uCloud, uDip;
+    fragmentShader: `varying vec3 vW; uniform vec3 uTop, uMid, uHor, uSunDir, uDiskC, uGlowC; uniform float uDisk, uMoon, uStars, uT, uCloud, uDip, uRidge;
       float h3(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       void main(){
         vec3 d = normalize(vW - cameraPosition);
@@ -920,6 +974,16 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         // 月牙：再挖掉一个错开一点的圆
         float bite = smoothstep(uDisk - 0.00025, uDisk, dot(d, normalize(uSunDir + vec3(0.016, 0.012, 0.0)))) * uMoon;
         c = mix(c, uDiskC, disk * (1.0 - bite));
+        // v67 天边两层淡淡的远山，山脚化在雾里（直接画在天空里，不多一次绘制）
+        if (uRidge > 0.0 && h < 0.2) {
+          float r1 = 0.036 + 0.022 * sin(az * 3.0 + 0.6) + 0.011 * sin(az * 8.0 + 2.0) + 0.007 * sin(az * 19.0) + 0.003 * sin(az * 47.0 + 1.0);
+          float r2 = 0.020 + 0.017 * sin(az * 4.0 + 3.4) + 0.008 * sin(az * 11.0 + 0.4) + 0.006 * sin(az * 27.0 + 2.0) + 0.002 * sin(az * 61.0);
+          vec3 hill = mix(uMid, uTop, 0.5) * 0.9;
+          c = mix(c, mix(mix(uHor, hill, 0.34), c * 0.82, uMoon), smoothstep(0.0, 0.004, r1 - h) * smoothstep(-0.012, 0.05, h));
+          c = mix(c, mix(mix(uHor, hill, 0.62), c * 0.7, uMoon), smoothstep(0.0, 0.004, r2 - h) * smoothstep(-0.016, 0.04, h));
+          float mist = 0.5 + 0.5 * sin(az * 6.0 + uT * 0.03) * sin(az * 15.0 - uT * 0.02);
+          c = mix(c, uHor, (0.35 + 0.4 * mist) * (1.0 - 0.7 * uMoon) * (1.0 - smoothstep(0.0, 0.035, h)));
+        }
         // 星星：方向空间里分格子，少数格子里有一颗，一闪一闪；越靠近天边越淡
         if (uStars > 0.01) {
           vec3 g = d * 90.0, cell = floor(g);
@@ -1134,7 +1198,24 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     dip = Math.atan2(Math.max(0, camY - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); if (sunWant == null) aimSun();
     if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
   }
-  return { top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU };
+  return { cull: cullGrass, top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU };
+}
+
+// Blender 的草丛（flowers.py）：每片叶子 16 个点 = 5 排 × 3 列 + 叶尖。只取左右两列的若干排，拼成一条带子
+function grassLite(geo, rows) {
+  const p = geo && geo.attributes.position;
+  if (!p || p.count % 16) return null;
+  const P = [], I = [];
+  for (let b = 0; b < p.count; b += 16) {
+    const s = P.length / 3, put = (i) => P.push(p.getX(b + i), p.getY(b + i), p.getZ(b + i));
+    rows.forEach((r, k) => { put(r * 3); put(r * 3 + 2); if (k) { const a = s + k * 2 - 2; I.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } });
+    put(15);
+    const a = s + rows.length * 2 - 2; I.push(a, a + 2, a + 1);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I);
+  g.setAttribute("normal", new THREE.Float32BufferAttribute(P.map((_, i) => (i % 3 === 1 ? 1 : 0)), 3));
+  return g;
 }
 
 function makeGull(mk) {
