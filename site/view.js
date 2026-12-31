@@ -20,6 +20,13 @@
   // 有面板 / 表情托盘 / 写纸条打开时抽屉自动拉起来；用户自己拉过就听用户的，直到面板开关又变了
   let diary = false, wasOpen = false;
   const wantOpen = () => (manual ? manual === "open" : diary || !!main.querySelector(".panel:not([hidden]), #tray:not([hidden]), #note-form:not([hidden])") || ($("#who-pick") && !$("#who-pick").hidden));
+  // v67：现在开着哪些东西。只有它真的变了，才让"用户自己拉过"失效。以前是看到 hidden 被写了一次就算数——
+  // 可 social.js 每次后台刷新（十几秒一次、对方上线、来新动态）都会重写一遍 hidden，值没变也触发，刚打开的手机就自己缩回去了
+  const openKey = () => [...document.querySelectorAll("#social .panel, #tray, #note-form, #who-pick")].filter((el) => !el.hidden).map((el) => el.id).join();
+  let lastOpen = openKey(), openedAt = -1e9;
+  // v67：手机弹出来的那一小会儿不收点按：连点两下 📱 时，第二下会落在刚盖上来的手机 / 暗边上，等于打开又马上关掉
+  // 用手指点下去的时间算，页面正卡着、点击晚到也认得出来
+  const justOpened = (e) => e.timeStamp - openedAt < 400;
   // v19 游戏模式：抽屉平时完全收起（只留屏幕上的摇杆和按钮），☰ 或者打开面板时才拉起来
   function layout() {
     raf = 0;
@@ -29,6 +36,7 @@
     hud.querySelector("[data-hud=menu]").classList.toggle("on", open);
     if (open) body.classList.remove("tools-open");
     const opening = open && !wasOpen; wasOpen = open;
+    if (opening) openedAt = performance.now();
     if (land.matches) { body.classList.remove("sheet-peek"); body.style.removeProperty("--sheet"); return; }
     body.classList.remove("sheet-peek");
     const hs = handle.querySelector("span"); if (hs.textContent !== "收起 ▾") hs.textContent = "收起 ▾"; // 不变就别写（写了会触发下面的 MutationObserver → 又 layout，一帧一帧循环下去）
@@ -74,6 +82,7 @@
     const S = window.NEST_SOCIAL;
     if (S && S.panel && S.panel()) S.openPanel(S.panel());
     for (const id of ["tray", "note-form"]) { const el = $("#" + id); if (el && !el.classList.contains("weapons")) el.hidden = true; }
+    lastOpen = openKey(); // 自己关的，不算"面板开关又变了"
     layout();
   }
 
@@ -144,6 +153,7 @@
     const S = window.NEST_SOCIAL;
     if (diary) diary = false;
     else if (S && S.panel && S.panel()) S.openPanel(S.panel()); // 再点一次当前面板 = 收起，回到桌面
+    lastOpen = openKey(); // 同上：不然刚回到桌面，下一帧手机就收起来了
     manual = "open"; layout();
   }
   phBack.querySelector("button").addEventListener("click", goHome);
@@ -166,8 +176,11 @@
   const dim = document.createElement("div");
   dim.className = "phone-dim";
   document.body.appendChild(dim);
-  dim.addEventListener("click", () => closeSheet());
-
+  dim.addEventListener("click", (e) => { if (!justOpened(e)) closeSheet(); });
+  social.addEventListener("click", (e) => { if (e.isTrusted && on() && justOpened(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+  // 桌面上的"和对方"：会在岛上演出来 / 冒气泡的（送花、认错、晚安、钓鱼…），点完把手机收起来看；要接着选、接着写的留着
+  const STAY = new Set(["feed", "acts", "moods", "note", "mute", "angry"]);
+  main.addEventListener("click", (e) => { const b = e.target.closest("#actions [data-act]"); if (b && on() && !STAY.has(b.dataset.act)) closeSheet(); });
 
   /* ---------------- 游戏模式的屏幕按钮：摇杆（左下）、情境按钮（右下）、背包 / 图鉴 / ☰ */
   const hud = document.createElement("div");
@@ -221,7 +234,7 @@
   hud.querySelector(".hud-row").addEventListener("click", (e) => {
     const b = e.target.closest("[data-hud]"); if (!b) return;
     const S = window.NEST_SOCIAL, k = b.dataset.hud;
-    if (k === "menu") { if (wantOpen()) closeSheet(); else { manual = "open"; layout(); } return; }
+    if (k === "menu") { if (wantOpen()) { if (!justOpened(e)) closeSheet(); } else { manual = "open"; layout(); } return; }
     if (S) { manual = null; if (S.panel() !== k) S.openPanel(k); }
   });
   // 摇杆：按住拖，松手停；按住期间每帧把方向交给 3D
@@ -271,7 +284,8 @@
   new MutationObserver((recs) => {
     recs = recs.filter((r) => !own(r.target.nodeType === 1 ? r.target : r.target.parentElement));
     if (!recs.length) return;
-    if (recs.some((r) => r.type === "attributes" && r.target.matches(".panel, #tray, #note-form, #who-pick"))) manual = null;
+    const k = openKey();
+    if (k !== lastOpen) { lastOpen = k; manual = null; }
     relayout();
   }).observe(social, { attributes: true, attributeFilter: ["hidden"], subtree: true, childList: true });
   addEventListener("resize", relayout);
