@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=67";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=70";
 
-const V = "?v=67";
+const V = "?v=70";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -84,7 +84,7 @@ export async function createExtras(ctx) {
   }
 
   /* ------------------------------------------------------------ 菜地（高台上） */
-  // 最多两块：第一块 6 → 9 格；v67 再往外扩就在右边开第二块，一档多一排（后沿不动，往镜头这边长）
+  // 最多两块：第一块 6 → 9 格；v70 再往外扩就在右边开第二块，一档多一排（后沿不动，往镜头这边长）
   const BED = 9, crops = [];
   const beds = [null, null]; // { rows, plot }
   const fy = heightAt(FARM.x, FARM.z), fy2 = heightAt(FARM2.x, FARM2.z);

@@ -737,7 +737,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=67").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=70").then((m) => m.reelGame({ emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });
@@ -1099,7 +1099,7 @@
     }
     const nReady = F.plots.filter((p) => p && p.ready).length, nDry = F.plots.filter((p) => p && !p.ready && !p.wateredToday).length;
     const bulk = `<div class="row farm-bulk">${nReady ? `<button class="bigbtn" data-farm="harvestall">🧺 全部收获 ×${nReady}</button>` : ""}${nDry ? `<button class="bigbtn alt" data-farm="waterall">💧 全部浇水 ×${nDry}</button>` : ""}${nEmpty > 1 ? `<button class="bigbtn alt" data-farm="pickall">🌱 空地全种 ×${nEmpty}</button>` : ""}</div>${seedPickFor === "all" ? pick : ""}`;
-    // v67：9 块以上分成两块菜地显示（和岛上一样），选种子的那排就在要种的那块下面
+    // v70：9 块以上分成两块菜地显示（和岛上一样），选种子的那排就在要种的那块下面
     const grids = [];
     for (let i = 0; i < cells.length; i += 9) grids.push((cells.length > 9 ? `<h4>${i ? "右边" : "左边"}的菜地</h4>` : "") + `<div class="farm-grid">${cells.slice(i, i + 9).join("")}</div>` + (typeof seedPickFor === "number" && seedPickFor >= i && seedPickFor < i + 9 ? pick : ""));
     // 老后端没有 expand：按只有一档扩地显示

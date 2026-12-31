@@ -35,7 +35,7 @@ const RIVER = [[POOL.x, POOL.z], ...k2([[-1.95, -2.75], [-2.6, -2.35], [-3.1, -1
 const CREEK = [...k2([[-1.85, -5.05], [-1.6, -4.5], [-1.4, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.14]];
 export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
 export const FARM = { x: 1.3 * ISLE_K, z: -5.0 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
-export const FARM2 = { x: 2.55 * ISLE_K, z: -4.97 * ISLE_K, half: 0.86 }; // v67：右边的第二块菜地（扩到 9 块以上才出现），half = 半边长
+export const FARM2 = { x: 2.55 * ISLE_K, z: -4.97 * ISLE_K, half: 0.86 }; // v70：右边的第二块菜地（扩到 9 块以上才出现），half = 半边长
 // 圆润的石头：球体按噪声轻轻鼓包、压扁一点（和树、云一个"软"风格，不要棱角分明的多面体）
 // 所有石头同一个描边粗细（世界单位），不再随石头大小 / 缩放变
 export const ROCK_LINE = 0.016;

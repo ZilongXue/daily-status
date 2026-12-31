@@ -2,11 +2,11 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=67";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=70";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=67";
-import { cloudGeometry } from "./weather3d.js?v=67";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=67";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=70";
+import { cloudGeometry } from "./weather3d.js?v=70";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=70";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -667,7 +667,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
     const s = 0.75 + rnd() * 0.6;
     sc.set(s, s * (0.8 + rnd() * 0.5), s);
-    // v67：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
+    // v70：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
     if (Math.hypot(Math.max(0, Math.abs(x - FARM.x) - 0.85), Math.max(0, Math.abs(z - FARM.z) - 0.85)) < 0.15 || Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half)) < 0.15) continue;
     grass.setMatrixAt(n, m4.compose(ps, q, sc));
     grass.setColorAt(n, gc[n % gc.length]);

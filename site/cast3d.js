@@ -1,11 +1,11 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish } from "./fishgen3d.js?v=67";
-import { FISH } from "./fishdata.js?v=67";
-import { POOL, ISLE_K as K } from "./island3d.js?v=67";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=67";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=67";
+import { buildFish } from "./fishgen3d.js?v=70";
+import { FISH } from "./fishdata.js?v=70";
+import { POOL, ISLE_K as K } from "./island3d.js?v=70";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=70";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, bobberIdle, bobberBite, buildSchoolFish, schoolTick } from "./fish3d.js?v=70";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
@@ -879,7 +879,8 @@ export function createCast(ctx) {
     const K = kitten, since = t - anim.t0, act = since < anim.dur ? anim.kind : "";
     const sleepy = (S.riding || S.inBed) && napping;
     let y = 0, sx = 1, sy = 1, rx = 0, rz = 0, ry = 0;
-    if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12)) * 0.12; rz = Math.sin(t * 12) * 0.08; }
+    if (her.walking && !S.riding && K.rig) { /* v69：走路由骨骼动画来（chars3d.js），不再整个身子蹦 */ }
+    else if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12)) * 0.12; rz = Math.sin(t * 12) * 0.08; }
     else if (sleepy) { const b = Math.sin(t * 1.5) * 0.5 + 0.5; sy = 0.95 + b * 0.04; rx = S.inBed ? 0 : 0.35; }
     else if (S.mood === "happy") { rz = Math.sin(t * 2) * 0.07; sy = 1 + Math.sin(t * 4) * 0.02; } // v47：开心不再原地蹦，轻轻晃 + 呼吸
     else if (S.mood === "tired" || S.mood === "sleepy") { rx = 0.12; sy = 0.95 + Math.sin(t * 1.4) * 0.02; }

@@ -7,9 +7,9 @@
 //   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=67";
-import { buildNav } from "./navgrid.js?v=67";
-import { ISLES } from "./lifedata.js?v=67";
+import { buildFarIsland } from "./events3d.js?v=70";
+import { buildNav } from "./navgrid.js?v=70";
+import { ISLES } from "./lifedata.js?v=70";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
@@ -409,7 +409,7 @@ export function createIsle(kind, ctx) {
     if (!walking && cam) { tmp.subVectors(cam, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.04); }
     if (nav.ready()) r.position.y += (nav.groundY(r.position.x, r.position.z) - r.position.y) * Math.min(1, dt * 14);
     const b = p.m.body;
-    if (b) { b.position.y = walking ? Math.abs(Math.sin(t * 11)) * 0.12 : 0; b.rotation.z = walking ? Math.sin(t * 11) * 0.08 : Math.sin(t * 1.8) * 0.04; }
+    if (b) { b.position.y = walking && !p.m.rig ? Math.abs(Math.sin(t * 11)) * 0.12 : 0; b.rotation.z = walking ? (p.m.rig ? 0 : Math.sin(t * 11) * 0.08) : Math.sin(t * 1.8) * 0.04; }
     p.walking = walking;
   }
   const headOf = (p) => { const h = p.m.head ? p.m.head.getWorldPosition(new THREE.Vector3()) : p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.9, 0)); return h.add(new THREE.Vector3(0, 0.25, 0)); };

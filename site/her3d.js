@@ -4,6 +4,7 @@
 // 都朝 +z，脚 / 蹄子在 y=0。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=70";
 
 const K = { // kitten palette
   fur: 0xffedd2, belly: 0xfffcf3, back: 0xf6c997, stripe: 0xe9a66d, inner: 0xff94a4, nose: 0xed7183,
@@ -281,6 +282,7 @@ function eyeSetter(eyes) {
 /* ================================================================ KITTEN */
 export function buildKitten({ toon, outlined }) {
   const T = textures();
+  const B = hasChar("kitten"); // v69：身体、头、耳朵、四肢、尾巴用 Blender 的带骨骼模型，这里只摆关节和脸上的小件
   const { smoothstep } = THREE.MathUtils;
   const cream = new THREE.Color(K.fur), ivory = new THREE.Color(K.belly), honey = new THREE.Color(K.back);
   const coat = toon(0xffffff, { vertexColors: true, map: T.furFine, bumpMap: T.furFine, bumpScale: 0.16 });
@@ -307,11 +309,11 @@ export function buildKitten({ toon, outlined }) {
   const torso = mk(torsoGeo, coat, 0.026);
   torso.scale.set(0.392, 0.39, 0.413);
   torso.position.set(0, 0.402, 0);
-  body.add(torso);
+  if (!B) body.add(torso);
   const sideFur = (c, x, y, z) => c.copy(honey).lerp(cream, smoothstep(z - y * 0.4, -0.7, 0.5));
   const haunchGeo = paint(new THREE.SphereGeometry(1, 14, 10), sideFur);
   const shoulderGeo = paint(new THREE.SphereGeometry(1, 10, 7), sideFur);
-  body.add(outlined(bake(coat, (g) => {
+  if (!B) body.add(outlined(bake(coat, (g) => {
     for (const s of [-1, 1]) {
       const leg = new THREE.Mesh(haunchGeo);
       leg.scale.set(0.173, 0.201, 0.225);
@@ -337,8 +339,8 @@ export function buildKitten({ toon, outlined }) {
     const f = mk(footGeo, coat, 0.025);
     f.scale.set(0.145, 0.097, 0.168);
     f.position.set(s * 0.015, 0.037, 0.045);
-    g.add(f);
-    g.add(outlined(bake(white, (toes) => {
+    if (!B) g.add(f);
+    if (!B) g.add(outlined(bake(white, (toes) => {
       for (const i of [-1, 0, 1]) {
         const toe = new THREE.Mesh(smallOval);
         toe.scale.set(0.058, 0.064, 0.071);
@@ -346,7 +348,7 @@ export function buildKitten({ toon, outlined }) {
         toes.add(toe);
       }
     }), 0.003));
-    const leg = mk(legGeo, creamMat, 0.018);
+    const leg = B ? new THREE.Group() : mk(legGeo, creamMat, 0.018);
     leg.position.set(0, 0.13, -0.06);
     leg.rotation.x = 0.35;
     leg.visible = false;
@@ -382,7 +384,7 @@ export function buildKitten({ toon, outlined }) {
     a.position.set(s * 0.009, -0.118, 0.066);
     const pads = beans.clone();
     pads.position.copy(a.position);
-    pivot.add(a, pads);
+    if (!B) pivot.add(a, pads);
     pivot.rotation.z = s * 0.3;
     body.add(pivot);
     return pivot;
@@ -426,7 +428,7 @@ export function buildKitten({ toon, outlined }) {
     c.copy(honey).lerp(cream, 0.45).lerp(stripe, 1 - smoothstep(band, 0.022, 0.062));
     c.lerp(ivory, smoothstep(u, 0.82, 0.895));
   }, 4);
-  tail.add(mk(tailGeo, coat, 0.008));
+  if (!B) tail.add(mk(tailGeo, coat, 0.008));
   body.add(tail);
 
   // ---- 头
@@ -446,7 +448,7 @@ export function buildKitten({ toon, outlined }) {
   const headMat = toon(0xffffff, { vertexColors: true, map: T.tabby, bumpMap: T.fur, bumpScale: 0.16 });
   const skull = mk(headGeo, headMat, 0.024);
   skull.scale.copy(HR);
-  head.add(skull);
+  if (!B) head.add(skull);
   // 耳朵和毛尖都用上窄下宽的圆三角，边缘比圆锥柔和。
   const pointed = (ws, hs) => {
     const geo = new THREE.SphereGeometry(1, ws, hs), p = geo.attributes.position;
@@ -465,7 +467,7 @@ export function buildKitten({ toon, outlined }) {
     t.rotation.z = angle;
     g.add(t);
   };
-  head.add(outlined(bake(creamMat, (g) => {
+  if (!B) head.add(outlined(bake(creamMat, (g) => {
     for (const s of [-1, 1]) {
       tuft(g, s * 0.529, -0.124, 0.137, 0.086, 0.119, -s * 1.48);
       tuft(g, s * 0.482, -0.206, 0.121, 0.08, 0.124, -s * 2.09);
@@ -494,7 +496,7 @@ export function buildKitten({ toon, outlined }) {
       tuft(g, s * 0.098, -0.007, 0.168, 0.038, 0.09, -s * 0.15);
       tuft(g, s * 0.058, -0.006, 0.177, 0.036, 0.063, s * 0.38);
     });
-    pivot.add(e, inner, fluff);
+    if (!B) pivot.add(e, inner, fluff);
     head.add(pivot);
     return pivot;
   });
@@ -662,8 +664,13 @@ export function buildKitten({ toon, outlined }) {
   const setEyes = eyeSetter(eyes);
   setEyes("open");
 
+  const kit = { root, body, head, eyes, arms, ears, tail, feet, blush, blushMat, mouth, yawn, cap, bubble, sweat, setEyes, height: 1.5, bow, bell, paw };
+  if (B) {
+    const map = charMap(T.furFine, 0.69);
+    rigChar("kitten", kit, toon(0xffffff, { vertexColors: true, map, bumpMap: map, bumpScale: 0.16 }), { chest: [collar, bell] });
+  }
   root.traverse((o) => { o.userData.what = "pet"; });
-  return { root, body, head, eyes, arms, ears, tail, feet, blush, blushMat, mouth, yawn, cap, bubble, sweat, setEyes, height: 1.5, bow, bell, paw };
+  return kit;
 }
 
 // 骑马坐姿：小腿露出来垂在小马两侧，小手往前搭在鬃毛上。on=false 恢复站姿。

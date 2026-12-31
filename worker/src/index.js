@@ -90,7 +90,7 @@ const CROPS = {
   poinsettia: { days: 3, seed: 3, reward: 7, season: "xmas" },
 };
 // v22 菜地升级（v27 起用金币买，一次性）：洒水器 = 买了以后每天自动浇水；扩地 = 每档多开 PLOTS_STEP 块，要按顺序买
-// v67：扩地从一档（6 → 9）加到四档（→ 12 → 15 → 18）。第一档的 id 还叫 plots，老存档买过的照样算数；想再加档位就往后面接（最多 64 块，见 ledger.js）
+// v70：扩地从一档（6 → 9）加到四档（→ 12 → 15 → 18）。第一档的 id 还叫 plots，老存档买过的照样算数；想再加档位就往后面接（最多 64 块，见 ledger.js）
 const FARM_TIERS = [{ id: "plots", price: 800 }, { id: "plots2", price: 1200 }, { id: "plots3", price: 2000 }, { id: "plots4", price: 3000 }];
 const farmTier = (ups) => { let t = 0; while (t < FARM_TIERS.length && ups[FARM_TIERS[t].id]) t++; return t; }; // 已经扩了几档
 const FARM_UPS = { ...Object.fromEntries(FARM_TIERS.map((x) => [x.id, { price: x.price, name: `扩地（再开 ${PLOTS_STEP} 块）` }])), sprinkler: { price: 1500, name: "洒水器（每天自动浇水）" } };
