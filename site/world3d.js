@@ -1,14 +1,14 @@
-import { TREE, nearHome } from "./scale3d.js?v=75";
+import { TREE, nearHome } from "./scale3d.js?v=77";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=75";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=77";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=75";
-import { cloudGeometry } from "./weather3d.js?v=75";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=75";
-import { CLASSIC, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=75";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=77";
+import { cloudGeometry } from "./weather3d.js?v=77";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=77";
+import { CLASSIC, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=77";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
