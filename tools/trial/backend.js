@@ -43,7 +43,12 @@ const ready = (async () => {
 })();
 
 const real = window.fetch.bind(window);
+let pack = null;
 window.fetch = async (input, init) => {
+  { // 模型、动画：从 pack.bin 里切出来
+    const u = new URL(typeof input === "string" ? input : input.url || String(input), document.baseURI), k = Object.keys(window.TRIAL_PACK || {}).find((x) => u.pathname.endsWith("/" + x));
+    if (k) { const buf = await (pack ||= real(new URL("pack.bin", document.baseURI)).then((r) => r.arrayBuffer())), [at, n] = window.TRIAL_PACK[k]; return new Response(buf.slice(at, at + n), { headers: { "content-type": k.endsWith(".json") ? "application/json" : "model/gltf-binary" } }); }
+  }
   const url = typeof input === "string" ? input : input.url;
   if (!url.startsWith(API)) return real(input, init);
   const { env } = await ready;

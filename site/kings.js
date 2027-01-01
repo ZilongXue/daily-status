@@ -124,8 +124,8 @@ function buildHome(k) {
   const [THREE] = T3, g = new THREE.Group(), glass = new THREE.MeshToonMaterial({ color: 0x8fdcc8, transparent: true, opacity: 0.6, depthWrite: false });
   const prof = [[0, 0], [0.085, 0], [0.1, 0.02], [0.1, 0.2], [0.085, 0.25], [0.04, 0.3], [0.036, 0.37], [0.046, 0.375], [0.046, 0.395]].map(([a, b]) => new THREE.Vector2(a, b));
   const b = new THREE.Mesh(new THREE.LatheGeometry(prof, 22), glass), c = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.03, 0.07, 14), k.toon(0xc98f5c)), p = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.19, 14), k.toon(0xfff0d0)), r = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 14), k.toon(0xff7f9f)); c.position.y = 0.41; p.position.y = 0.115; r.position.y = 0.12;
-  const v = new THREE.Group(); v.add(p, r, c, b); v.position.y = -0.16; const tilt = new THREE.Group(); tilt.add(v); g.add(tilt); g.scale.setScalar(1.5); const gl = k.glowSprite(0xffd58a, 1.9); gl.renderOrder = -1; gl.position.y = 0.05; g.add(gl); g.traverse((m) => { m.raycast = () => {}; m.userData.dynamic = true; m.userData.noShadow = true; });
-  const D = k.DOCK, side = new THREE.Vector3(D.dir.z, 0, -D.dir.x); if (side.x + side.z < 0) side.negate(); const at = D.tip.clone().addScaledVector(D.dir, -2.55); g.position.copy(at).addScaledVector(D.dir, 0.75).addScaledVector(side, 0.95).setY(k.SEA_Y); k.world.add(g);
+  const v = new THREE.Group(); v.add(p, r, c, b); v.position.y = -0.16; const tilt = new THREE.Group(); tilt.add(v); g.add(tilt); g.scale.setScalar(1.9); const gl = k.glowSprite(0xffd58a, 1.9); gl.renderOrder = -1; gl.position.y = 0.05; g.add(gl); g.traverse((m) => { m.raycast = () => {}; m.userData.dynamic = true; m.userData.noShadow = true; });
+  const D = k.DOCK, side = new THREE.Vector3(D.dir.z, 0, -D.dir.x); if (side.x + side.z < 0) side.negate(); const at = D.tip.clone().addScaledVector(D.dir, -2.55); g.position.copy(at).addScaledVector(D.dir, 0.32).addScaledVector(side, 0.9).setY(k.SEA_Y); k.world.add(g);
   return { g, tilt, gl, at: at.clone().setY(0), y: k.SEA_Y };
 }
 function buildSakura(k) {
