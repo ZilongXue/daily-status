@@ -1,3 +1,4 @@
+import { KITTEN_SCALE } from "./scale3d.js?v=75";
 // v69 Blender 做的角色身体（小猫 / 小恐龙）：一整张带骨骼的网格 + 站立、走路两段动画（tools/blender/char_*.py）。
 // 眼睛、嘴、项圈、泳圈这些贴在表面上的小件仍由 her3d.js / dino3d.js 拼；它们先把关节（head / arms / ears / tail / feet）摆好，
 // 再交给 rigChar() 把骨骼接上去。每个关节分三层：
@@ -10,7 +11,8 @@ const TPL = {};           // kitten / dino → { geo, bones, clips }
 const live = new Set();   // 场景里正在用的角色，tickChars 每帧推进
 // 走一个完整循环（左右各一步）前进的距离（模型单位，生成脚本会打印）
 const STRIDE = { kitten: 0.6, dino: 0.6 };
-const MAX_CADENCE = 3.2;  // 每秒最多几个循环，跑快了也别把腿抡成风车
+// tickChars converts world motion to model units. Allow a full 1.9-unit/s sprint even on the shorter rig.
+const MAX_CADENCE = 1.9 / (STRIDE.kitten * KITTEN_SCALE);
 
 export async function loadChars(v = "") {
   const L = new GLTFLoader();

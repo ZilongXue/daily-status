@@ -1,10 +1,11 @@
+import { TREE, nearHome } from "./scale3d.js?v=75";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=75";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=75";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=75";
 import { cloudGeometry } from "./weather3d.js?v=75";
 import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=75";
 import { CLASSIC, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=75";
@@ -324,6 +325,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         const below = mainHeight(x + nx * 0.25, z + nz * 0.25);
         if (top - below < 0.3) continue; // 不是崖，是缓坡
         if (isl.riverD(x, z) < 0.5 || Math.hypot(x - DOCK.base.x, z - DOCK.base.z) < 0.7) continue;
+        if (Math.abs(x - LADDER.x) < 0.48 && z > -4.6 * K && z < -3.2 * K) continue;
         fr.push([x, top, z, nx, nz]);
         // 崖面中段：嵌一块石头（隔一段放一块）
         if (hash1(x * 13 + z * 7) > 0.84) {
@@ -374,7 +376,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       for (const [x, top, z, nx, nz] of fr) {
         if (top < 1) continue; // 只做后面高台的大崖；草地边上的矮坎保持原样
         if (Math.hypot(x - lastX, z - lastZ) < 0.62) continue;
-        if (Math.hypot(x - FALL_TOP.x, z - FALL_TOP.z) < 0.55 || Math.abs(x - LADDER.x) < 0.42 && z > -4.6 * K && z < -3.2 * K) continue;
+        if (Math.hypot(x - FALL_TOP.x, z - FALL_TOP.z) < 0.55) continue;
         // 崖脚：往外走到地势不再往下掉的地方
         let base = top, run = 0;
         for (let d = 0.05; d < 1.6; d += 0.05) { const h = mainHeight(x + nx * d, z + nz * d); if (h < base - 0.004) { base = h; run = d; } }
@@ -553,14 +555,14 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     return g;
   };
   const MOOD_PINES = [[-1.75, -6.75, "p", 0.9], [-0.3, -6.9, "p", 1.1], [2.0, -6.75, "p", 0.9], [-3.3, -4.6, "p", 0.85]].map(([x, z, k, s]) => [x * K, z * K, k, s]);
-  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-1.05, -6.6, "r", 1.05], [2.72, -6.2, "r", 0.85], [-3.2, -5.25, "p", 1.0],
+  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-2.03, -6.46, "r", 1.05], [2.72, -6.2, "r", 0.85], [-3.2, -5.25, "p", 1.0],
     [2.4, -6.4, "p", 1.1], [3.22, -5.85, "p", 0.9], [-2.75, -6.1, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r]).concat(MOOD ? MOOD_PINES : []).map(([x, z, k, s], i) => [x, z, MOOD && i !== 1 ? "p" : k, MOOD ? s * (1.25 + 0.35 * hash1(i * 2.3)) : s])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
     const t = models && !tint ? model(kind === "r" ? ["tree_a", "tree_b", "tree_c"][Math.abs(Math.round(x * 3 + z)) % 3] : "pine")
       : kind === "r" ? roundTree(0.48, tint ? tint[0] : 0x5cb86d, tint ? tint[1] : 0x6fcf86) : pine(1.3, 0x4fa86a);
     t.position.set(x, mainHeight(x, z) - 0.03, z);
-    t.scale.setScalar(s);
+    t.scale.setScalar(s * TREE);
     t.rotation.y = x * 3;
     casts(t);
     env.add(t);
@@ -691,7 +693,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
     if (clump < 0.33 || (clump < 0.46 && rnd() < 0.5)) continue;
     if (lineD(x, z, STONE_PATH) < 0.32 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
-    if (Math.hypot(x - HOME.x, z - HOME.z) < 0.85) continue;
+    if (nearHome(x, z, 0.29) || (Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4)) continue;
     const r = Math.hypot(x, z);
     if (Math.hypot(x - 0.35 * K, z - 0.75 * K) < 0.7) continue; // 小伙伴的家
     if (Math.hypot(x + 1.55 * K, z + 0.85 * K) < 1.3) continue; // 床（双人床，v26 变宽）
@@ -748,7 +750,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   updaters.push((t) => { windU.value = t; });
 
   /* ------------------------------------------------------------ 小灌木 */
-  for (const [x, z, s] of [[-3.75, 0.35, 0.9], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-0.35, -4.0, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
+  for (const [x, z, s] of [[-3.75, 0.35, 0.9], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-1.87, -3.94, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
     const b = new THREE.Group();
     b.userData.clusters = [];
     if (models) b.add(model(Math.round(x * 5) % 2 ? "bush_a" : "bush_b"));
@@ -816,7 +818,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       const t = models && !(SEASON_TREE && i % 2) ? model(kind === "r" ? ["tree_b", "tree_a", "tree_c"][i % 3] : "pine")
         : kind === "r" ? roundTree(0.5, SEASON_TREE && i % 2 ? SEASON_TREE[0] : 0x5cb86d, SEASON_TREE && i % 2 ? SEASON_TREE[1] : 0x6fcf86) : pine(1.35, 0x4fa86a);
       t.position.set(x, mainHeight(x, z) - 0.03, z);
-      t.scale.setScalar(s2 * 1.1);
+      t.scale.setScalar(s2 * 1.1 * TREE);
       t.rotation.y = i * 1.7;
       casts(t);
       g.add(t);

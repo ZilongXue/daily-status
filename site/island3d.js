@@ -1,3 +1,4 @@
+import { HOME } from "./scale3d.js?v=75";
 // 主岛（第四版地形）：按"设计好的轮廓"生成，而不是在圆上加噪声。
 //   - 海岸线 COAST、草地 MEADOW、后面的高台 UPPER 都是手摆的闭合样条，所以有海湾、岬角、码头那一侧的突出。
 //   - 高度 = 沙滩 / 水下坡 / 草地（y = 0，角色和装饰都站在这一层）/ 高台（y = 1.5，带一个小山包）几层取最大值，
@@ -166,7 +167,9 @@ function landH(x, z) {
     const pad = smooth(1.15, 1.9, Math.hypot((x - FARM.x) / 1.25, (z - FARM.z) / 0.95)) // 菜地那块是平的
       * smooth(0.06, 0.7, Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half))); // 第二块也是
     const hx = x / ISLE_K, hz = z / ISLE_K; // 小山包跟着放大
-    const hill = pad * (0.75 * Math.exp(-((hx + 1.0) ** 2 + (hz + 6.0) ** 2) / 1.6) + 0.35 * Math.exp(-((hx - 2.6) ** 2 + (hz + 6.0) ** 2) / 0.6));
+    const yard = smooth(0, 0.64, Math.hypot(Math.max(0, Math.abs(x - HOME.x) - 0.68 * HOME.s),
+      Math.max(0, Math.abs(z - HOME.z - 0.35) - 0.74 * HOME.s)));
+    const hill = yard * pad * (0.75 * Math.exp(-((hx + 1.0) ** 2 + (hz + 6.0) ** 2) / 1.6) + 0.35 * Math.exp(-((hx - 2.6) ** 2 + (hz + 6.0) ** 2) / 0.6));
     const top = UPPER_H + hill * smooth(0.1, -0.9, dU);
     const base = h;
     const prof = wU > 1 ? k * k * (3 - 2 * k) : Math.pow(k, 0.5);

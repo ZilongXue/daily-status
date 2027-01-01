@@ -1,13 +1,15 @@
+import { HOME } from "./scale3d.js?v=75";
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
-import { CLASSIC } from "./look3d.js?v=75";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { CLASSIC, tagSurf, SURF } from "./look3d.js?v=75";
 import { ISLE_K as K } from "./island3d.js?v=75";
 
-export const HOME = { x: -0.6 * K, z: -4.65 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
+export { HOME }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
 // 踏脚石：家（小伙伴站的地方）→ 木梯脚
-export const STONE_PATH = [[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45], [-0.3, -3.05]].map(([x, z]) => [x * K, z * K]);
+export const STONE_PATH = [[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15, -2.45], [-0.3, -2.71]].map(([x, z]) => [x * K, z * K]);
 
 // 季节（按看的人本地月份；?season=spring|summer|autumn|winter 可以强制，调试用）
 export function season(d = new Date()) {
@@ -44,7 +46,9 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
 
   /* ---------------- 小木屋 */
   const house = new THREE.Group();
-  const W = 1.0, D = 0.82, H = 0.62;
+  const detailed = !!models?.cabin;
+  const width = detailed ? HOME.width : 1;
+  const W = 1.0, D = 0.82, H = 0.72;
   const base = mk(new THREE.BoxGeometry(W + 0.14, 0.12, D + 0.14), 0xcbb9a5, 0.025);
   base.position.y = 0.06;
   const walls = mk(new THREE.BoxGeometry(W, H, D), 0xfff0da, 0.03);
@@ -79,15 +83,15 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   chimTop.position.set(0.28, chim.position.y + 0.2, -0.12);
   house.add(chim, chimTop);
   // 门 + 门把手 + 小雨棚
-  const door = mk(new THREE.BoxGeometry(0.27, 0.42, 0.04), 0x9a6a43, 0.015);
-  door.position.set(-0.18, 0.12 + 0.21, D / 2 + 0.01);
-  const arch = mk(new THREE.CylinderGeometry(0.135, 0.135, 0.04, 14, 1, false, -Math.PI / 2, Math.PI), 0x9a6a43, 0.012);
+  const door = mk(new THREE.BoxGeometry(0.32, 0.46, 0.04), 0x9a6a43, 0.015);
+  door.position.set(-0.18, 0.12 + 0.23, D / 2 + 0.01);
+  const arch = mk(new THREE.CylinderGeometry(0.16, 0.16, 0.04, 18), 0x9a6a43, 0.012);
   arch.rotation.x = Math.PI / 2;
-  arch.position.set(-0.18, 0.12 + 0.42, D / 2 + 0.01);
+  arch.position.set(-0.18, 0.12 + 0.46, D / 2 + 0.01);
   const knob = mk(new THREE.SphereGeometry(0.022, 8, 6), 0xffd36b, 0.006);
   knob.position.set(-0.09, 0.32, D / 2 + 0.04);
   const awning = mk(new THREE.BoxGeometry(0.42, 0.04, 0.2), 0xee7d84, 0.012);
-  awning.position.set(-0.18, 0.12 + 0.6, D / 2 + 0.09);
+  awning.position.set(-0.18, 0.12 + 0.65, D / 2 + 0.09);
   awning.rotation.x = 0.35;
   house.add(door, arch, knob, awning);
   // 小心形门牌
@@ -98,19 +102,20 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   heartShape.bezierCurveTo(0, 0.04, 0.012, 0.058, 0.035, 0.055);
   heartShape.bezierCurveTo(0.07, 0.05, 0.07, 0.0, 0, -0.05);
   const heart = mk(new THREE.ExtrudeGeometry(heartShape, { depth: 0.02, bevelEnabled: false }), 0xff6b8b, 0.008);
-  heart.position.set(-0.18, 0.47, D / 2 + 0.035);
+  heart.position.set(-0.18, 0.56, D / 2 + 0.035);
   heart.scale.setScalar(0.9);
   house.add(heart);
   // 窗户：白天是淡蓝玻璃，晚上亮暖黄灯（发光 + 光晕）
-  const winMat = new THREE.MeshToonMaterial({ color: 0xcfeaff, gradientMap: toon(0xffffff).gradientMap, emissive: 0xffc35a, emissiveIntensity: 0 });
-  const windows = [], winStatic = [];
+  const winMat = new THREE.MeshToonMaterial({ color: 0xffbf67, gradientMap: toon(0xffffff).gradientMap, emissive: 0xffc35a, emissiveIntensity: 0 });
+  const windows = [], winStatic = [], panes = [];
   const addWindow = (x, y, z, ry) => {
     const g = new THREE.Group();
     const frame = mk(new THREE.BoxGeometry(0.24, 0.24, 0.035), 0xffffff, 0.012);
     const glass = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.04), winMat);
     const barV = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.18, 0.045), toon(0xffffff));
     const barH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.02, 0.045), toon(0xffffff));
-    glass.userData.dynamic = true;
+    panes.push(glass);
+    if (detailed) glass.scale.x = ry ? 1 : width;
     g.add(frame, glass, barV, barH);
     winStatic.push(frame, barV, barH);
     g.position.set(x, y, z);
@@ -130,9 +135,9 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     windows.push(glow);
     house.add(g);
   };
-  addWindow(0.22, 0.12 + 0.36, D / 2 + 0.01, 0);
-  addWindow(W / 2 + 0.01, 0.12 + 0.36, 0.05, Math.PI / 2);
-  addWindow(-W / 2 - 0.01, 0.12 + 0.36, 0.05, -Math.PI / 2);
+  addWindow(0.22 * width, 0.12 + 0.36, D / 2 + 0.01, 0);
+  addWindow((W / 2 + 0.01) * width, 0.12 + 0.36, 0.05, Math.PI / 2);
+  addWindow(-(W / 2 + 0.01) * width, 0.12 + 0.36, 0.05, -Math.PI / 2);
   // 门口：小地垫、门边的小灯笼
   const mat = mk(new THREE.BoxGeometry(0.3, 0.015, 0.16), 0xe6a96b, 0.006);
   mat.position.set(-0.18, 0.13, D / 2 + 0.16);
@@ -151,11 +156,38 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   if (models && models.cabin) {
     for (const o of [...house.children]) if (!o.isGroup && o !== lanternBulb && o !== lanternGlow) house.remove(o);
     for (const o of winStatic) o.parent.remove(o);
+    // The cabin classifier handles masonry and timbers. Mark the green
+    // planter foliage separately, leaving the teal shutters and blooms plain.
+    const { color, surf } = models.cabin.attributes;
+    if (surf) for (let i = 0; i < color.count; i++) {
+      if (color.getY(i) > color.getX(i) * 1.15 && color.getY(i) > color.getZ(i) * 1.45) surf.setX(i, SURF.leaf);
+    }
     const m = new THREE.Mesh(models.cabin, toon(0xffffff, { vertexColors: true }));
     m.castShadow = m.receiveShadow = true;
     house.add(m);
-    chimTop.position.y = 1.53;
+    chimTop.position.y = 1.556;
+    lanternBulb.position.set(-0.388 * width, 0.49, 0.61);
+    lanternBulb.scale.setScalar(0.97);
+    lanternGlow.position.copy(lanternBulb.position);
+    lanternGlow.position.z += 0.05;
+    const attic = new THREE.Mesh(new THREE.CircleGeometry(0.082, 20), winMat);
+    panes.push(attic);
+    attic.position.set(-0.18 * width, 1.046, 0.658);
+    attic.scale.x = width;
+    house.add(attic);
   }
+  // All four panes share the same night level and one draw.
+  const paneGeo = panes.map(pane => {
+    pane.parent.updateMatrix();
+    pane.updateMatrix();
+    const local = pane.parent === house ? pane.matrix : pane.parent.matrix.clone().multiply(pane.matrix);
+    pane.removeFromParent();
+    return pane.geometry.applyMatrix4(local);
+  });
+  const glass = new THREE.Mesh(mergeGeometries(paneGeo), winMat);
+  glass.userData.dynamic = true;
+  house.add(glass);
+
   // v71：门口真的有一盏灯，夜里把门、台阶和前面的草照暖
   const porch = CLASSIC ? null : new THREE.PointLight(0xff9a45, 0, 4.2, 1.5);
   if (porch) { porch.position.set(-0.3, 0.75, D / 2 + 0.55); house.add(porch); }
@@ -173,33 +205,41 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     root.add(s);
     return s;
   });
-  const chimWorld = new THREE.Vector3(0.28, chimTop.position.y + 0.04, -0.12).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
+  const chimWorld = new THREE.Vector3(0.28 * width, chimTop.position.y + 0.04, -0.12).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
 
-  /* ---------------- 木梯：沿崖壁从草地爬上高台 */
-  // 沿着 x = LADDER.x 从前往后找：最后一个"还在草地上"的点 和 第一个"到了高台上"的点
-  let zBot = -3.0 * K, zTop = -3.9 * K;
-  for (let z = -2.8 * K; z > -4.4 * K; z -= 0.02) { if (heightAt(LADDER.x, z) < 0.05) zBot = z; }
-  for (let z = -4.4 * K; z < -2.8 * K; z += 0.02) { if (heightAt(LADDER.x, z) > 1.42) zTop = z; }
-  const topY = heightAt(LADDER.x, zTop);
+  // A timber stair follows the same climb corridor as the old ladder.
+  // The nav ramp runs through the centres of the treads.
+  const zTop = -3.77 * K, run = 1.64, zBot = zTop + run;
+  const topY = heightAt(LADDER.x, zTop), steps = 9;
   const ladder = new THREE.Group();
-  const lean = Math.atan2(zBot + 0.18 - zTop, topY + 0.25); // 顶端靠在崖边，底脚离开崖根一点
-  const len = Math.hypot(topY + 0.25, zBot + 0.18 - zTop);
-  // v54：有 Blender 零件就用（立柱按梯长拉伸、横档两头绑绳）
-  const vc = models && models.ladder_rail ? toon(0xffffff, { vertexColors: true }) : null;
-  for (const sx of [-1, 1]) {
-    const rail = vc ? new THREE.Mesh(models.ladder_rail, vc) : mk(new THREE.BoxGeometry(0.05, len, 0.05), 0xb07e52, 0.012);
-    if (vc) { rail.scale.y = len; rail.position.set(sx * 0.15, 0, 0); } else rail.position.set(sx * 0.15, len / 2, 0);
-    ladder.add(rail);
+  ladder.position.set(LADDER.x, 0, zBot);
+  const planks = [];
+  const timber = (w, h, d, x, y, z, color, tilt = 0) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    const c = new THREE.Color(color), col = new Float32Array(3 * g.attributes.position.count);
+    for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
+    g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    planks.push(g.rotateX(tilt).translate(x, y, z));
+  };
+  for (let i = 0; i < steps; i++) {
+    const z = -(i + 0.5) * run / steps, y = (i + 1) * topY / steps;
+    timber(0.94, 0.075, run / steps + 0.035, 0, y - 0.038, z, i % 2 ? 0xd69759 : 0xe0a76b);
+    timber(0.82, topY / steps, 0.055, 0, y - topY / steps / 2 - 0.04, z + 0.045, 0x996042);
   }
-  const rungs = Math.round(len / 0.2);
-  for (let i = 1; i < rungs; i++) {
-    const r = vc ? new THREE.Mesh(models.ladder_rung, vc) : mk(new THREE.CylinderGeometry(0.02, 0.02, 0.3, 6), 0xc8915f, 0.008);
-    if (!vc) r.rotation.z = Math.PI / 2;
-    r.position.set(0, (i / rungs) * len, 0.0);
-    ladder.add(r);
+  for (const x of [-0.47, 0.47]) {
+    for (const f of [0, 1/3, 2/3, 1]) {
+      const z = -f * run, y = f * topY;
+      timber(0.085, 0.69, 0.085, x, y + 0.2, z, 0x955235);
+      timber(0.11, 0.05, 0.11, x, y + 0.55, z, 0xffc36b);
+    }
+    for (const y of [0, 0.43]) {
+      timber(0.088, y ? 0.075 : 0.19, Math.hypot(run, topY) + 0.09,
+        x, topY / 2 + y, -run / 2, y ? 0xd88c51 : 0x85442b, Math.atan2(topY, run));
+    }
   }
-  ladder.position.set(LADDER.x, -0.02, zBot + 0.18);
-  ladder.rotation.x = -lean;
+  const stair = new THREE.Mesh(tagSurf("ladder_stair", mergeGeometries(planks)), toon(0xffffff, { vertexColors: true }));
+  stair.castShadow = stair.receiveShadow = true;
+  ladder.add(stair);
   root.add(ladder);
 
   /* ---------------- 踏脚石：家 → 木梯脚；还有高台上 木梯顶 → 门口 */
@@ -226,7 +266,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     }
   };
   lay(STONE_PATH, () => 0);
-  const doorWorld = new THREE.Vector3(-0.18, 0, D / 2 + 0.3).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
+  const doorWorld = new THREE.Vector3(-0.18 * width, 0, 0.89).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
   lay([[LADDER.x, zTop - 0.05], [(LADDER.x + doorWorld.x) / 2, (zTop + doorWorld.z) / 2 - 0.05], [doorWorld.x, doorWorld.z]], (x, z) => heightAt(x, z), 0.3);
 
   /* ---------------- 每帧：烟、夜灯 */
@@ -240,12 +280,12 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     });
     lit += (want - lit) * Math.min(1, dt * 2);
     winMat.emissiveIntensity = lit * 1.2;
-    winMat.color.setHex(lit > 0.5 ? 0xffe2a0 : 0xcfeaff);
+    winMat.color.setHex(lit > 0.5 ? 0xffe2a0 : 0xffbf67);
     for (const g of windows) g.material.opacity = lit * 0.75;
     lanternGlow.material.opacity = lit * 0.85;
-    if (porch) porch.intensity = lit * 3.4;
+    if (porch) porch.intensity = lit * 2.55;
     lanternBulb.material.color.setHex(lit > 0.5 ? 0xffe08a : 0xf3eee0);
   }
   // 地图 / 走路要避开的范围
-  return { root, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop } };
+  return { root, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop, half: 0.32 } };
 }
