@@ -554,8 +554,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     }
     return g;
   };
-  const MOOD_PINES = [[-1.75, -6.75, "p", 0.9], [-0.3, -6.9, "p", 1.1], [2.0, -6.75, "p", 0.9], [-3.3, -4.6, "p", 0.85]].map(([x, z, k, s]) => [x * K, z * K, k, s]);
-  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-2.03, -6.46, "r", 1.05], [2.72, -6.2, "r", 0.85], [-3.2, -5.25, "p", 1.0],
+  const MOOD_PINES = [[-2.48, -6.18, "p", 0.9], [0.76, -6.86, "p", 1.1], [2.0, -6.75, "p", 0.9], [-3.3, -4.6, "p", 0.85]].map(([x, z, k, s]) => [x * K, z * K, k, s]);
+  for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-2.17, -6.38, "r", 1.05], [2.72, -6.2, "r", 0.85], [-3.2, -5.25, "p", 1.0],
     [2.4, -6.4, "p", 1.1], [3.22, -5.85, "p", 0.9], [-2.75, -6.1, "r", 0.8]].map(([x, z, ...r]) => [x * K, z * K, ...r]).concat(MOOD ? MOOD_PINES : []).map(([x, z, k, s], i) => [x, z, MOOD && i !== 1 ? "p" : k, MOOD ? s * (1.25 + 0.35 * hash1(i * 2.3)) : s])) {
     const SEASON_TREE = { autumn: [[0xe9a03b, 0xf2c14e], [0xd9673a, 0xef8a4a]], spring: [[0xf7a8c4, 0xffc4d8]] }[SEASON];
     const tint = kind === "r" && SEASON_TREE && (x * 7 + z * 3) % 2 < 1.1 ? SEASON_TREE[Math.abs(Math.round(x)) % SEASON_TREE.length] : null;
@@ -692,8 +692,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     // 成片地长：噪声低的地方空着（草坪），高的地方一丛挨一丛；小路、踏脚石、小木屋周围不长
     const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
     if (clump < 0.33 || (clump < 0.46 && rnd() < 0.5)) continue;
-    if (lineD(x, z, STONE_PATH) < 0.32 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
-    if (nearHome(x, z, 0.29) || (Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4)) continue;
+    if (lineD(x, z, STONE_PATH) < 0.49 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
+    if (nearHome(x, z, 0.62) || (Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4)) continue;
     const r = Math.hypot(x, z);
     if (Math.hypot(x - 0.35 * K, z - 0.75 * K) < 0.7) continue; // 小伙伴的家
     if (Math.hypot(x + 1.55 * K, z + 0.85 * K) < 1.3) continue; // 床（双人床，v26 变宽）

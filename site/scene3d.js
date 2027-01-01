@@ -467,9 +467,14 @@ const floatHearts = Array.from({ length: 6 }, () => { const s = textSprite("♥"
 const hemi = new THREE.HemisphereLight(0xdff3ff, 0x6f8f5a, 1.6);
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(...SUN_POS);
+// Centre the shadow map slightly towards the high ground, keeping the sun angle.
+sun.target.position.z = -0.36;
+sun.position.add(sun.target.position);
+scene.add(sun.target);
 sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -7 * K, right: 7 * K, top: 7 * K, bottom: -7 * K, near: 1, far: 34 });
+sun.shadow.camera.updateProjectionMatrix();
 sun.shadow.bias = -0.0015;
 sun.shadow.normalBias = 0.02;
 // 影子：小伙伴、树、床、装饰投影（描边、草、花这些小东西不投，省性能）
@@ -1016,7 +1021,9 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 function navBlockers() {
   const list = [{ x: tree.position.x, z: tree.position.z, r: 0.5 }, { x: bed.position.x, z: bed.position.z, r: 0.8 * ACTOR }, { x: lamp.position.x, z: lamp.position.z, r: 0.16 }, { x: vase.position.x, z: vase.position.z, r: 0.2 },
     { x: 2.95 * K, z: 1.75 * K, r: 0.42 }, ...[-0.45, 0, 0.45].flatMap(dx => [-0.35, 0.06, 0.47].map(dz =>
-      ({ x: HOME.x + dx * HOME.s, z: HOME.z + dz * HOME.s, r: 0.34 * HOME.s }))), { x: FARM.x, z: FARM.z, r: 0.9 },
+      ({ x: HOME.x + dx * HOME.s, z: HOME.z + dz * HOME.s, r: 0.34 * HOME.s }))),
+    { x: HOME.x + 0.73 * HOME.s, z: HOME.z, r: 0.39 }, // woodshed
+    { x: FARM.x, z: FARM.z, r: 0.9 },
     ...(W.grove || []).map(([x, z]) => ({ x, z, r: 0.32 })), { x: 4.05 * V26, z: -0.15 * V26, r: 0.2 }]; // v26：小树林的树和树桩 // 最后一个：菜地（站在边上照顾，别踩上去）
   for (const g of decor.groups()) if (g.visible && g.parent) list.push({ x: g.position.x, z: g.position.z, r: 0.26 });
   if (loop3d) list.push(...loop3d.blockers());

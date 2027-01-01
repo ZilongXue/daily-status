@@ -47,6 +47,26 @@ export async function loadModels(names, v = "") {
       }
       return;
     }
+    if (n === "mn_cabin") {
+      try {
+        const gltf = await L.loadAsync(`models/mn_cabin_painted.glb${v}`);
+        const mesh = gltf.scene.getObjectByProperty("isMesh", true);
+        if (!mesh?.material.map || !mesh.geometry.attributes.uv) throw Error("Missing cottage atlas");
+        mesh.updateWorldMatrix(true, false);
+        const geo = mesh.geometry;
+        for (const k of ["position", "normal"]) {
+          const a = geo.attributes[k], f = new THREE.Float32BufferAttribute(new Float32Array(a.count * 3), 3);
+          for (let i = 0; i < a.count; i++) f.setXYZ(i, a.getX(i), a.getY(i), a.getZ(i));
+          geo.setAttribute(k, f);
+        }
+        geo.applyMatrix4(mesh.matrixWorld);
+        geo.computeBoundingSphere();
+        mesh.material.map.anisotropy = 4;
+        geo.userData.atlas = mesh.material.map;
+        out.cabin = geo;
+        return;
+      } catch (err) { console.warn("Using vertex colour cottage", err); }
+    }
     const g = await L.loadAsync(`models/${n}.glb${v}`);
     let geo = null;
     g.scene.traverse((o) => { if (o.isMesh && !geo) { o.updateWorldMatrix(true, false); geo = o.geometry.clone(); geo.userData.m = o.matrixWorld.clone(); } });
