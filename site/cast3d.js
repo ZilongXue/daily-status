@@ -1,18 +1,19 @@
+import { ACTOR, KITTEN_SCALE } from "./scale3d.js?v=77";
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish, disposeBuilt } from "./fishgen3d.js?v=74";
-import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=74";
-import { FISH } from "./fishdata.js?v=74";
-import { POOL, ISLE_K as K } from "./island3d.js?v=74";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=74";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, buildSchoolFish, schoolTick } from "./fish3d.js?v=74";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=77";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=77";
+import { FISH } from "./fishdata.js?v=77";
+import { POOL, ISLE_K as K } from "./island3d.js?v=77";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=77";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, buildSchoolFish, schoolTick } from "./fish3d.js?v=77";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };
-export const KITTEN_SCALE = 0.68;
-const PONY_SCALE = 0.66;
-const GAP = 0.64;   // 两只角色互动时的距离跟着角色一起缩
+export { KITTEN_SCALE };
+const PONY_SCALE = 0.66 * ACTOR;
+const GAP = 0.64 * ACTOR;   // 两只角色互动时的距离跟着角色一起缩
 const SPEED = 0.72; // 走路速度也慢一点（腿短了）
 
 export function createCast(ctx) {
@@ -57,12 +58,12 @@ export function createCast(ctx) {
   // 心情气泡（emoji 精灵），挂在小猫头顶
   const MOOD_EMOJI = { happy: "😊", tired: "😮‍💨", miss: "🥺", angry: "😤", sleepy: "😪" };
   const moodSprite = textSprite("😊", "#000", 96);
-  moodSprite.scale.setScalar(0.3);
+  moodSprite.scale.setScalar(0.3 * ACTOR);
   moodSprite.visible = false;
   world.add(moodSprite);
   const zz = [0, 1, 2].map(() => { const s = textSprite("Z", "#6f7ad6"); s.visible = false; world.add(s); return s; });
   const prop = textSprite("🩴", "#000", 96); // 手上拿的东西（武器 / 食物 / 花）
-  prop.scale.setScalar(0.27); prop.visible = false;
+  prop.scale.setScalar(0.27 * ACTOR); prop.visible = false;
   world.add(prop);
   const hearts = Array.from({ length: 8 }, () => { const s = textSprite("♥", "#ff6b8b"); s.visible = false; s.userData.t0 = -10; world.add(s); return s; });
   const stars = Array.from({ length: 10 }, () => { const s = textSprite("✦", "#ffc93c"); s.visible = false; s.userData.t0 = -10; world.add(s); return s; });
@@ -149,7 +150,7 @@ export function createCast(ctx) {
       kitten.root.quaternion.setFromAxisAngle(UP, BED.root.rotation.y).multiply(lieQ);
       kitten.root.scale.setScalar(KITTEN_SCALE * 0.92);
     } else {
-      const p = BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62).applyAxisAngle(UP, BED.root.rotation.y)); // 从自己那一侧下床
+      const p = BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62 * ACTOR).applyAxisAngle(UP, BED.root.rotation.y)); // 从自己那一侧下床
       kitten.root.quaternion.identity();
       kitten.root.rotation.set(0, BED.root.rotation.y, 0);
       kitten.root.position.set(p.x, nav && nav.ready() ? nav.groundY(p.x, p.z) : 0, p.z);
@@ -217,7 +218,7 @@ export function createCast(ctx) {
   }
   const anim = { kind: "", t0: -10, dur: 0 }; // 小猫自己的小动作
   const kAnim = (kind, dur) => { anim.kind = kind; anim.t0 = T; anim.dur = dur; return wait(dur); };
-  const headOf = (o) => o.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.28, 0));
+  const headOf = (o) => o.head.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.28 * ACTOR, 0));
 
   const PLAYS = {
     // 她 → 他
@@ -443,7 +444,7 @@ export function createCast(ctx) {
     const who = sl.actor;
     const parts = who === "her" ? kitten : dino.parts();
     const arm = parts.arms[1];
-    sl.rodK = 1 / (who === "her" ? KITTEN_SCALE : dino.scale()) * 0.95;
+    sl.rodK = ACTOR / (who === "her" ? KITTEN_SCALE : dino.scale()) * 0.95;
     if (sl.rod.root.parent === arm && sl.rod.root.visible) return; // 连着钓：竿一直在手里，不重新挂（重新挂会让动态合批重建一次，卡一下）
     arm.add(sl.rod.root);
     sl.rod.root.position.set(0.02, -0.18, 0.1);
@@ -513,7 +514,7 @@ export function createCast(ctx) {
     sl.state = "casting";
     sl.water = sl.atPool ? sl.bobTo.y : SEA_Y;
     sl.castT = T; sl.released = false; sl.landed = false; sl.hist.length = 0; sl.fight = null;
-    sl.bob.root.scale.setScalar(sl.atPool ? 1.6 : 2.6);
+    sl.bob.root.scale.setScalar((sl.atPool ? 1.6 : 2.6) * ACTOR);
     sl.rod.tip.getWorldPosition(sl.bobFrom); world.worldToLocal(sl.bobFrom);
     sl.M.bob.set(sl.bobFrom.clone().setY(sl.bobFrom.y - 0.2)); sl.M.dip.set(0); sl.M.tilt.set(0); sl.M.lean.set(0);
     sl.bob.root.position.copy(sl.M.bob.x); sl.fline.reset();
@@ -573,8 +574,8 @@ export function createCast(ctx) {
     if (sl.prep && sl.prep.it === it) sl.prep = null; else dropPrep(sl);
     if (result.king) it.root.scale.multiplyScalar(2.2); // 鱼王：大一圈
     const hh = world.worldToLocal(headOf(who === "her" ? kitten : dino.parts()));
-    const dst = hh.add(new THREE.Vector3(0, 0.9, 0)).lerp(sl.stand.clone().add(DOCK.dir.clone().multiplyScalar(0.6)).setY(1.6), 0.4);
-    sl.flight = catchFlight(it, { from: sl.M.bob.x, to: dst, water: sl.water });
+    const dst = hh.add(new THREE.Vector3(0, 0.9 * ACTOR, 0)).lerp(sl.stand.clone().add(DOCK.dir.clone().multiplyScalar(0.6)).setY(1.6 * ACTOR), 0.4);
+    sl.flight = catchFlight(it, { from: sl.M.bob.x, to: dst, water: sl.water, scale: 1.55 * ACTOR });
     sl.caught = it;
     it.root.traverse((n) => { n.raycast = () => {}; });
     world.add(it.root);
@@ -882,7 +883,9 @@ export function createCast(ctx) {
       if (f) { tmp.subVectors(f, root.position); root.rotation.y = lerpAngle(root.rotation.y, Math.atan2(tmp.x, tmp.z), 0.12); }
     }
   }
-  let blinkAt = 2;
+  // Two hoof sweeps per cycle, from the 0.42 leg and ±0.55 rad swing in her3d.
+  const ponyStride = 4 * 0.42 * Math.sin(0.55) * PONY_SCALE;
+  let gait = 0, blinkAt = 2;
 
   function update(t, dt, sky, cameraLocal) {
     T = t;
@@ -901,7 +904,7 @@ export function createCast(ctx) {
     // 没有床（理论上不会）就还是趴在小马背上睡
     const napping = (S.asleep || !S.online) && !S.busy && !busyFishing("her") && !SLOTS.her.atDock && T > manualUntil;
     if (napping && !S.riding && !S.inBed && kitten.root.parent === world) {
-      const side = BED ? BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62).applyAxisAngle(UP, BED.root.rotation.y)).setY(0) : nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.5 * GAP);
+      const side = BED ? BED.slot(1, 0.1, 0).add(new THREE.Vector3(0, 0, 0.62 * ACTOR).applyAxisAngle(UP, BED.root.rotation.y)).setY(0) : nearPoint(kitten.root.position, pony.root.position.clone().setY(0), 0.5 * GAP);
       if (kitten.root.position.clone().setY(0).distanceTo(side) > 0.15) {
         if (!her.walking && !her.arrive) { her.face = null; toBed = true; move(her, side, 1.6).then(() => { toBed = false; if ((S.asleep || !S.online) && !S.busy && T > manualUntil) { if (BED) bedKitten(true); else seatKitten(true); } }); }
       } else if (BED) bedKitten(true); else seatKitten(true);
@@ -913,7 +916,10 @@ export function createCast(ctx) {
     stepActor(horse, dt, pony.root);
 
     // ---- 小马
-    if (horse.walking) ponyWalk(pony, t * (horse.speedNow > 1.5 ? 9 : 6), 1);
+    if (horse.walking) {
+      gait += dt * horse.cur * 2 * Math.PI / ponyStride;
+      ponyWalk(pony, gait, 1);
+    }
     else { ponyWalk(pony, 0, 0); ponyIdle(pony, t); }
     if (!(nav && nav.ready())) pony.root.position.y = 0;
 
@@ -922,7 +928,7 @@ export function createCast(ctx) {
     const sleepy = (S.riding || S.inBed) && napping;
     let y = 0, sx = 1, sy = 1, rx = 0, rz = 0, ry = 0;
     if (her.walking && !S.riding && K.rig) { /* v69：走路由骨骼动画来（chars3d.js），不再整个身子蹦 */ }
-    else if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12)) * 0.12; rz = Math.sin(t * 12) * 0.08; }
+    else if (her.walking && !S.riding) { y = Math.abs(Math.sin(t * 12 / ACTOR)) * 0.12; rz = Math.sin(t * 12 / ACTOR) * 0.08; }
     else if (sleepy) { const b = Math.sin(t * 1.5) * 0.5 + 0.5; sy = 0.95 + b * 0.04; rx = S.inBed ? 0 : 0.35; }
     else if (S.mood === "happy") { rz = Math.sin(t * 2) * 0.07; sy = 1 + Math.sin(t * 4) * 0.02; } // v47：开心不再原地蹦，轻轻晃 + 呼吸
     else if (S.mood === "tired" || S.mood === "sleepy") { rx = 0.12; sy = 0.95 + Math.sin(t * 1.4) * 0.02; }
@@ -940,7 +946,7 @@ export function createCast(ctx) {
     K.body.position.y = y;
     K.body.scale.set(sx, sy, sx);
     K.body.rotation.set(rx, ry, rz);
-    if (S.riding && horse.walking) K.body.position.y += Math.abs(Math.sin(t * 9)) * 0.04;
+    if (S.riding && horse.walking) K.body.position.y += Math.abs(Math.sin(gait)) * 0.04;
 
     // 手
     K.arms.forEach((a, i) => {
@@ -994,12 +1000,12 @@ export function createCast(ctx) {
       const p = (t * 0.3 + i / 3) % 1;
       s.position.set(hh.x + 0.13 + p * 0.33, hh.y + p * 0.6, hh.z);
       s.material.opacity = Math.sin(p * Math.PI) * (S.asleep ? 1 : 0.6);
-      s.scale.setScalar(0.12 + p * 0.13);
+      s.scale.setScalar((0.12 + p * 0.13) * ACTOR);
     });
     if (prop.visible) {
       const hand = K.arms[1].getWorldPosition(new THREE.Vector3());
       world.worldToLocal(hand);
-      prop.position.set(hand.x, hand.y + 0.2, hand.z);
+      prop.position.set(hand.x, hand.y + 0.2 * ACTOR, hand.z);
     }
     for (const list of [hearts, stars]) for (const s of list) {
       const p = (t - s.userData.t0) / 1.3;

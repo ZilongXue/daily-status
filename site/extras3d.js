@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=74";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=77";
 
-const V = "?v=74";
+const V = "?v=77";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -270,7 +270,8 @@ export async function createExtras(ctx) {
   function applyWeather() {
     const s = worldState || {};
     const mine = s.mine, theirs = s.theirs;
-    if (mainW) mainW.setKind(mine && mine.kind !== "clear" && mine.kind !== "cloudy" ? mine.kind : xmasOn ? "snow" : mine ? mine.kind : "clear");
+    const force = new URLSearchParams(location.search).get("wx"); // 试验用：?wx=rain 指定天气
+    if (mainW) mainW.setKind(force || (mine && mine.kind !== "clear" && mine.kind !== "cloudy" ? mine.kind : xmasOn ? "snow" : mine ? mine.kind : "clear"));
     if (farW) farW.setKind(theirs ? theirs.kind : "clear");
     farNightTarget = theirs && !theirs.isDay ? 1 : 0;
     if (rainbow) rainbow.setVisible(!!s.bothOnline);
@@ -281,6 +282,7 @@ export async function createExtras(ctx) {
     }
   }
   function setWorld(s) { worldState = s; applyWeather(); }
+  if (new URLSearchParams(location.search).has("wx")) applyWeather();
 
   /* ------------------------------------------------------------ 每帧 */
   function update(t, dt) {
