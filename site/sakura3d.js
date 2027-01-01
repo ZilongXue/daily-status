@@ -10,9 +10,9 @@
 //     setEmaCount, setOmikujiTied, burstPetals, canopy, pier, bridge, stats() }
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
-import { cullStrips, staticShadow } from "./static3d.js?v=78";
+import { cullStrips, staticShadow } from "./static3d.js?v=79";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createFoliage } from "./foliage3d.js?v=78";
+import { createFoliage } from "./foliage3d.js?v=79";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
