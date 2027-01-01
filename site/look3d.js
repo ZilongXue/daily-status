@@ -15,10 +15,10 @@ export const CLASSIC = (() => {
   } catch { return q === "classic"; }
 })();
 
-// 环境基调试验：?mood=seattle = 西雅图（阴天、海湾薄雾、雪山、针叶林、湿地面）；不带参数时和原来完全一样
+// 环境基调试验：?mood=seattle = 西雅图的夏天（蓝天白云、雪山、海湾薄雾、针叶林、雨后的湿地面）；不带参数时和原来完全一样
 export const MOOD = !CLASSIC && new URLSearchParams(location.search).get("mood") === "seattle" ? "seattle" : "";
 // 湿地面：k = 多湿（0–1），sky = 映在水里的天光（线性）
-export const WET = { k: { value: 0.45 }, sky: { value: new THREE.Color(0xb9c6d0) } };
+export const WET = { k: { value: 0.16 }, sky: { value: new THREE.Color(0xb9c6d0) } };
 const WET_HEAD = "uniform float uWet; uniform vec3 uWetSky;\n";
 export const wetLight = (n, puddle) => `float wetUp = smoothstep( 0.55, 0.95, ${n}.y ) * uWet;
   outgoingLight *= 1.0 - 0.3 * wetUp;
@@ -29,9 +29,9 @@ export function bindWet(sh) { sh.uniforms.uWet = WET.k; sh.uniforms.uWetSky = WE
 
 /* ---------------------------------------------------------------- 1. 受光曲线、色调 */
 const curve = (lo) => Uint8Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(lo + (255 - lo) * k); });
-const CURVE_OLD = curve(120), CURVE_NEW = curve(36); // 数字 = 完全背光的地方还剩多少主光（/255）
+const CURVE_OLD = curve(120), CURVE_NEW = curve(72); // 数字 = 完全背光的地方还剩多少主光（/255）
 export function softGradient() {
-  const g = new THREE.DataTexture(curve(CLASSIC ? 120 : 36), 32, 1, THREE.RedFormat);
+  const g = new THREE.DataTexture(curve(CLASSIC ? 120 : 72), 32, 1, THREE.RedFormat);
   g.minFilter = g.magFilter = THREE.LinearFilter;
   g.needsUpdate = true;
   return g;
@@ -47,7 +47,6 @@ export function installTone(renderer) {
 	color *= toneMappingExposure;
 	color = clamp( ( color * ( 2.51 * color + 0.03 ) ) / ( color * ( 2.43 * color + 0.59 ) + 0.14 ), 0.0, 1.0 );
 	float l = dot( color, vec3( 0.3, 0.6, 0.1 ) );
-${MOOD ? "	color = mix( vec3( l ), color, mix( 0.66, 1.05, smoothstep( 0.02, 0.22, color.r - max( color.g, color.b ) ) ) ) * vec3( 0.95, 1.0, 1.05 );" : ""}
 	return color * mix( vec3( 0.86, 0.94, 1.14 ), vec3( 1.07, 1.01, 0.89 ), smoothstep( 0.03, 0.5, l ) );
 }`);
   renderer.toneMapping = THREE.CustomToneMapping;
@@ -271,17 +270,18 @@ export const SKY_OLD = {
   night: { hemi: [0x56609c, 0x1a2034, 0.66], sun: [0xaebbe6, 0.85], lamp: 4.2, fill: 0.26, rim: [0x9fb6ff, 0.46], exp: 1.0, shadow: 0.3 },
 };
 // bloom: [强度, 多亮才算]
+// v75：用户觉得 v71 偏暗，整体提亮：曝光、天光都加一档，影子淡一点，夜里看得清
 export const SKY = CLASSIC ? SKY_OLD : {
-  dawn: { hemi: [0xc9b8e0, 0x5c5a66, 0.95], sun: [0xffb890, 3.2], lamp: 0.6, fill: 0.14, rim: [0xffd2b0, 0.3], exp: 0.7, shadow: 0.95, bloom: [0.3, 0.86] },
-  day: { hemi: [0xa2c2ff, 0x566048, 1.0], sun: [0xfff0d8, 4.0], lamp: 0, fill: 0.12, rim: [0xfff6e2, 0.2], exp: 0.58, shadow: 0.95, bloom: [0.18, 0.92] },
-  dusk: { hemi: [0x9a8cd0, 0x44385c, 0.85], sun: [0xff9c62, 3.4], lamp: 1.6, fill: 0.14, rim: [0xffb98a, 0.36], exp: 0.72, shadow: 0.9, bloom: [0.42, 0.8] },
-  night: { hemi: [0x3c56c4, 0x141c44, 0.55], sun: [0x6f92ff, 1.35], lamp: 4.2, fill: 0.2, rim: [0x9fb6ff, 0.34], exp: 0.88, shadow: 0.7, bloom: [0.42, 0.62] },
+  dawn: { hemi: [0xd6c8ea, 0x77747e, 1.3], sun: [0xffc49e, 3.2], lamp: 0.6, fill: 0.2, rim: [0xffd2b0, 0.28], exp: 0.8, shadow: 0.8, bloom: [0.26, 0.9] },
+  day: { hemi: [0xb8d2ff, 0x74805e, 1.45], sun: [0xfff2dc, 4.0], lamp: 0, fill: 0.2, rim: [0xfff6e2, 0.2], exp: 0.64, shadow: 0.8, bloom: [0.14, 0.95] },
+  dusk: { hemi: [0xb4a4de, 0x655676, 1.3], sun: [0xffab78, 3.4], lamp: 1.6, fill: 0.2, rim: [0xffb98a, 0.32], exp: 0.78, shadow: 0.75, bloom: [0.36, 0.84] },
+  night: { hemi: [0x6480dc, 0x2a3566, 0.95], sun: [0x8ba8ff, 1.7], lamp: 4.0, fill: 0.26, rim: [0x9fb6ff, 0.32], exp: 1.02, shadow: 0.6, bloom: [0.36, 0.7] },
 };
 
-// 西雅图：云层像一块大柔光板，几乎没有方向光；暖色只留给窗户和灯
+// 西雅图（夏天放晴那种）：空气通透，天光更亮更干净，影子软
 if (MOOD) Object.assign(SKY, {
-  dawn: { hemi: [0xb4bccc, 0x4c5258, 1.5], sun: [0xe8d4cc, 1.1], lamp: 1.6, fill: 0.14, rim: [0xdfe4ee, 0.22], exp: 0.74, shadow: 0.55, bloom: [0.34, 0.8] },
-  day: { hemi: [0xb6c6d6, 0x525a54, 1.7], sun: [0xe6ecf2, 1.5], lamp: 1.2, fill: 0.14, rim: [0xe6eef6, 0.2], exp: 0.72, shadow: 0.55, bloom: [0.26, 0.86] },
-  dusk: { hemi: [0x7f8fb4, 0x3a3e50, 1.25], sun: [0xe0b8a8, 0.9], lamp: 3.4, fill: 0.14, rim: [0xb8c4e0, 0.28], exp: 0.78, shadow: 0.5, bloom: [0.46, 0.66] },
-  night: { hemi: [0x4a64a0, 0x1a2238, 0.85], sun: [0x8fa8dc, 1.15], lamp: 4.4, fill: 0.2, rim: [0x9fb6e8, 0.3], exp: 0.9, shadow: 0.45, bloom: [0.46, 0.6] },
+  dawn: { ...SKY.dawn, hemi: [0xdcd4ee, 0x7c8084, 1.45], sun: [0xffd2b8, 3.1], exp: 0.84, shadow: 0.7 },
+  day: { ...SKY.day, hemi: [0xc8e0ff, 0x7c8c74, 1.65], sun: [0xfff6e6, 3.9], exp: 0.66, shadow: 0.7 },
+  dusk: { ...SKY.dusk, hemi: [0xc4b6e6, 0x706680, 1.5], sun: [0xffb898, 3.1], lamp: 2.2, exp: 0.8, shadow: 0.65 },
+  night: { ...SKY.night, hemi: [0x7490dc, 0x303e68, 1.15], exp: 1.06, shadow: 0.5 },
 });

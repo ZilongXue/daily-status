@@ -428,9 +428,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const SEA_COLS = {
     dawn: [0x8fded2, 0x5a92d6, 0xffd9c2, 0xffd2a8, 0.75, 0.5, 0xffffff], day: [0x7ce6d8, 0x3d9ee6, 0xc4e9ff, 0xfff6d8, 0.55, 0.65, 0xffffff],
     dusk: [0x86c4cc, 0x4f6fb0, 0xffc1a8, 0xffb07a, 0.85, 0.35, 0xfff0e6], night: [0x245c78, 0x13244c, 0x26305e, 0xdfe6ff, 0.7, 0.1, 0x7f8cc0],
-    ...(MOOD && { // 西雅图：钢蓝灰的海，没有太阳的光带
-      dawn: [0x8aa9ac, 0x56717f, 0xd3cfd0, 0xf0d8c8, 0.3, 0.2, 0xe8eef0], day: [0x86a8a8, 0x4d6c7a, 0xc3ced4, 0xe8eef2, 0.2, 0.25, 0xeef3f5],
-      dusk: [0x5f7c8c, 0x3a5068, 0xa9a2b0, 0xf0b898, 0.35, 0.15, 0xd0d6e0], night: [0x24404e, 0x16243a, 0x2c3850, 0xc0cce0, 0.25, 0.05, 0x76859c],
+    ...(MOOD && { // 西雅图：海湾的蓝，清亮一点
+      dawn: [0x9cdcd8, 0x6a9ed0, 0xffe2d4, 0xffdcc0, 0.6, 0.4, 0xffffff], day: [0x92e2d8, 0x4a9dcc, 0xd8effa, 0xffffff, 0.5, 0.6, 0xffffff],
+      dusk: [0x9ccad8, 0x6a86be, 0xffd2c6, 0xffc4a0, 0.7, 0.35, 0xfff2ec], night: [0x387690, 0x22406c, 0x46588e, 0xdfe6ff, 0.6, 0.1, 0x93a4d4],
     }),
   };
   const sea = new THREE.Mesh(new THREE.CircleGeometry(48, 96), new THREE.ShaderMaterial({
@@ -935,21 +935,21 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
 
   // 远山岛：远处一座大一点的绿岛，有小山和一排树（雾让它有距离感）
   const far = islet(4 * K, -15.5 * K, { R0: 3.0, H: SEA_Y + 1.4, seed: 31, cliff: (a) => 0.3 + 0.5 * bump(angDist(a, Math.PI / 2), 1.2), wob: 0.25, slope: [1.6, 0.5], beach: [0.8, 0.3] });
-  const hill = mk(new THREE.SphereGeometry(1.7, 20, 14), MOOD ? 0x4f7f62 : 0x8fd072, 0.03);
+  const hill = mk(new THREE.SphereGeometry(1.7, 20, 14), MOOD ? 0x6fb07c : 0x8fd072, 0.03);
   hill.scale.set(1.2, 0.75, 1); hill.position.set(-0.6, far.userData.topY, -0.8);
-  const hill2 = mk(new THREE.SphereGeometry(1.1, 18, 12), MOOD ? 0x5a8a68 : 0x9ad978, 0.03);
+  const hill2 = mk(new THREE.SphereGeometry(1.1, 18, 12), MOOD ? 0x7cba84 : 0x9ad978, 0.03);
   hill2.scale.set(1.1, 0.8, 1); hill2.position.set(1.4, far.userData.topY, -0.2);
   far.add(hill, hill2);
   if (MOOD) for (let i = 0; i < 46; i++) { // 整座山长满针叶树
     const a = hash1(i * 1.7) * Math.PI * 2, r = Math.sqrt(hash1(i * 3.3)) * 1.75, h = 0.7 + hash1(i * 5.1) * 0.7;
     const e = 1 - ((Math.cos(a) * r) / 2.04) ** 2 - ((Math.sin(a) * r) / 1.7) ** 2;
-    const tr = cone(0.22 + hash1(i) * 0.12, h, [0x2f5f4c, 0x3a6e56, 0x2a5548][i % 3]);
+    const tr = cone(0.22 + hash1(i) * 0.12, h, [0x3f8f6a, 0x4ea077, 0x378060][i % 3]);
     tr.position.set(-0.6 + Math.cos(a) * r, far.userData.topY + 1.275 * Math.sqrt(Math.max(0, e)) + h * 0.35, -0.8 + Math.sin(a) * r);
     far.add(tr);
   }
   for (let i = 0; i < 9; i++) {
     const a = 0.9 + i * 0.35, r = 2.2;
-    const tr = cone(0.3 + hash1(i) * 0.15, 0.9 + hash1(i + 2) * 0.5, MOOD ? 0x3a6e56 : i % 2 ? 0x4fae6a : 0x5fbf6a);
+    const tr = cone(0.3 + hash1(i) * 0.15, 0.9 + hash1(i + 2) * 0.5, MOOD ? 0x4ea077 : i % 2 ? 0x4fae6a : 0x5fbf6a);
     tr.position.set(Math.cos(a) * r, far.userData.topY + 0.4, Math.sin(a) * r);
     far.add(tr);
   }
@@ -974,9 +974,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     dawn: [0x8aa0dc, 0xf3b9ae, 0xffe6b8, 0xffc49a, 0.9994],
     dusk: [0x5560b4, 0xe8a4a6, 0xffc48a, 0xff9a6b, 0.9994],
     night: [0x0b1032, 0x1a2156, 0xfdf6d8, 0x8f9ad8, 0.9993],
-    ...(MOOD && { // 顶 = 云的暗处，中 = 云的亮处；日月藏在云后面，只透出一团柔光
-      dawn: [0x8591a3, 0xbfc2ca, 0xffffff, 0x6a4c40, 2], day: [0x8d9ca9, 0xbecad2, 0xffffff, 0x3c3c38, 2],
-      dusk: [0x4c5a78, 0x8790aa, 0xffffff, 0x5c3a30, 2], night: [0x1c2740, 0x34425e, 0xffffff, 0x1c2434, 2],
+    ...(MOOD && {
+      dawn: [0x8cb0e4, 0xf6ccc4, 0xffe6b8, 0xffc49a, 0.9994], day: [0x58aeec, 0xa6daf8, 0xfff8dc, 0xfff1c0, 0.9994],
+      dusk: [0x7c8cd4, 0xf2b8c0, 0xffd0a0, 0xffa888, 0.9994], night: [0x1a2760, 0x34478c, 0xfdf6d8, 0x8f9ad8, 0.9993],
     }),
   };
   const skyDome = new THREE.Mesh(new THREE.SphereGeometry(56, 40, 20), new THREE.ShaderMaterial({
@@ -1013,30 +1013,31 @@ ${MOOD ? `
         c = mix(c, uDiskC, disk * (1.0 - bite));
         // v71 天边两层淡淡的远山，山脚化在雾里（直接画在天空里，不多一次绘制）
         ${MOOD ? `{
-          // 层云：一大片低低的云底，慢慢移动；天边留一道亮的缝
-          vec2 cp = d.xz / (max(h, 0.0) + 0.16);
-          float n = fb(cp * 0.9 + vec2(uT * 0.006, 0.0)), n2 = fb(cp * 2.1 + n * 1.3 + 5.0);
-          vec3 cloud = mix(uTop, uMid * 1.1, smoothstep(0.28, 0.72, n * 0.6 + n2 * 0.4));
-          c = mix(uHor, cloud, smoothstep(0.0, 0.085, h));
-          c += uGlowC * (pow(max(sd, 0.0), 10.0) * 0.5) * (0.5 + n);
+          // 一团团散开的白云，慢慢飘，云底带一点蓝灰
+          vec2 cp = d.xz / (max(h, 0.0) + 0.2);
+          float n = fb(cp * 1.3 + vec2(uT * 0.006, 0.0)), n2 = fb(cp * 1.3 + vec2(uT * 0.006, 0.0) + uSunDir.xz * 0.16);
+          float cov = smoothstep(0.47, 0.66, n) * smoothstep(0.03, 0.11, h) * (0.9 - 0.6 * uMoon);
+          vec3 white = mix(mix(uMid, vec3(1.0), 0.88), uMid, uMoon) + uGlowC * 0.10 * (1.0 - uMoon);
+          c = mix(c, mix(white, mix(uTop, white, 0.62), smoothstep(-0.02, 0.14, n2 - n + 0.06)), cov);
           // 远处的雪山：宽宽的一座，雪顶浮在雾上面
           float mx = (az + 1.5) / 0.2, am = abs(mx);
           float mh = 0.098 * exp(-am * 1.25) * (1.0 - 0.10 * smoothstep(0.1, 0.0, am)) - 0.004 + (v2(vec2(az * 60.0, 1.0)) - 0.5) * 0.007 * smoothstep(0.03, 0.3, am) ;
           float rib = fb(vec2(az * 46.0 + h * 30.0 * sign(mx), h * 26.0));
           float snow = smoothstep(0.018, 0.045, h + (rib - 0.5) * 0.05);
-          vec3 rock = mix(uTop, uMid, 0.35), sn = mix(uMid, vec3(1.0), 0.62 - 0.4 * uMoon) * (1.0 - 0.45 * uMoon);
-          sn = mix(sn, mix(uTop, uMid, 0.75), smoothstep(0.42, 0.62, rib + 0.12 * sign(mx)) * 0.75) + uGlowC * 0.18 * (1.0 - uMoon);
+          vec3 rock = mix(uTop, uMid, 0.45) * 0.86, sn = mix(mix(uMid, vec3(1.0), 0.86), vec3(0.50, 0.57, 0.80), uMoon);
+          sn = mix(sn, mix(uTop, sn, 0.5), smoothstep(0.42, 0.62, rib + 0.12 * sign(mx)) * 0.7);
+          sn = mix(sn, uGlowC, 0.16 * (1.0 - uMoon));
           vec3 mt = mix(rock, sn, snow);
           c = mix(c, mt, smoothstep(0.0, 0.0022, mh - h) * smoothstep(0.008, 0.045, h) * 0.92);
           // 三层针叶林的山脊，越远越淡，山脚化在雾里
           for (int i = 0; i < 3; i++) {
             float k = float(i);
             float rr = 0.030 - k * 0.009 + 0.010 * sin(az * (3.0 + k) + 1.0 + k * 2.3) + 0.005 * sin(az * (11.0 + k * 3.0) + k) + firs(az + k, 120.0 - k * 26.0) * (0.0035 + 0.0022 * k);
-            vec3 hill = mix(uHor, uTop * vec3(0.50, 0.62, 0.64), 0.34 + k * 0.25);
+            vec3 hill = mix(uHor, mix(uTop * 0.8, vec3(0.30, 0.56, 0.48), 0.25 + k * 0.2) * (1.0 - 0.5 * uMoon), 0.36 + k * 0.2);
             c = mix(c, hill, smoothstep(0.0, 0.0012, rr - h) * smoothstep(-0.016 + k * 0.002, 0.016, h));
           }
           float mist = fb(vec2(az * 7.0 + uT * 0.01, h * 40.0));
-          c = mix(c, uHor, smoothstep(0.3, 0.7, mist) * 0.85 * (1.0 - smoothstep(0.006, 0.034, h)));
+          c = mix(c, uHor, smoothstep(0.3, 0.7, mist) * 0.6 * (1.0 - smoothstep(0.006, 0.034, h)));
         }` : ""}
         if (${MOOD ? "false && " : ""}uRidge > 0.0 && h < 0.2) {
           float r1 = 0.036 + 0.022 * sin(az * 3.0 + 0.6) + 0.011 * sin(az * 8.0 + 2.0) + 0.007 * sin(az * 19.0) + 0.003 * sin(az * 47.0 + 1.0);
@@ -1095,14 +1096,14 @@ ${MOOD ? `
     }
     const tex = new THREE.CanvasTexture(cv), banks = new THREE.Group();
     for (let i = 0; i < 12; i++) {
-      const mt = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.85 });
+      const mt = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.6 });
       const s = new THREE.Sprite(mt), a = (i / 12) * Math.PI * 2, R = 15 + (i % 3) * 4;
       s.scale.set(13 + (i % 3) * 3, 1.5 + (i % 2) * 0.6, 1); s.position.set(Math.cos(a) * R, SEA_Y + 0.55 + (i % 3) * 0.25, Math.sin(a) * R);
       s.raycast = () => {}; s.renderOrder = 2; fogMat.push(mt); banks.add(s); // 海是半透明的（renderOrder 1），雾要画在它后面
     }
     banks.userData.dynamic = true; env.add(banks);
     for (let i = 0; i < 5; i++) { // 林子里的几缕
-      const mt = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.6 });
+      const mt = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.35 });
       const s = new THREE.Sprite(mt), x = (-3 + i * 1.5) * K, z = (-6.9 - (i % 2) * 0.7) * K;
       s.scale.set(6.5, 1.1, 1); s.position.set(x, Math.max(0, mainHeight(x, -6.2 * K)) + 0.55 + (i % 2) * 0.35, z); s.raycast = () => {}; s.userData.dynamic = true; s.renderOrder = 2;
       fogMat.push(mt); env.add(s); updaters.push((t) => { s.position.x = x + Math.sin(t * 0.07 + i * 2) * 0.9; });
@@ -1185,7 +1186,7 @@ ${MOOD ? `
     cloudMat.color.setHex(k === "night" ? 0x8c94c8 : k === "dusk" ? 0xffd6c8 : 0xffffff);
     cloudMat.emissive.setHex(k === "night" ? 0x2a3060 : 0xffffff);
     cloudMat.emissiveIntensity = k === "night" ? 0.3 : CLASSIC ? 0.22 : 0.7;
-    home.setNight(k === "night" ? 1 : k === "dusk" ? (MOOD ? 1 : 0.7) : MOOD ? 0.6 : k === "dawn" ? 0.35 : 0);
+    home.setNight(k === "night" ? 1 : k === "dusk" ? 0.7 : k === "dawn" ? 0.35 : 0);
     if (MOOD) { for (const m of fogMat) m.color.setHex(f).multiplyScalar(k === "night" ? 1.2 : 1.5); WET.sky.value.setHex(mid).multiplyScalar(1.25); }
   }
   function update(t, dt) {

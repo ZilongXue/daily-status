@@ -4,7 +4,6 @@
 //     每层的边缘宽度不一样：正面是缓坡沙滩，两侧是矮崖，后面是从海里直接立起来的高崖，高台左端有一条缓坡上去。
 //   - 高台前沿有一道大瀑布，落进水潭，再变成一条弯弯的小河流进海里，河上有一座小木桥。
 //   - 颜色按坡度：平的是草（有深浅色块和小土路），陡的是一层层岩石（顶点带一点起伏），低处是沙子和湿沙。
-import { MOOD } from "./look3d.js?v=75";
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -334,7 +333,7 @@ export function buildWater({ toon, outlined, models = null }) {
   const g = new THREE.Group();
   // uNight：0 白天 .. 1 深夜（水是不受光照的自发光材质，夜里要自己压暗）
   const U = { uT: { value: 0 }, uNight: { value: 0 } };
-  const NIGHT_TINT = "vec3 nightTint(vec3 c){ " + (MOOD ? "c = mix(vec3(dot(c, vec3(0.3, 0.6, 0.1))), c, 0.45) * 0.86; " : "") + "return c * mix(vec3(1.0), vec3(0.38, 0.46, 0.74), uNight); }";
+  const NIGHT_TINT = "vec3 nightTint(vec3 c){ return c * mix(vec3(1.0), vec3(0.38, 0.46, 0.74), uNight); }";
   // 流水（v48 重做，去"塑料感"）：中间深、两岸浅的渐变 + 两层噪声扭动的柔和水纹顺流走 + 天光高光，
   // 两岸白沫跟着噪声起伏不再是一条直线；末端（aT→1）渐隐，入海口不再像一块板子插进海里，而是散开一片白沫融进海面
   const NOISE = `float h21(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.55); }

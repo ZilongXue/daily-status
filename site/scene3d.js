@@ -1353,7 +1353,7 @@ function drawMain(sc = scene, cam = camera) {
 // 小木屋室内（v75）：灯光不跟天色走，用自己的曝光
 function drawInside(sc, cam) {
   lookSet.set(false);
-  const e = renderer.toneMappingExposure; renderer.toneMappingExposure = 0.74;
+  const e = renderer.toneMappingExposure; renderer.toneMappingExposure = 0.8;
   if (bloom && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, 0.26, 0.86); else renderer.render(sc, cam);
   renderer.toneMappingExposure = e;
 }
