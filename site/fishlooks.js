@@ -43,8 +43,8 @@ export const LOOKS = {
     tail: { shape: "round", s: 0.22 }, pec: { s: 0.11, shape: "fan" }, eye: { ring: 0xff9a3a },
   }),
   puffer: { // 红鳍东方鲀
-    body: { H: 0.27, D: 0.3, W: 0.27, tp: 0.4, ped: 0.25, head: 0.5, nose: 0.15 },
-    col: { side: 0xe8dcae, back: 0x7a6c48, belly: 0xffffff, at: 0.0, pat: [["spots", 0x4a3e28, { f: 20, r: 0.2, sy: [0.05, 1.1] }], ["dots", 0x1e1a14, { at: [[0.36, -0.15, 0.07]], asp: 3 }]] },
+    body: { H: 0.27, D: 0.3, W: 0.27, tp: 0.4, ped: 0.25, head: 0.35, nose: 0.15, snout: 0.42 },
+    col: { side: 0xe8dcae, back: 0x7a6c48, belly: 0xffffff, at: 0.0, pat: [["spots", 0x4a3e28, { f: 13, r: 0.24, sy: [0.2, 1.1], t: [0.16, 0.99] }], ["dots", 0x1e1a14, { at: [[0.36, -0.15, 0.07]], asp: 3 }]] },
     eye: { r: 0.072, sy: 0.4, t: 0.15, ring: 0x6fb06a }, mouth: { y: -0.05, len: 0.03 },
     fin: fin(0xd8c890, 0xf6ecc8, 0xb8a46a, 8), dorsal: [{ t: [0.78, 0.88], shape: "round", h: 0.08 }], anal: [{ t: [0.78, 0.88], shape: "round", h: 0.08 }],
     tail: { shape: "trunc", s: 0.2 }, pec: { s: 0.1, shape: "fan" }, gill: false,
@@ -99,7 +99,7 @@ export const LOOKS = {
   }),
   koi: mk(CARP, { // 红白锦鲤
     body: { H: 0.235, D: 0.19, W: 0.16, ped: 0.32, head: 0.55 },
-    col: { side: 0xfffcf6, back: 0xfff8ef, belly: 0xffffff, pat: [["blotch", 0xe9472f, { f: 6, r: 0.42, sy: [-0.15, 1.2], t: [0.03, 0.9], seed: 2 }]] },
+    col: { side: 0xfffcf6, back: 0xfff8ef, belly: 0xffffff, pat: [["dots", 0xe8492f, { at: [[0.13, 0.95, 0.075], [0.36, 0.8, 0.095], [0.6, 0.95, 0.085], [0.64, 0.25, 0.05], [0.86, 0.75, 0.05]], asp: 7, wob: 0.16 }]] },
     gillCol: 0xc98d78, mouth: { col: 0xd98c7e },
     fin: fin(0xfff1e8, 0xffd2c0, 0xf0a88c, 12), tail: { shape: "fork", s: 0.34 },
     extras: [["barbels", { list: [[0.03, -0.35, 0.05, 0.9]], col: 0xf6c3ae }]],
@@ -250,7 +250,7 @@ export const LOOKS = {
   },
   boxfish: { // 粒突箱鲀（黄色）
     body: { H: 0.24, D: 0.23, W: 0.2, tp: 0.4, ped: 0.25, head: 0.35, p: 4.2, nose: 0.12 },
-    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0xffffff, { f: 15, r: 0.25, t: [0.08, 0.92] }], ["spots", 0x1e1e28, { f: 15, r: 0.16, t: [0.08, 0.92] }]] },
+    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0xfff6d0, { f: 9.5, r: 0.25, t: [0.3, 0.92] }], ["spots", 0x1e1e28, { f: 9.5, r: 0.16, t: [0.3, 0.92] }]] },
     eye: { r: 0.075, sy: 0.4, t: 0.18, ring: 0x3a3a4a }, mouth: false, extras: [["lips", { y: -0.1, col: 0xffb030, r: 0.025 }]],
     fin: fin(0xffd83a, 0xfff0a0, 0xe0b020, 6), dorsal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }], anal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }],
     tail: { shape: "round", s: 0.2 }, pec: { s: 0.08, shape: "fan" }, gill: false,

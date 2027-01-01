@@ -77,10 +77,10 @@ function solid(g, hex) { const c = C(hex); strip(g); return paint(g, () => c); }
 // head < 1 头更钝、> 1 更尖，tailE 尾部收窄快慢；也可以直接给 top/bot/wid 采样数组。
 function profile(P) {
   if (P.top) return { top: curve(P.top), bot: curve(P.bot), wid: curve(P.wid) };
-  const head = P.head ?? 0.7, te = P.tailE ?? 1.3;
-  const s0 = P.snout ?? Math.min(0.46, Math.max(0.16, 0.6 - 0.24 * head)); // v72 吻端留一点粗细：再乘上 round() 的圆头，鼻子是圆的，不是一根尖刺
+  const head = Math.min(1.05, (P.head ?? 0.7) * 0.8 + 0.28), te = (P.tailE ?? 1.3) * 0.74; // 头是一个顺着收下去的楔形，后半身饱满，不再是大头带一条细尾巴
+  const s0 = P.snout ?? Math.min(0.4, Math.max(0.1, 0.62 - 0.55 * head)); // v72 吻端留一点粗细：再乘上 round() 的圆头，鼻子是圆的，不是一根尖刺
   const f = (pk, pd) => (t) => t < pk ? s0 + (1 - s0) * Math.pow(Math.sin((PI / 2) * (t / pk)), head) : pd + (1 - pd) * Math.pow(Math.cos((PI / 2) * ((t - pk) / (1 - pk))), te);
-  const tp = P.tp ?? 0.35, ped = P.ped ?? 0.3;
+  const tp = (P.tp ?? 0.35) + 0.04, ped = P.ped ?? 0.3;
   const ft = f(tp, ped), fb = f(P.bp ?? tp, P.pedB ?? ped), fw = f(P.wp ?? Math.max(0.2, tp - 0.08), P.pedW ?? ped * 0.75);
   // v72 整体再圆润一点：太扁的身体加厚，细长的稍微加胖（鳗、鲨这类本来就圆的不动）
   const H = P.H, D = P.D ?? P.H * 0.8, W0 = P.W ?? P.H * 0.6, W = Math.max(W0, Math.min(W0 * 1.3, (H + D) * 0.4));
@@ -91,13 +91,13 @@ function profile(P) {
 /* ================================================================ 身体 */
 function makeBody(B, colFn) {
   const PR = profile(B);
-  const tn = B.nose ?? 0.12, tE = 0.97, p = B.p ?? 2, L = B.L ?? 1;
+  const tn = (B.nose ?? 0.1) * 0.95, tE = 0.97, p = B.p ?? 2, L = B.L ?? 1;
   const round = (t) => (t < tn ? Math.sqrt(1 - (1 - t / tn) ** 2) : 1) * (t > tE ? Math.sqrt(Math.max(0, 1 - ((t - tE) / (1 - tE)) ** 2)) : 1);
   const X = (t) => L / 2 - t * L;
   const bend = B.bend ? (t) => B.bend * Math.sin(t * PI * (B.bendN ?? 1.5) + (B.bendPh ?? 0)) * sstep(0.05, 0.4, t) : () => 0;
   const lift = B.arch ? (t) => B.arch * Math.sin(t * PI) : () => 0;
   const prof = (t) => { const r = round(t); return { u: PR.top(t) * r, d: PR.bot(t) * r, w: PR.wid(t) * r }; };
-  const NT = Math.round((B.NT ?? 88) * DET.nt / 88), NA = Math.round(DET.na * (DET.hi ? Math.min(1.5, Math.max(1, ((B.H ?? 0.2) + (B.D ?? 0.16)) / 0.36)) : 1)), pos = [], info = [];
+  const fine = DET.hi && B.fine ? B.fine : 1, NT = Math.round((B.NT ?? 88) * DET.nt / 88 * Math.sqrt(fine)), NA = Math.round(DET.na * fine * (DET.hi ? Math.min(1.5, Math.max(1, ((B.H ?? 0.2) + (B.D ?? 0.16)) / 0.36)) : 1)), pos = [], info = [];
   // 截面上的点按弧长均匀排（以前按角度排，方身子、扁身子的侧面点很稀，斑点会被拉成竖条）；j = NA 就是 j = 0，接缝处共用顶点
   const SC = [];
   {
@@ -258,12 +258,12 @@ function eyeGeos(at, n, r, side, ring0, opt = {}, skin = null) {
   const y = (up ? V(-1, 0, 0) : V(0, 1, 0)); y.addScaledVector(z, -y.dot(z)).normalize();
   const x = y.clone().cross(z), m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(at);
   const fwd = up ? 0 : side; // 本地 x 的哪一头朝鱼头
-  const rimW = Math.min(0.16, opt.rimW ?? st.rimW ?? 0.1), Rr = r * (1 + rimW), Rs = r * (1 + rimW + 0.16);
+  const rimW = Math.min(0.1, opt.rimW ?? st.rimW ?? 0.07), Rr = r * (1 + rimW), Rs = r * (1 + rimW + 0.16);
   const h = r * Math.min(0.75, 0.34 + 0.8 * (opt.lift ?? st.lift)); // 圆顶高
   const bulge = st === EYE_STYLES.bulge;
   const rim = C(opt.rim ?? (bulge ? 0x8a7a60 : ring.clone().lerp(BLACK, 0.8)));
   const outer = ring.clone().lerp(BLACK, 0.35), inner = C(opt.inner ?? st.inner ?? ring.clone().lerp(C(0xffffff), 0.18));
-  const pr = Math.min(0.8, (opt.pupil ?? st.pupil) + 0.08), sl = opt.slit ?? st.slit, fleck = opt.fleck ?? 0, N = DET.eye;
+  const pr = globalThis.__EYE === 'bead' ? 0.94 : Math.min(0.8, (opt.pupil ?? st.pupil) + 0.1), sl = opt.slit ?? st.slit, fleck = opt.fleck ?? 0, N = DET.eye;
   // 环：[比例, 在哪一段, 颜色函数]；段 0 = 瞳孔内（0..1 → 瞳孔边），1 = 虹膜（瞳孔边 → r），2 = 眼眶，3 = 融进身体的外沿
   const E = 0.02, rings = DET.hi
     ? [[0, 0], [0.35, 0], [0.7, 0], [1, 0], [E, 1], [0.3, 1], [0.6, 1], [0.85, 1], [1, 1], [E, 2], [0.6, 2], [1, 2], [1, 3]]
@@ -294,9 +294,8 @@ function eyeGeos(at, n, r, side, ring0, opt = {}, skin = null) {
   out.push(g.applyMatrix4(m));
   // 高光：前上方一颗大的，后下方一颗小的，都贴在圆顶上
   const spark = (dx, dy, rr) => { const d = Math.hypot(dx, dy) / 1.03, zz = h * Math.sqrt(Math.max(0, 1 - (d * r / Rr) ** 2)) - r * 0.06; out.push(solid(new THREE.SphereGeometry(r * rr, 12, 8).scale(1, 1, 0.3).translate(dx * r, dy * r, zz), 0xffffff).applyMatrix4(m)); };
-  spark((fwd || 1) * 0.24, 0.3, 0.21);
-  if ((opt.hl ?? st.hl ?? 2) > 1) spark(-(fwd || 1) * 0.26, -0.26, 0.1);
-  return out;
+  spark((fwd || 1) * 0.26, 0.32, 0.2);
+    return out;
 }
 
 export function tube(pts, r0, r1, hex, seg = 14, rad = 7) {
@@ -432,7 +431,7 @@ function compilePat([kind, hex, o = {}]) {
     case "lateral": return (c, I) => c.lerp(col, (1 - sstep(o.w ?? 0.03, (o.w ?? 0.03) + 0.03, Math.abs(I.sy - (o.y ?? 0) - (o.slope ?? 0) * (I.t - 0.5)))) * inR(I.t, o.t ?? [0.25, 0.97]) * k);
     case "gills": return (c, I) => { let m = 0; for (let i = 0; i < (o.n ?? 5); i++) { const t0 = o.t + i * (o.gap ?? 0.025); m = Math.max(m, 1 - sstep(0.004, 0.008, Math.abs(I.t - t0 - 0.02 * I.sy))); } return c.lerp(col, m * inR(I.sy, o.sy ?? [-0.5, 0.45]) * k); };
     case "scales": return (c, I) => { const u = I.x * o.f, v = I.y * o.f + (Math.floor(I.x * o.f) % 2 ? 0.5 : 0); const fx = fract(u) - 0.5, fy = fract(v) - 0.5; const d = Math.hypot(fx * 1.3 + 0.25, fy); return c.lerp(col, sstep(0.4, 0.5, d) * 0.5 * inR(I.t, o.t ?? [0.25, 0.95]) * inR(I.sy, o.sy) * k); };
-    case "dots": return (c, I) => { let m = 0; for (const [t, sy, r] of o.at) { const dx = (I.t - t) / r, dy = (I.sy - sy) / (r * (o.asp ?? 2.5)); m = Math.max(m, 1 - sstep(0.6, 1.2, dx * dx + dy * dy)); } return c.lerp(col, m * k); };
+    case "dots": return (c, I) => { let m = 0; for (const [t, sy, r] of o.at) { const dx = (I.t - t) / r, dy = (I.sy - sy) / (r * (o.asp ?? 2.5)), wb = o.wob ? 1 + o.wob * (Math.sin(Math.atan2(dy, dx) * 3 + t * 40) + 0.6 * Math.sin(Math.atan2(dy, dx) * 5 + t * 90)) : 1; m = Math.max(m, 1 - sstep(o.wob ? 0.88 : 0.6, o.wob ? 1.05 : 1.2, (dx * dx + dy * dy) * wb)); } return c.lerp(col, m * k); };
     case "fn": return o.fn;
     default: return () => null;
   }
@@ -441,12 +440,12 @@ const BLUSH = C(0xff8f9a);
 function gillMouth(c, I, S) {
   if (S.gill !== false) { // 鳃盖：一道柔和的弧形凹痕，后沿亮一线
     const g = S.gill ?? 0.25, d = I.t - (g + 0.05 * (1 - I.sy * I.sy) - 0.02), on = 1 - sstep(0.62, 0.82, Math.abs(I.sy));
-    c.multiplyScalar(1 - 0.3 * on * (1 - sstep(0.0, 0.013, Math.abs(d))));
+    c.multiplyScalar(1 - 0.34 * on * (1 - sstep(0.0, 0.01, Math.abs(d))) - 0.14 * on * (d > 0 ? 1 - sstep(0.0, 0.05, d) : 0));
     if (d < 0) c.multiplyScalar(1 + 0.08 * on * (1 - sstep(0.012, 0.05, -d)));
   }
   if (DET.hi && S.blush !== false && S.a !== "flat") { // 脸颊一点点粉
     const E = S.eye || {}, t0 = (E.t ?? 0.12) + 0.075, y0 = (E.sy ?? 0.3) - 0.62;
-    c.lerp(BLUSH, 0.3 * Math.exp(-(((I.t - t0) / 0.032) ** 2) - (((I.sy - y0) / 0.17) ** 2)) * sstep(0.1, 0.4, Math.abs(I.sz)));
+    c.lerp(BLUSH, 0 * Math.exp(-(((I.t - t0) / 0.032) ** 2) - (((I.sy - y0) / 0.17) ** 2)) * sstep(0.1, 0.4, Math.abs(I.sz)));
   }
   return c;
 }
@@ -454,15 +453,15 @@ function gillMouth(c, I, S) {
 function mouthGeo(body, S) {
   const M = S.mouth ?? {};
   if (M === false || S.a === "flat") return null;
-  const len = Math.min(0.06, (M.len ?? 0.045) * 0.95 + 0.006), y = (M.y ?? -0.15) - 0.12, pts = [];
+  const len = Math.min(0.04, (M.len ?? 0.045) * 0.75), y = (M.y ?? -0.15) - 0.02, pts = [];
   for (let i = -5; i <= 5; i++) {
-    const k = Math.abs(i) / 5, s = i < 0 ? -1 : 1, t = 0.0015 + len * k * k, sy = y + 0.2 * k * k;
+    const k = Math.abs(i) / 5, s = i < 0 ? -1 : 1, t = 0.0015 + len * k * k, sy = y - 0.16 * k;
     const p = body.at(t, sy, s), n = body.normal(Math.max(0.01, t), sy, s);
     if (!i) p.z = 0;
     p.addScaledVector(n, 0.0008); pts.push([p.x, p.y, p.z]);
   }
   const c = C(M.col ?? 0x3a2a2a);
-  return tube(pts, (u) => 0.0042 * Math.pow(Math.sin(PI * (0.08 + 0.84 * u)), 0.6), 0, c.getHex(), 26, 7);
+  return tube(pts, (u) => 0.0026 * Math.pow(Math.sin(PI * (0.08 + 0.84 * u)), 0.6), 0, c.getHex(), 26, 7);
 }
 
 /* ================================================================ 配件 */
@@ -490,7 +489,8 @@ export function buildFishV2(S, { toon, lod }) {
   if (S.a === "ray") return buildRay(S, { toon });
   if (S.a === "horse") return buildHorse(S, { toon });
   const colF = colorFn(S);
-  const body = makeBody(S.body, (I) => gillMouth(colF(I), I, S));
+  const spotty = S.col && Array.isArray(S.col.pat) && S.col.pat.some((q) => q[0] === "spots" || q[0] === "dots"); // 有斑点的鱼网格加密，斑点才是圆的
+  const body = makeBody(spotty ? { fine: 2, ...S.body } : S.body, (I) => gillMouth(colF(I), I, S));
   const sway = new THREE.Group();
   const statics = [body.g];
   const hi = !!DET.hi; // 高细节：尾鳍并进身体，整条一起弯
@@ -502,14 +502,14 @@ export function buildFishV2(S, { toon, lod }) {
 
   for (const [list, sgn, bAt, defH] of [[S.dorsal, 1, topAt, 0.12], [S.anal, -1, botAt, 0.08]]) for (const f of list || []) {
     const t0 = f.t[0], t1 = f.t[1], k = f.sink ?? 0.86;
-    const g = finGeo([body.X(t0), sgn * bAt(t0) * k + by(t0)], [body.X(t1), sgn * bAt(t1) * k + by(t1)], [0, sgn], f.pts || DORSAL[f.shape || "round"](f.h ?? defH), fo(f));
+    const g = finGeo([body.X(t0), sgn * bAt(t0) * k + by(t0)], [body.X(t1), sgn * bAt(t1) * k + by(t1)], [0, sgn], f.pts || DORSAL[f.shape || "round"]((f.h ?? defH) * (f.h > 0.13 ? 1 : 1.25)), fo(f));
     const zm = bz((t0 + t1) / 2); if (zm) g.translate(0, 0, zm);
     statics.push(g);
   }
   if (S.pelvic) {
     const f = S.pelvic, t = f.t ?? 0.42;
     for (const s of [1, -1]) {
-      const g = finGeo([0.025, 0], [-0.025, 0], [0, -1], f.pts || DORSAL[f.shape || "tri"](f.h ?? 0.07), fo(f));
+      const g = finGeo([0.025, 0], [-0.025, 0], [0, -1], f.pts || DORSAL[f.shape || "tri"]((f.h ?? 0.07) * 1.35), fo(f));
       const p = body.at(t, -0.8, s);
       g.applyMatrix4(new THREE.Matrix4().compose(V(p.x, p.y + 0.01, p.z * 0.6), new THREE.Quaternion().setFromEuler(new THREE.Euler(-s * 0.45, 0, 0)), V(1, 1, 1)));
       statics.push(g);
@@ -517,7 +517,7 @@ export function buildFishV2(S, { toon, lod }) {
   }
   const E = S.eye || {};
   const et = (E.t ?? 0.12) + 0.03;
-  const er = Math.min(E.r != null ? E.r * 0.86 : Math.min(0.076, 0.036 + 0.13 * topAt(0.3)), S.a === "flat" || S.hammerEyes ? 1 : (topAt(et) + botAt(et)) * 0.28); // 眼睛不超出脸
+  const er = Math.min(0.033, E.r != null ? 0.012 + E.r * 0.3 : 0.016 + 0.068 * topAt(0.3)); // 眼睛按真鱼的比例：直径大约是头长的四分之一
   const esy = E.sy ?? (topAt(et) < 0.13 ? 0.2 : 0.3), ring = E.ring;
   const skinAt = (t, sy) => colF({ t, x: body.X(t), y: 0, z: 0.01, sy, sz: 0.8, H: topAt(t), D: botAt(t) });
   const eyeAt = (t, sy, s, o) => eyeGeos(body.at(t, sy, s), body.normal(t, sy, s), er, s, ring, o, skinAt(t, sy));
@@ -539,7 +539,7 @@ export function buildFishV2(S, { toon, lod }) {
   const hb = Math.min(topAt(tp), botAt(tp)) * 0.9;
   const tg = [];
   for (const dz of T.double ? [-1, 1] : [0]) {
-    const pts = (T.pts || TAIL[T.shape](T.s ?? 0.28, hb)).map(([y, h]) => [(hb - y) / (2 * hb), h]);
+    const pts = (T.pts || TAIL[T.shape]((T.s ?? 0.28) * ((T.s ?? 0.28) > 0.33 ? 1 : 1.1), hb)).map(([y, h]) => [(hb - y) / (2 * hb), h]);
     const g = finGeo([0, hb], [0, -hb], [-1, 0], pts, fo(T));
     if (dz) g.applyMatrix4(new THREE.Matrix4().makeRotationX(dz * 0.35));
     tg.push(g);
@@ -571,7 +571,7 @@ export function buildFishV2(S, { toon, lod }) {
         m.rotation.set(s * 1.95, s * 0.25, 0);
       } else {
         const hb2 = f.h ?? 0.03;
-        m = finMesh(finGeo([0, hb2], [0, -hb2], [-1, 0], (f.pts || PEC[f.shape](f.s)).map(([y, h]) => [(hb2 - y) / (2 * hb2), h]), fo(f)));
+        m = finMesh(finGeo([0, hb2], [0, -hb2], [-1, 0], (f.pts || PEC[f.shape](f.s * 1.2)).map(([y, h]) => [(hb2 - y) / (2 * hb2), h]), fo(f)));
         m.rotation.set(0, s * 0.55, s * (f.tilt ?? -0.25));
       }
       piv.add(m);
