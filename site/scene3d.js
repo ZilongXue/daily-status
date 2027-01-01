@@ -387,12 +387,28 @@ const flowerMeshes = [
   return { im, list };
 });
 
-function syncFlowers() {
+// Compact whole blooms together so a swaying petal never pops at a screen edge.
+const flowerFrustum = new THREE.Frustum(), flowerVP = new THREE.Matrix4();
+const flowerBound = new THREE.Sphere(new THREE.Vector3(), 0.65), petalColor = new THREE.Color();
+function syncFlowers(cam) {
+  flowers.updateWorldMatrix(true, false);
+  flowerVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(flowers.matrixWorld);
+  flowerFrustum.setFromProjectionMatrix(flowerVP);
+  for (const { f } of flowerList) {
+    flowerBound.center.copy(f.position);
+    flowerBound.center.y += 0.25;
+    f.visible = flowerFrustum.intersectsSphere(flowerBound);
+  }
   flowerRig.updateMatrixWorld(true);
   for (const { im, list } of flowerMeshes) {
-    // Only buds switch visibility. Keep petal slots aligned with instanceColor.
     let count = 0;
-    for (const o of list) if (o.visible) im.setMatrixAt(count++, o.matrixWorld);
+    for (const o of list) {
+      const flower = o.parent.parent === flowerRig ? o.parent : o.parent.parent;
+      if (!flower.visible || !o.visible) continue;
+      if (im.instanceColor) im.setColorAt(count, petalColor.setHex(o.userData.color));
+      im.setMatrixAt(count++, o.matrixWorld);
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
     im.count = count;
     im.visible = count > 0;
     im.instanceMatrix.needsUpdate = true;
@@ -468,7 +484,7 @@ const hemi = new THREE.HemisphereLight(0xdff3ff, 0x6f8f5a, 1.6);
 const sun = new THREE.DirectionalLight(0xffffff, 2.2);
 sun.position.set(...SUN_POS);
 // Centre the shadow map slightly towards the high ground, keeping the sun angle.
-sun.target.position.z = -0.36;
+sun.target.position.z = -1.62;
 sun.position.add(sun.target.position);
 scene.add(sun.target);
 sun.castShadow = true;
@@ -1019,7 +1035,7 @@ renderer.domElement.addEventListener("pointerup", (e) => {
 // 草地上能走到的点：限制在平地上（不进河、不上崖、不下海），超出就往岛中心收
 // 不能走进去的东西（寻路网格用）：树、床、路灯、花瓶、扭蛋机、小木屋、摆出来的装饰
 function navBlockers() {
-  const list = [{ x: tree.position.x, z: tree.position.z, r: 0.5 }, { x: bed.position.x, z: bed.position.z, r: 0.8 * ACTOR }, { x: lamp.position.x, z: lamp.position.z, r: 0.16 }, { x: vase.position.x, z: vase.position.z, r: 0.2 },
+  const list = [...W.obstacles, { x: tree.position.x, z: tree.position.z, r: 0.5 }, { x: bed.position.x, z: bed.position.z, r: 0.8 * ACTOR }, { x: lamp.position.x, z: lamp.position.z, r: 0.16 }, { x: vase.position.x, z: vase.position.z, r: 0.2 },
     { x: 2.95 * K, z: 1.75 * K, r: 0.42 }, ...[-0.45, 0, 0.45].flatMap(dx => [-0.35, 0.06, 0.47].map(dz =>
       ({ x: HOME.x + dx * HOME.s, z: HOME.z + dz * HOME.s, r: 0.34 * HOME.s }))),
     { x: HOME.x + 0.73 * HOME.s, z: HOME.z, r: 0.39 }, // woodshed
@@ -1271,7 +1287,7 @@ function animate(t, dt) {
     x.bud.visible = x.open < 0.5;
     x.f.rotation.z = Math.sin(t * 1.5 + x.f.userData.phase) * 0.08;
   }
-  syncFlowers();
+
 
   // ---- Zzz / 星星 / 爱心
   zzz.forEach((s, i) => {
@@ -1370,7 +1386,7 @@ const QUALITY = [
 const bloom = CLASSIC || params.has("nobloom") ? null : createBloom(renderer);
 function drawMain(sc = scene, cam = camera) {
   lookSet.set(false);
-  if (sc === scene) W.cull(camera);
+  if (sc === scene) { W.cull(cam); syncFlowers(cam); }
   const b = SKY[skyKind].bloom;
   if (bloom && b && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, b[0], b[1]);
   else renderer.render(sc, cam);
@@ -2066,7 +2082,7 @@ world.add(selRing);
 function editSelect(g) {
   edit.sel = g;
   selRing.visible = !!g;
-  if (g) selRing.position.set(g.position.x, 0.03, g.position.z);
+  if (g) selRing.position.set(g.position.x, g.position.y + 0.03, g.position.z);
   dispatchEvent(new CustomEvent("nest:edit-select", { detail: { item: g ? g.userData.item : null } }));
 }
 function editDown(e) {
@@ -2085,8 +2101,8 @@ function editMove(e) {
   // 只能放在草地平地上（不能放进河里、崖上、海里）
   if (Math.abs(W.heightAt(p.x, p.z)) > 0.02 || Math.hypot(p.x, p.z) > 4.2 * V26) return;
   edit.sel.userData.savedAnchor = null;
-  edit.sel.position.set(p.x, 0, p.z);
-  selRing.position.set(p.x, 0.03, p.z);
+  edit.sel.position.set(p.x, W.heightAt(p.x, p.z), p.z);
+  selRing.position.set(p.x, edit.sel.position.y + 0.03, p.z);
   edit.changed[edit.sel.userData.item] = true;
 }
 function editUp() { if (edit) { edit.drag = false; controls.enabled = true; } }

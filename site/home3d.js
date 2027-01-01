@@ -214,7 +214,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   // A timber stair follows the same climb corridor as the old ladder.
   // The nav ramp runs through the centres of the treads.
   const zTop = -3.77 * K, run = 1.64, zBot = zTop + run;
-  const topY = heightAt(LADDER.x, zTop), steps = 9;
+  const topY = heightAt(LADDER.x, zTop), steps = 10;
   const ladder = new THREE.Group();
   ladder.position.set(LADDER.x, 0, zBot);
   const planks = [];
@@ -227,7 +227,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   };
   for (let i = 0; i < steps; i++) {
     const z = -(i + 0.5) * run / steps, y = (i + 1) * topY / steps;
-    timber(0.94, 0.075, run / steps + 0.035, 0, y - 0.038, z, i % 2 ? 0xd69759 : 0xe0a76b);
+    timber(0.98, 0.075, run / steps + 0.035, 0, y - 0.038, z, i % 2 ? 0xd69759 : 0xe0a76b);
     timber(0.82, topY / steps, 0.055, 0, y - topY / steps / 2 - 0.04, z + 0.045, 0x996042);
   }
   for (const x of [-0.47, 0.47]) {
@@ -257,7 +257,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
       for (let k = i === 0 ? 1 : 0; k < n; k++) {
         const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const ox = -(bz - az) / L, oz = (bx - ax) / L, side = si % 2 ? 1 : -1;
-        const r = (z < -5 ? 0.182 : 0.13) + ((si * 37) % 10) / 160;
+        const r = (z < -5 ? 0.182 : 0.156) + ((si * 37) % 10) / 160;
         let st;
         if (models && models.step_stone) { st = new THREE.Mesh(models.step_stone, stoneMat[si % 3]); st.scale.set(r, 0.1, r * 0.8); }
         else { st = mk(new THREE.CylinderGeometry(r, r * 1.06, 0.05, 12), stoneCols[si % 3], 0.012); st.scale.z = 0.8; }
@@ -269,7 +269,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
       }
     }
   };
-  lay(STONE_PATH, () => 0);
+  lay(STONE_PATH, heightAt, 0.33);
   const doorWorld = new THREE.Vector3(-0.18 * width, 0, 0.89).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
   lay([[LADDER.x, zTop - 0.05], [(LADDER.x + doorWorld.x) / 2, (zTop + doorWorld.z) / 2 - 0.05], [doorWorld.x, doorWorld.z]], (x, z) => heightAt(x, z), 0.3);
 

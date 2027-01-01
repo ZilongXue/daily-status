@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
-const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "mn_cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft", "cliff_a", "cliff_b", "cliff_c", "pebble_a", "pebble_b", "pebble_c", "bin_body", "bin_lid", "wishboard", "ws_sign", "m_jar", "m_smoker", "m_jam", "m_hive", "stump", "mush_red", "mush_orange", "step_stone", "bed"];
+const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine", "bush_a", "bush_b", "rock_a", "rock_b", "rock_c", "mn_cabin", "dock", "fl_petal", "fl_heart", "fl_bud", "fl_stem", "tu_cup", "tu_stem", "tu_leaf", "grass_tuft", "rk_a", "rk_b", "rk_c", "sk2_azalea", "pebble_a", "pebble_b", "pebble_c", "bin_body", "bin_lid", "wishboard", "ws_sign", "m_jar", "m_smoker", "m_jam", "m_hive", "stump", "mush_red", "mush_orange", "step_stone", "bed"];
 // v60 三座外岛自己的模型（tools/blender/isles.py）：去那座岛的时候才下载。
 // rk_* / lv_* 是"石头形状"：顶点色只是烘焙的 AO，岛上代码照旧上色再乘 AO
 export const ISLE_EXTRA = {
