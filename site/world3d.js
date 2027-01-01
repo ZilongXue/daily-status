@@ -1022,10 +1022,10 @@ ${MOOD ? `
           // 远处的雪山：宽宽的一座，雪顶浮在雾上面
           float mx = (az + 1.5) / 0.2, am = abs(mx);
           float mh = 0.098 * exp(-am * 1.25) * (1.0 - 0.10 * smoothstep(0.1, 0.0, am)) - 0.004 + (v2(vec2(az * 60.0, 1.0)) - 0.5) * 0.007 * smoothstep(0.03, 0.3, am) ;
-          float rib = fb(vec2(az * 46.0 + h * 30.0 * sign(mx), h * 26.0));
+          float rib = fb(vec2(az * 46.0 + h * 30.0 * clamp(mx * 5.0, -1.0, 1.0), h * 26.0));
           float snow = smoothstep(0.018, 0.045, h + (rib - 0.5) * 0.05);
           vec3 rock = mix(uTop, uMid, 0.45) * 0.86, sn = mix(mix(uMid, vec3(1.0), 0.86), vec3(0.50, 0.57, 0.80), uMoon);
-          sn = mix(sn, mix(uTop, sn, 0.5), smoothstep(0.42, 0.62, rib + 0.12 * sign(mx)) * 0.7);
+          sn = mix(sn, mix(uTop, sn, 0.5), smoothstep(0.42, 0.62, rib + 0.12 * clamp(mx * 5.0, -1.0, 1.0)) * 0.7);
           sn = mix(sn, uGlowC, 0.16 * (1.0 - uMoon));
           vec3 mt = mix(rock, sn, snow);
           c = mix(c, mt, smoothstep(0.0, 0.0022, mh - h) * smoothstep(0.008, 0.045, h) * 0.92);
