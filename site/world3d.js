@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=77";
-import { TREE, nearHome } from "./scale3d.js?v=77";
+import { cullStrips } from "./static3d.js?v=78";
+import { TREE, nearHome } from "./scale3d.js?v=78";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=77";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=78";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=77";
-import { cloudGeometry } from "./weather3d.js?v=77";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=77";
-import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=77";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=78";
+import { cloudGeometry } from "./weather3d.js?v=78";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=78";
+import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=78";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -1390,8 +1390,9 @@ ${MOOD ? `
       g.visible = day;
       if (!day) return;
       const a = t * 0.22 + g.userData.i * 3, R = (6 + g.userData.i * 1.5) * K;
-      g.position.set(Math.cos(a) * R, 3.2 + g.userData.i * 0.6 + Math.sin(t * 0.7) * 0.2, Math.sin(a) * R);
-      g.rotation.set(0, -a, Math.sin(t) * 0.15);
+      const lift = g.userData.i ? 0 : 1.9 * Math.max(0, -Math.sin(a)) ** 2; // 里圈那只绕到屋后时慢慢抬高，从屋顶和树上面飞过去（v77 的房子变大了，原来的高度会穿进去）
+      g.position.set(Math.cos(a) * R, 3.2 + g.userData.i * 0.6 + lift + Math.sin(t * 0.7) * 0.2, Math.sin(a) * R);
+      g.rotation.set(0, -a - Math.PI / 2, Math.sin(t) * 0.15); // 嘴在 +x：-a 只是朝圈外，再转 90° 才是沿着圈往前飞（v78 以前是横着飞，半圈看着像倒飞）
       g.userData.wings.forEach((w, s) => { w.rotation.x = (s ? 1 : -1) * Math.sin(t * 6 + g.userData.i) * 0.5; });
     });
     perch.userData.wings.forEach((w, s) => { w.rotation.x = (s ? 1 : -1) * (Math.sin(t * 0.5) > 0.96 ? Math.sin(t * 20) * 0.6 : 0.1); });

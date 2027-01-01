@@ -4,7 +4,7 @@
 // 都朝 +z，脚 / 蹄子在 y=0。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { hasChar, rigChar, charMap } from "./chars3d.js?v=77";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=78";
 
 const K = { // kitten palette
   fur: 0xffedd2, belly: 0xfffcf3, back: 0xf6c997, stripe: 0xe9a66d, inner: 0xff94a4, nose: 0xed7183,
