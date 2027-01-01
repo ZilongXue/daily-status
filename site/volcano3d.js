@@ -1060,7 +1060,7 @@ function skeletonParts(P, list, species, have) {
 }
 
 /* ================================================================ 主函数 */
-export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
+export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null, finish, scene } = {}) {
   SHAPES = models;
   const SY = SEA_Y;
   const T = makeTerrain(SY);
@@ -1087,6 +1087,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const L = (name) => (BK[name] ||= []);
   const sculpt = models?.vo2_columns;
   const G0 = at(0, 0, 0);
+  const contacts = [], pavers = [];
   let contact;
   const basalt = (list, x, y, z, radius, squash, i, fallback) => {
     const rock = models?.["vo2_rock_" + "abc"[i % 3]];
@@ -1219,6 +1220,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     // 接地处的暖色遮蔽，重叠取最大值
     const shade = new Float32Array(nx * nz), tint = [0.81, 0.93, 1];
     contact = (x, z, r) => {
+      if (finish) contacts.push([x, z, r]);
       const u = (x - X0) / STEP, v = (z - Z0) / STEP, n = r / STEP;
       for (let j = Math.max(0, Math.floor(v - n)); j <= Math.min(v + n, nz - 1); j++) {
         for (let i = Math.max(0, Math.floor(u - n)); i <= Math.min(u + n, nx - 1); i++) {
@@ -1421,6 +1423,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       );
       const v = stone.attributes.position;
       for (let i = 0; i < v.count; i++) v.setY(i, v.getY(i) + heightAt(v.getX(i), v.getZ(i)) - 0.011);
+      if (finish) pavers.push({ x, z, r, angle: Math.atan2(-p.tz, p.tx) });
       contact(x, z, r * 1.53);
     }
   /* ---------------- 浅水 + 白浪：沿真正的水线铺一圈（同 sakura3d） */
@@ -2695,6 +2698,9 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 蒸汽（温泉三档 + 熔岩入海口 + 喷气孔 + 竹管水花）：一个 Points，着色器里自己飘 */
   const steamU = { uMap: { value: puffTexOnce() }, uT: { value: 0 }, uGrp: { value: new THREE.Vector4(1, 0, 0, 1) }, uScale: { value: 500 }, uWind: { value: new THREE.Vector2(0.25, 0.05) }, uCol: { value: new THREE.Color(0xffffff) }, uAlpha: { value: 0.6 } };
   {
+    // Three ribbons rise between the original puffs, sharing the points draw.
+    if (finish) for (const [x,z] of [[-4.45,-1.36],[-3.94,-1.7],[-3.19,-1.43]])
+      steam.push({ x, y: .32, z, n: 1, grp: 0, h: 0, spread: 0, size: .98, spd: 0 });
     const P0 = [], ph = [], spd = [], hh = [], sz = [], grp = [], spr = [];
     const sr = mulberry(4242);
     for (const e of steam) for (let i = 0; i < e.n; i++) {
@@ -2799,7 +2805,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   function setNight(k) { nightK = clamp01(k); for (const f of nightFns) f(nightK); }
   function update(t, dt = 1 / 60, focus) {
     curT = t;
-    for (const f of updaters) f(t, dt);
+    for (const f of updaters) f(t, dt, focus);
     let under = false;
     if (focus) for (const p of Array.isArray(focus) ? focus : [focus]) if (p && canopyList.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r)) under = true;
     fadeK += ((under ? 0.3 : 1) - fadeK) * Math.min(1, dt * 6);
@@ -2835,7 +2841,11 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     return { meshes, tris: Math.round(tris), blockers: blockers.length, halos: halos.length, hots: hots.length, torches: flames.length, steam: steam.reduce((a, e) => a + e.n, 0), top: per.slice(0, 14) };
   }
 
+  const detail = finish?.({ scene, root, toon, T, U, voMat, deckAt, groundParts: BK.ground, contacts, pavers, flames, blockers, canopyList,
+    VO, PIER, flowWidth, cove, vnoise, mulberry, smooth, reduced: REDUCED });
+  if (detail) updaters.push(detail.update);
   return {
+    ...detail,
     root, heightAt, waterAt, deckAt, blockers, spots, nativeRot,
     update, setNight, setSpring, setSkeleton, digFx, grillFx, erupt,
     canopy: canopyList.map(({ x, z, r }) => ({ x, z, r })),

@@ -35,3 +35,5 @@ The second reads the existing cottage and shipping chest GLBs and builds `site/p
 The main shingles use the clay layer directly. Their face coordinates span the width from −1 to 1 and the head, lip and underside from 0 through 1 to 1.3. The last packed component selects one tint per shingle. The slope, cap and dormer profiles alter lighting only. Surface 3 selects the leaf tile on existing trees and bushes.
 
 The sky reflection is analytic. The direct highlight shares the current light loop and shadow samples. The cottage slope frame, porch light bounce, window glow and waterfall wetness use the current main island placement. Update those anchors in `paint3d.js` if relocating the buildings or waterfall.
+
+The cottage interior and the three outer isles share this library. Each adds its own module in `site/`: `interior_paint3d.js`, `sakura_paint3d.js`, `snow_paint3d.js` and `volcano_paint3d.js`, with `sea_paint3d.js` for the water around every outer isle. They load only on a visit, and a failed download leaves that scene on its previous materials.

@@ -1,4 +1,4 @@
-import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=80";
+import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=81";
 // 能登岛的远方小岛（v20）：游戏模式里坐船过去，换一个场景，只画这座岛。
 //   地形和樱花树直接用天边那座小岛的模型（events3d.js 的 buildFarIsland）放大 3 倍，再加上码头、茶屋、采集点、钓点。
 //   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
@@ -9,12 +9,14 @@ import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=80";
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildFarIsland } from "./events3d.js?v=80";
-import { buildNav } from "./navgrid.js?v=80";
-import { ISLES } from "./lifedata.js?v=80";
-import { buildFish, disposeBuilt } from "./fishgen3d.js?v=80";
-import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=80";
-import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=80";
+import { buildFarIsland } from "./events3d.js?v=81";
+import { buildNav } from "./navgrid.js?v=81";
+import { paint } from "./look3d.js?v=81";
+import { ISLES } from "./lifedata.js?v=81";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=81";
+import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=81";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=81";
+const paintSea = paint && (await import("./sea_paint3d.js?v=81").catch(() => null))?.paintSea;
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
@@ -288,6 +290,7 @@ export function createIsle(kind, ctx) {
   /* ---------------- 樱花岛 2.0（v21）：神社、千本鸟居、茶屋、锦鲤池、太鼓桥、竹林、小卖部 */
   function sakuraLand() {
     const sk = ctx.buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
+    if (sk.beforeRender) scene.onBeforeRender = sk.beforeRender;
     let state = null, tied = 0;
     return moduleLand(sk, {
       nodes: (S2) => [["petal1", S2.picnic], ["petal2", S2.residents[0] || S2.photo || S2.koiFeed], ["matcha", S2.teaDoor]],
@@ -343,14 +346,15 @@ export function createIsle(kind, ctx) {
         if (k === "duo") sn.burstSnow((S2.snowman || S2.snowmanAt).clone());
       },
     });
+    land.snowActor = sn.snowActor;
     L = land;
     return land;
   }
 
   /* ---------------- 火山岛 2.0（v25）：热带火山岛 —— 化石挖掘 + 骨架展台、熔岩烧烤、温泉、提基小铺 */
   function volcLand() {
-    const vo = ctx.buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
-    return moduleLand(vo, {
+    const vo = ctx.buildVolcanoIsle({ finish: ctx.volcanoPaint?.finish, scene, toon, outlined, glowSprite, textSprite, SEA_Y, models: ctx.models });
+    const island = moduleLand(vo, {
       nodes: (S2) => [["chili1", S2.grill], ["chili2", S2.residents[0] || S2.photo], ["cocoa", S2.spring]],
       natives: ["parrot", "capybara", "trike"],
       hotspots: (S2) => [
@@ -371,6 +375,8 @@ export function createIsle(kind, ctx) {
         if (k === "fossil" && a && a.fossil) vo.setSkeleton(a.fossil);
       },
     });
+    island.lightActor = vo.lightActor;
+    return island;
   }
 
   /* ---------------- 光（跟着主岛的天色） */
@@ -383,6 +389,7 @@ export function createIsle(kind, ctx) {
   let bd = null;
   if (NEW) {
     bd = NEW.backdrop(heightAt);
+    if (paintSea) paintSea(bd.sea, kind, PIER_MID, paint.evening);
     bd.sea.userData.what = "islesea"; sea.visible = false;
     root.add(bd.sea); scene.add(bd.sky);
     const moving = (o) => /^(islenpc|islepuppet|islenode)$/.test(o.userData.what || "");
@@ -426,6 +433,8 @@ export function createIsle(kind, ctx) {
     model.root.scale.setScalar(scale);
     model.root.traverse((o) => { o.userData.what = "islepuppet"; });
     if (NEW) NEW.castAll(model.root);
+    land.lightActor?.(model.root);
+    land.snowActor?.(model.root);
     root.add(model.root);
     return { m: model, root: model.root, target: null, path: null, walking: false, speed: 1.6, onArrive: null };
   }

@@ -3,7 +3,10 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=80";
+import { glowSprite } from "./home3d.js?v=81";
+import { paint } from "./look3d.js?v=81";
+// The room is imported on entry, after the shared look has loaded.
+const cottage = paint && (await import("./interior_paint3d.js?v=81").catch(() => null))?.cottage;
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
@@ -81,7 +84,7 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10139
 
 // 烘焙器：一堆小几何体 → 按描边粗细分组合并成一块，颜色烤进顶点色
 class Baker {
-  constructor() { this.parts = new Map(); this.base = new THREE.Matrix4(); }
+  constructor(finish) { this.finish = finish; this.parts = new Map(); this.base = new THREE.Matrix4(); }
   frame(pos, rot, scl) { if (!pos) this.base.identity(); else xf(pos, rot, scl, this.base); return this; }
   add(geo, color, pos = [0, 0, 0], rot, scl, line = 0.01) {
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
@@ -98,6 +101,7 @@ class Baker {
       col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    this.finish?.tag(g);
     line = line <= 0 ? 0 : line < 0.0075 ? 0.006 : line < 0.0135 ? 0.011 : 0.017; // 描边粗细只分 3 档（每档 = 2 次绘制）
     if (!this.parts.has(line)) this.parts.set(line, []);
     this.parts.get(line).push(g);
@@ -113,11 +117,14 @@ class Baker {
       _c.setHex(tint);
       for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * _c.r, c.getY(i) * _c.g, c.getZ(i) * _c.b);
     }
+    this.finish?.tag(g, geo);
     if (!this.parts.has(0)) this.parts.set(0, []);
     this.parts.get(0).push(g);
   }
   build(mat, parent, outlined) {
     const out = [];
+    this.finish?.material(mat);
+    if (this.finish?.merge) this.parts = new Map([[0, [...this.parts.values()].flat()]]);
     for (const [line, list] of this.parts) {
       const geo = mergeGeometries(list, false);
       for (const g of list) g.dispose();
@@ -195,7 +202,7 @@ function skyTex(night) {
 }
 
 /* ================================================================ 主函数 */
-export function buildInterior({ toon, outlined, models }) {
+export function buildInterior({ toon, outlined, models, garden, quality }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
   const own = { tex: [], mats: [] }; // 自己创建的贴图（dispose 用）
@@ -218,10 +225,13 @@ export function buildInterior({ toon, outlined, models }) {
   const root = new THREE.Group();
   scene.add(root);
   const staticMat = toon(0xffffff, { vertexColors: true });
-  const S = new Baker(); // 不动的装饰
+  const finishRoom = models && garden && cottage?.({ scene, camera, paint, garden, quality, rng, own, models, L, POS });
+  const S = new Baker(finishRoom); // 不动的装饰
 
   // 带倒角的通用木条，长轴为 x，正面朝 z
   const board = (w, h, d, color, pos, rot) => S.model(models.in_trim, pos, rot, [w, h / 0.14, d / 0.13], color);
+
+  finishRoom?.porch(S, rbox, cyl);
 
   /* ---------- 房子结构 */
   const backCol = (nx, ny, nz) => (ny > 0.5 ? C.cut : nz > 0.5 ? C.wall : C.siding);
@@ -391,6 +401,7 @@ export function buildInterior({ toon, outlined, models }) {
       const piv = new THREE.Group();
       piv.position.set(WIN.x + sg * 0.37, wt + 0.08, BACK + 0.11);
       const m = new THREE.Mesh(models.in_curtain.clone(), staticMat);
+      finishRoom?.tag(m.geometry, models.in_curtain);
       m.scale.x = sg;
       piv.add(m);
       root.add(piv);
@@ -591,7 +602,7 @@ export function buildInterior({ toon, outlined, models }) {
     root.add(g);
     const mat = toon(0xffffff, { vertexColors: true, emissive: 0xffe3b8, emissiveIntensity: 0 });
     hot[id] = { root: g, mat, meshes: [], anchor: new THREE.Vector3() };
-    return { id, g, b: new Baker(), mat };
+    return { id, g, b: new Baker(finishRoom), mat };
   };
   const finish = (h, parent = h.g) => { hot[h.id].meshes.push(...h.b.build(h.mat, parent, outlined)); };
 
@@ -836,7 +847,7 @@ export function buildInterior({ toon, outlined, models }) {
     }
     finish(aquarium);
     // 缸
-    const t = new Baker(), A = 0x7fc8b5, { w, h, d, y } = TANK;
+    const t = new Baker(finishRoom), A = 0x7fc8b5, { w, h, d, y } = TANK;
     t.add(rbox(w + 0.04, 0.04, d + 0.04, 0.015), A, [0, y - h / 2 - 0.01, 0], null, null, 0.008);
     t.add(rbox(w + 0.04, 0.035, d + 0.04, 0.015), A, [0, y + h / 2 + 0.01, 0], null, null, 0.008);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) t.add(box(0.026, h, 0.026), A, [sx * w / 2, y, sz * d / 2], null, null, 0.005);
@@ -859,6 +870,11 @@ export function buildInterior({ toon, outlined, models }) {
     glass.position.y = y;
     glass.renderOrder = 2;
     const water = new THREE.Mesh(box(w - 0.02, h - 0.07, d - 0.02), new THREE.MeshBasicMaterial({ color: 0x5cc8ef, transparent: true, opacity: 0.42, depthWrite: false }));
+    if (finishRoom) {
+      water.material.color.setHex(0x30ace6);
+      water.material.opacity = 0.27;
+      glass.material.opacity = 0.08;
+    }
     water.position.y = y - 0.03;
     water.renderOrder = 1;
     glass.raycast = water.raycast = () => {};
@@ -876,7 +892,7 @@ export function buildInterior({ toon, outlined, models }) {
     aqBubbles.renderOrder = 1;
     tankGroup.add(aqBubbles);
     // 解锁前：小盆栽 + 问号牌
-    const lk = new Baker();
+    const lk = new Baker(finishRoom);
     if (models?.in_plant) lk.model(models.in_plant, [0.2, 0.42, 0], [0, 0.6, 0], [0.68, 0.51, 0.68]);
     else {
       lk.add(cyl(0.08, 0.065, 0.12, 12), C.pot, [0.2, 0.48, 0], null, null, 0.006);
@@ -1018,8 +1034,8 @@ export function buildInterior({ toon, outlined, models }) {
     const aspect = w / Math.max(1, h), portrait = aspect < 0.9;
     camera.aspect = aspect;
     camera.fov = portrait ? 26 : 28;
-    const elev = portrait ? 0.36 : 0.24;
-    const mx = portrait ? 0.985 : 0.9, my = portrait ? 0.92 : 0.88;
+    const elev = portrait ? (finishRoom ? 0.415 : 0.36) : 0.24;
+    const mx = portrait ? (finishRoom ? 1.004 : 0.985) : 0.9, my = portrait ? 0.92 : 0.88;
     // 竖屏时前面两个角允许稍微出画（只有墙柱）
     fitPts[0].x = portrait ? -OUT + 0.12 : -OUT; fitPts[1].x = portrait ? OUT - 0.12 : OUT;
     fitPts[2].x = portrait ? -OUT - 0.1 : -OUT - 0.3; fitPts[3].x = portrait ? OUT + 0.1 : OUT + 0.3;
@@ -1048,13 +1064,17 @@ export function buildInterior({ toon, outlined, models }) {
 
   /* ================================================================ 状态 / 每帧 */
   let nightWant = 0, night = 0, cookWant = 0, cookK = 0, hiId = null, aqOpen = false;
+  let lastMoon = finishRoom ? paint.evening.value.y : 0;
+  if (finishRoom) night = nightWant = lastMoon;
   const fireA = new THREE.Color(0xff6a2a), fireB = new THREE.Color(0xffd36b), photoDay = new THREE.Color(0xffffff), photoNight = new THREE.Color(0xd8cde6);
   const _p = new THREE.Vector3(), _sc = new THREE.Vector3();
 
   function update(t, dt) {
+    if (finishRoom && lastMoon !== paint.evening.value.y) nightWant = lastMoon = paint.evening.value.y;
     const k = Math.min(1, dt * 2.5);
     night += (nightWant - night) * k;
     cookK += (cookWant - cookK) * k;
+    finishRoom?.update(t, night, cookK);
     // 光
     hemi.color.lerpColors(L.hemiSky[0], L.hemiSky[1], night);
     hemi.groundColor.lerpColors(L.hemiGround[0], L.hemiGround[1], night);
@@ -1065,14 +1085,19 @@ export function buildInterior({ toon, outlined, models }) {
     scene.background.lerpColors(BG_DAY, BG_NIGHT, night);
     const wantMap = night > 0.5 ? skyNight : skyDay;
     if (skyMat.map !== wantMap) { skyMat.map = wantMap; }
+    if (finishRoom) skyMat.color.setHex(paint.evening.value.x ? 0xffbc9d : 0xffffff);
     shadeMat.emissiveIntensity = 0.1 + 0.55 * night;
-    glows.pendant.material.opacity = 0.18 + 0.7 * night;
+    glows.pendant.material.opacity = finishRoom ? 0.08 + 0.39 * night : 0.18 + 0.7 * night;
     glows.incubator.material.opacity = 0.42 + 0.25 * night + Math.sin(t * 1.6) * 0.08;
     for (let i = 0; i < photos.length; i++) photos[i].mat.color.lerpColors(photoDay, photoNight, night);
     // 炉火一闪一闪；做饭时更旺
     const f = 0.7 + 0.16 * Math.sin(t * 13.1) + 0.1 * Math.sin(t * 7.3 + 1.3) + 0.04 * Math.sin(t * 23.7);
     fireMat.color.lerpColors(fireA, fireB, f * (0.55 + 0.45 * cookK));
     glows.fire.material.opacity = (0.3 + 0.4 * cookK + 0.2 * night) * f;
+    if (finishRoom) {
+      glows.incubator.material.opacity *= 0.68;
+      glows.fire.material.opacity *= 0.81;
+    }
     // 彩灯闪
     const ca = fairy.im.instanceColor.array, pa = fairy.pc.array, bright = 0.55 + 0.45 * night;
     for (let i = 0; i < fairy.N; i++) {
@@ -1212,7 +1237,7 @@ export function buildInterior({ toon, outlined, models }) {
     ids: INTERIOR_IDS, labels: INTERIOR_LABELS,
     slots: {
       incubator: eggSlots,
-      aquarium: { group: fishGroup, w: TANK.w - 0.06, h: TANK.h - 0.12, d: TANK.d - 0.06 },
+      aquarium: { group: fishGroup, lod: finishRoom ? "low" : undefined, w: TANK.w - 0.06, h: TANK.h - 0.12, d: TANK.d - 0.06 },
       petBeds,
       visitorSpot,
     },
