@@ -33,6 +33,7 @@ import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
 import { ledger, dayCount, ensureIndexes, setOutfitSlots } from "./ledger.js";
 import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf, coinSpend, coinsNow, rodLevel, gain, fishMul, farmPerks } from "./life.js";
+import { giftAuthorized, giftGet, giftPost } from "./gift.js";
 import { FISH } from "../../site/fishdata.js";
 import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP, SEED_COIN, SEASONS, seasonOf, OFF_SEASON_DAYS } from "../../site/lifedata.js";
 
@@ -126,6 +127,16 @@ export default {
     const url = new URL(req.url);
     ctx.waitUntil(ensureIndexes(env));
     if (url.pathname === "/rt") return roomConnect(req, env);
+    if (url.pathname === "/gift") { // 独立页面 site/g/，自己的令牌，见 gift.js
+      if (!(await giftAuthorized(req, sha256hex))) return json({ error: "unauthorized" }, 401, cors);
+      if (req.method === "GET") return json(await giftGet(env), 200, cors);
+      if (req.method !== "POST") return json({ error: "method not allowed" }, 405, cors);
+      let b;
+      try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, cors); }
+      if (!b || typeof b !== "object") return json({ error: "bad body" }, 400, cors);
+      const r = await giftPost(env, b);
+      return json(r, r.error ? r.status || 400 : 200, cors);
+    }
     if (!["/events", "/push-test", "/subscribe", "/wallet", "/mint", "/fish", "/gacha", "/farm", "/qa", "/world", "/games", "/life", "/photos"].includes(url.pathname)) return json({ error: "not found" }, 404, cors);
     if (url.pathname === "/mint") {
       if (req.method !== "POST" || !(await sysAuthorized(req, env))) return json({ error: "unauthorized" }, 401, cors);

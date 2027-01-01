@@ -1,9 +1,5 @@
-// 主岛（第四版地形）：按"设计好的轮廓"生成，而不是在圆上加噪声。
-//   - 海岸线 COAST、草地 MEADOW、后面的高台 UPPER 都是手摆的闭合样条，所以有海湾、岬角、码头那一侧的突出。
-//   - 高度 = 沙滩 / 水下坡 / 草地（y = 0，角色和装饰都站在这一层）/ 高台（y = 1.5，带一个小山包）几层取最大值，
-//     每层的边缘宽度不一样：正面是缓坡沙滩，两侧是矮崖，后面是从海里直接立起来的高崖，高台左端有一条缓坡上去。
-//   - 高台前沿有一道大瀑布，落进水潭，再变成一条弯弯的小河流进海里，河上有一座小木桥。
-//   - 颜色按坡度：平的是草（有深浅色块和小土路），陡的是一层层岩石（顶点带一点起伏），低处是沙子和湿沙。
+import { HOME } from "./scale3d.js?v=78";
+// The valley floor doubles as the level building area. Elevations in world units.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
@@ -19,20 +15,29 @@ export const V26 = ISLE_K / 1.25;
 const k2 = (pts) => pts.map(([x, z]) => [x * ISLE_K, z * ISLE_K]);
 
 /* ---------------------------------------------------------------- 设计好的轮廓（x, z）；z 正方向朝默认镜头 */
-const COAST = k2([[0.3, 5.4], [2.0, 5.1], [3.7, 4.0], [5.0, 2.4], [5.4, 0.6], [5.3, -1.1], [5.0, -2.7], [4.55, -4.3], [4.05, -5.75], [2.95, -6.95],
-  [0.8, -7.55], [-1.5, -7.45], [-3.6, -6.6], [-5.0, -4.9], [-5.5, -3.1], [-5.55, -1.2], [-5.3, 0.6], [-4.7, 2.1], [-3.8, 3.3], [-2.5, 4.3], [-1.0, 5.1]]);
-const MEADOW = k2([[0.0, 3.75], [1.3, 3.65], [2.5, 3.1], [3.5, 2.15], [4.05, 0.95], [4.15, -0.4], [3.95, -1.6], [3.5, -2.55], [2.5, -3.35], [1.0, -3.75],
-  [-0.6, -3.85], [-2.1, -3.55], [-3.3, -2.75], [-4.0, -1.5], [-4.1, -0.2], [-3.7, 0.75], [-2.85, 1.15], [-2.55, 2.2], [-1.7, 3.15]]);
-const UPPER = k2([[-3.0, -3.3], [-1.8, -3.35], [-0.6, -3.65], [0.6, -3.8], [1.55, -3.6], [2.3, -3.75], [3.3, -4.4], [3.5, -5.8], [2.45, -6.7], [0.7, -7.05],
-  [-1.4, -6.95], [-3.3, -6.1], [-4.5, -4.5]]);
-// 小河：瀑布下面的水潭 → 绕过右后方 → 入海
-// 瀑布口在高台边上（跟着放大）；水潭、小溪的末端相对瀑布口的距离不变（崖宽没变，不然瀑布落不进水潭）
+const COAST = [
+  [1.7,7.05],[3.4,7.53],[4.42,7.96],[5.5,7.49],[5.95,6.28],[5.8,5.24],[6.88,4.42],
+  [7.65,3.92],[7.75,2.78],[8.85,1.65],[9.24,0.68],[8.68,-0.46],[8.43,-2.14],
+  [7.53,-2.98],[7.18,-4.38],[7.57,-6.13],[6.97,-7.52],[5.81,-9.2],[4.5,-10.52],
+  [3.05,-10.9],[1.1,-11.63],[-0.8,-11.99],[-3.44,-11.67],[-5.15,-10.55],
+  [-6.61,-8.69],[-7.75,-6.52],[-7.84,-5.14],[-8.94,-4.09],[-8.72,-3.23],
+  [-7.28,-2.72],[-6.49,-1.62],[-6.21,-0.28],[-6.92,1.22],[-8.07,2.24],
+  [-7.34,3.39],[-6.23,3.67],[-5.55,4.89],[-4.97,6.83],[-4.05,7.74],[-2.69,7.68],[-0.93,7.22],
+];
+// Simplified contours for the treasure map.
+const MEADOW = [[0,5.45],[3.8,5.6],[5.28,6.24],[5.45,4.87],[7.15,3.55],[7.49,2.2],
+  [8.54,0.68],[7.82,-2.1],[6.64,-3.58],[6.65,-6.42],[4.58,-8.15],[-4.6,-8.43],
+  [-7.2,-5.16],[-8.22,-3.8],[-6.62,-3.1],[-5.51,-1.46],[-5.28,0.56],[-6.98,2.41],
+  [-5.15,3.63],[-4.23,6.53],[-2.98,5.73]];
+const UPPER = [[-7,-4.44],[-5.74,-4.01],[-3.62,-5.08],[-1.94,-5.4],[-0.22,-5.58],
+  [2.68,-5.47],[5.22,-3.93],[6.69,-2.79],[6.45,-6.7],[4.66,-9.43],[0.45,-10.66],
+  [-3.53,-10.41],[-6.33,-7.67]];
 export const FALL_TOP = { x: -1.25 * ISLE_K, z: -3.54 * ISLE_K };
 export const POOL = { x: FALL_TOP.x, z: FALL_TOP.z + 0.59, r: 0.55 };
 const SPRING = { x: -1.95 * ISLE_K, z: -5.45 * ISLE_K, r: 0.42 }; // 高台上的泉水小池
 const RIVER = [[POOL.x, POOL.z], ...k2([[-1.95, -2.75], [-2.6, -2.35], [-3.1, -1.75], [-3.55, -1.1], [-4.1, -0.7], [-4.8, -0.45], [-5.6, -0.3], [-6.3, -0.2]])];
 // 高台上的小泉眼 → 瀑布口
-const CREEK = [...k2([[-1.85, -5.05], [-1.6, -4.5], [-1.4, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.14]];
+const CREEK = [...k2([[-1.94, -5.36], [-1.6, -4.5], [-1.4, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.01]];
 export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
 export const FARM = { x: 1.3 * ISLE_K, z: -5.0 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
 export const FARM2 = { x: 2.55 * ISLE_K, z: -4.97 * ISLE_K, half: 0.86 }; // v70：右边的第二块菜地（扩到 9 块以上才出现），half = 半边长
@@ -147,43 +152,89 @@ const stoneD = trailDist(k2([[0.35, 0.75], [0.12, -0.35], [0.15, -1.45], [-0.15,
   [-0.3, -3.05], [-0.3, -3.7], [-0.64, -4.25]]), 0.4);
 
 // 不带河道的地形（河面高度也用它）
+const bell = (u, v) => Math.exp(-u * u - v * v);
 function landH(x, z) {
-  const dC = coastSD(x, z);
-  // 沙滩 / 水下：海岸线上正好是海面
-  let h = dC <= 0 ? SEA_Y + 0.2 * smooth(0, 1.1, -dC) : SEA_Y - Math.min(1.5, 0.35 * dC + 0.22 * dC * dC);
-  // 草地：正面缓（坡宽 1.25），两侧矮崖（0.32）
-  const wM = 0.32 + 0.93 * smooth(-0.6 * ISLE_K, 2.2 * ISLE_K, z) * (1 - smooth(3.2 * ISLE_K, 4.2 * ISLE_K, Math.abs(x)) * 0.6);
-  const dM = meadowSD(x, z) + fbm(x * 0.9, z * 0.9) * 0.08;
-  if (dM < wM) {
-    const k = 1 - smooth(0, wM, dM);
-    h = Math.max(h, h + (0 - h) * (wM > 0.6 ? k : Math.pow(k, 0.55)));
-  }
-  // 高台：边缘陡（0.3），左端一条缓坡（坡宽 1.9），中间偏后一个小山包
-  const wU = 0.3 + 1.6 * smooth(-2.9 * ISLE_K, -3.9 * ISLE_K, x);
-  const dU = upperSD(x, z) + fbm(x * 1.3 + 3, z * 1.3) * 0.07;
-  if (dU < wU) {
-    const k = 1 - smooth(0, wU, dU);
-    const pad = smooth(1.15, 1.9, Math.hypot((x - FARM.x) / 1.25, (z - FARM.z) / 0.95)) // 菜地那块是平的
-      * smooth(0.06, 0.7, Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half))); // 第二块也是
-    const hx = x / ISLE_K, hz = z / ISLE_K; // 小山包跟着放大
-    const hill = pad * (0.75 * Math.exp(-((hx + 1.0) ** 2 + (hz + 6.0) ** 2) / 1.6) + 0.35 * Math.exp(-((hx - 2.6) ** 2 + (hz + 6.0) ** 2) / 0.6));
-    const top = UPPER_H + hill * smooth(0.1, -0.9, dU);
-    const base = h;
-    const prof = wU > 1 ? k * k * (3 - 2 * k) : Math.pow(k, 0.5);
-    h = Math.max(h, base + (top - base) * prof);
+  const inland = -coastSD(x, z);
+  if (inland <= 0) return SEA_Y + Math.max(-1.5, inland * (0.4 - 0.22 * inland));
+  const r = Math.hypot(x, z);
+  const outer = smooth(5.32, 6.95, r);
+  const n = fbm(x * 0.84, z * 0.84);
+  // A broad strand at the dock, pocket beaches between the spurs.
+  const point = Math.max(
+    smooth(4.4, 6.8, x) * smooth(5.4, 2.4, z),
+    smooth(-5.4, -7.6, x),
+    smooth(3.4, 5.6, x) * smooth(4.5, 6, z),
+    smooth(-3, -4.7, x) * smooth(4.9, 6, z),
+  );
+  const strand = (1 - point) * smooth(-4, -1, z);
+  const width = 1.04 + strand * (1.26 + 0.73 * smooth(2, 6, z)) + n * 0.46;
+  const beach = smooth(0, width, inland);
+  let h = SEA_Y * (1 - beach) * Math.max(outer, smooth(5.34, 6.12, r) * smooth(1.25, 0, inland));
+  h +=
+    outer *
+    beach *
+    (n * 0.14 +
+      0.52 * bell((x - 4.92) / 1.3, (z - 5.33) / 1.65) +
+      0.44 * bell((x + 6.67) / 1.54, (z - 2.85) / 1.15) +
+      0.2 * bell((x + 3.99) / 1.8, (z - 5.7) / 1.2));
+  if (z < 4) {
+    // The east ridge bends down to the pine point. A shorter west arm folds
+    // around the stream. The two blend into the orchard behind the cottage.
+    const ridge =
+      1.18 * bell((x - 6.04) / 1.93, (z + 4.28) / 3.6) +
+      0.71 * bell((x - 7.5) / 1.54, (z - 0.06) / 2.28) +
+      1.27 * bell((x + 5.73) / 2.26, (z + 5.88) / 2.85);
+    const spur = ridge * smooth(4, 2, z) * smooth(5.3, 6.85, r) * smooth(0, 1.68, inland);
+    const lip = smooth(2.05, 0.52, Math.abs(x - FALL_TOP.x));
+    const toe = (5.03 - 0.105 * x * x + n * 0.2) * (1 - lip) + 5.26 * lip;
+    const crest = 6.76 - lip * 1.27;
+    const front = smooth(toe, crest, -z) * smooth(5.26, 5.63, r);
+    const shelf = front * smooth(-6.7, -3.55, x) * smooth(6.65, 4.9, x) * smooth(0, 1.7 + 0.53 * smooth(-7, -10, z), inland);
+    const crown =
+      1.05 * bell((x + 4.4) / 1.75, (z + 8.95) / 1.76) +
+      0.96 * bell((x - 0.2) / 2.72, (z + 10.41) / 1.2) +
+      0.64 * bell((x - 3.75) / 1.58, (z + 9.32) / 0.9);
+    const yard = smooth(0, 1.35, Math.hypot(Math.max(0, Math.abs(x - HOME.x) - 2.03), Math.max(0, Math.abs(z - HOME.z) - 1.64)));
+    const plots = smooth(0, 0.8, Math.hypot(Math.max(0, Math.abs(x - 2.99) - 1.94), Math.max(0, Math.abs(z + 7.73) - 0.96)));
+    h += UPPER_H * shelf + (spur * (1 - shelf) + crown * shelf);
+    h += (UPPER_H - h) * (1 - plots * yard) * smooth(0, 1.15, inland);
+    // Flat spring channel and waterfall sill.
+    if (x < -1 && z < -5.2) {
+      const channel = Math.min(creekD(x, z), Math.hypot(x - SPRING.x, z - SPRING.z) - 0.19);
+      h += (UPPER_H - h) * smooth(0.87, 0.34, channel) * smooth(-5.26, -5.52, z);
+    }
+    const stairX = Math.abs(x + 0.3 * ISLE_K);
+    const landing = smooth(2.24, 1.51, stairX) * smooth(-5.46, -6.08, z) * smooth(-7.45, -6.85, z);
+    h += (UPPER_H - h) * landing;
+    const stairs = smooth(1.22, 0.48, stairX) * smooth(-4.63, -5.53, z) * smooth(-6.4, -5.87, z);
+    h += (UPPER_H * smooth(-5.18, -5.84, z) - h) * stairs;
+    const valley = smooth(1.47, 0.46, riverD(x, z)) * smooth(-5.46, -4.98, z);
+    h *= 1 - valley * smooth(0.35, 1.2, inland);
+    h *= smooth(0.89, 1.55, Math.hypot(x - BRIDGE.x, z - BRIDGE.z));
   }
   return h;
 }
+// Grade the outlet independently of the rounded banks to avoid uphill water.
+const streamLevel = (x) => -0.11 - 0.725 * smooth(-5.15, -6.28, x);
 function carve(x, z, h) {
   // 水潭
   const dp = Math.hypot(x - POOL.x, z - POOL.z);
-  if (dp < POOL.r + 0.35) h = Math.min(h, h - 0.42 * (1 - smooth(POOL.r * 0.6, POOL.r + 0.35, dp)));
+  if (dp < POOL.r + 0.35) h -= 0.42 * (1 - smooth(POOL.r * 0.6, POOL.r + 0.35, dp)) * smooth(-5.52, -5.3, z);
   // 小河：越往下游越宽
   const dr = riverD(x, z);
-  if (dr < 0.55) h -= 0.3 * (1 - smooth(0.16, 0.42, dr));
+  const fan = smooth(-5.25, -6.46, x);
+  if (dr < 0.94) {
+    const channel = 1 - smooth(0.16 + 0.23 * fan, 0.42 + 0.41 * fan, dr);
+    h += (Math.min(h - 0.3, streamLevel(x) - 0.19) - h) * channel;
+  }
+  // A low spit curls off the south bank, leaving the channel open.
+  if (x < -5.85 && x > -7.55 && z > -1.3 && z < .6) {
+    const bar = bell((x+6.46)/.72, (z+.32+.26*(x+6.46)**2)/.24);
+    h += Math.max(0, SEA_Y-.09+.19*bar-h)*smooth(.01,.35,bar);
+  }
   // 高台上的小溪
   const dk = creekD(x, z);
-  if (dk < 0.45 && h > 1.2) h -= 0.18 * (1 - smooth(0.14, 0.34, dk));
+  if (dk < 0.45) h -= 0.18 * (1 - smooth(0.14, 0.34, dk)) * smooth(0.95, 1.35, h);
   const ds = Math.hypot(x - SPRING.x, z - SPRING.z);
   if (ds < SPRING.r + 0.25 && h > 1.2) h -= 0.22 * (1 - smooth(SPRING.r * 0.6, SPRING.r + 0.25, ds));
   return h;
@@ -199,14 +250,14 @@ export function bridgeRot() {
 export function waterAt(x, z) {
   if (Math.hypot(x - POOL.x, z - POOL.z) < POOL.r + 0.12) return true;
   if (Math.hypot(x - SPRING.x, z - SPRING.z) < SPRING.r + 0.08) return true;
-  if (riverD(x, z) < 0.3) return true;
+  if (riverD(x, z) < 0.33 + 0.36*smooth(-5.25,-6.46,x)) return true;
   return creekD(x, z) < 0.18 && landH(x, z) > 1.2;
 }
 
 /* ---------------------------------------------------------------- 网格 */
 const C = (h) => new THREE.Color(h);
 const PAL = {
-  grassShade: C(0x6fb970), grassSun: C(0xafdf6c), grassTop: C(0xaedc86), grassEdge: C(0x65ad57),
+  grassShade: C(0x449e62), grassSun: C(0xa7dc53), grassTop: C(0x91ce60), grassEdge: C(0x65ad57),
   grassDamp: C(0x509e79), grassWorn: C(0xc8ad72), clover: C(0xddee98),
   path: C(0xead2a0), rock: [C(0xc79a72), C(0xdcb486), C(0xb08a6e), C(0xd1a47a), C(0xa89486)],
   sand: C(0xf6e0ab), wet: C(0xdcc38c), shallow: C(0xbfcf9e), deep: C(0x76aea6),
@@ -266,7 +317,7 @@ export function buildMainIsland({ material }) {
       const patch = fbm(x * 0.55 + 11, z * 0.55);
       const mottle = vnoise(x * 2.6 + z * 1.5, z * 2.6 - x * 1.5 + 13);
       const grain = hash2(x, z);
-      c.copy(PAL.grassShade).lerp(PAL.grassSun, smooth(-0.82, 0.82, patch + mottle * 0.35));
+      c.copy(PAL.grassShade).lerp(PAL.grassSun, smooth(-0.62, 0.68, patch + mottle * 0.27));
       if (y > 1.0) c.lerp(PAL.grassTop, 0.4);
       c.multiplyScalar(1 + (grain - 0.5) * 0.055);
       if (grain > 0.94) c.lerp(PAL.clover, smooth(0.94, 1, grain) * (0.22 + mottle * 0.2));
@@ -283,19 +334,21 @@ export function buildMainIsland({ material }) {
         const bank = y > 1.0
           ? Math.min(creekD(x, z) - 0.24, Math.hypot(x - SPRING.x, z - SPRING.z) - SPRING.r)
           : Math.min(riverD(x, z) - 0.34, Math.hypot(x - POOL.x, z - POOL.z) - POOL.r);
-        shade = Math.max(shade, smooth(0.42, 0.03, bank));
+        shade = Math.max(shade, smooth(0.62, 0.03, bank));
       }
       if (shade > 0) c.lerp(PAL.grassDamp, shade * 0.45);
       if (ny < 0.85) c.lerp(PAL.grassEdge, (0.85 - ny) / 0.17 * 0.7);
-      if (y < -0.05 && y > SEA_Y + 0.2) c.lerp(PAL.sand, smooth(-0.1, SEA_Y + 0.25, y) * 0.9); // 草地往沙滩过渡
+      const dune = y + patch*0.2 + mottle*0.095;
+      c.lerp(PAL.sand, smooth(-0.03,-0.51,dune) * smooth(0.28,0.67,riverD(x,z))); // 草地往沙滩过渡
 
       // 土路两侧和踏脚石间露出斑驳的泥土，最后仍按原来的宽度和颜色铺路
       let dp = Infinity;
       if (Math.abs(y) < 0.02) {
         for (const f of pathDs) dp = Math.min(dp, f(x, z));
       }
-      const wear = Math.max(smooth(0.56, 0.16, dp), smooth(0.4, 0.07, stoneD(x, z)));
-      if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.4 + mottle * 0.28));
+      dp += 0.072 * mottle + 0.08 * patch;
+      const wear = Math.max(smooth(0.56, 0.21, dp), smooth(0.47, 0.16, stoneD(x, z)));
+      if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.66 + mottle * 0.29));
       if (dp < 0.24) c.lerp(PAL.path, (1 - smooth(0.12, 0.24, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.95);
       sn = 1;
     }
@@ -318,9 +371,9 @@ export function buildMainIsland({ material }) {
   }
   function shoreScan(a) {
     const ca = Math.cos(a), sa = Math.sin(a);
-    for (let r = 9 * ISLE_K; r > 0; r -= 0.05) if (landH(ca * r, sa * r) > SEA_Y) {
+    for (let r = 9 * ISLE_K; r > 0; r -= 0.05) if (coastSD(ca * r, sa * r) < 0) {
       let lo = r, hi = r + 0.05;
-      for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (landH(ca * m, sa * m) > SEA_Y) lo = m; else hi = m; }
+      for (let i = 0; i < 12; i++) { const m = (lo + hi) / 2; if (coastSD(ca * m, sa * m) < 0) lo = m; else hi = m; }
       return lo;
     }
     return 0;
@@ -397,16 +450,14 @@ export function buildWater({ toon, outlined, models = null }) {
     m.renderOrder = 2;
     return m;
   }
-  // 小河：河面跟着地势往下走，入海处贴着海面
-  const riverY = (x, z) => Math.max(SEA_Y + 0.015, Math.min(-0.1, landH(x, z) - 0.12));
   // 入海口从哪儿开始：河道上第一个到沙滩（地面低于海面 +0.2）的点，往前多留一点
   const coastI = riverPoly.findIndex(([x, z], i) => i > 4 && landH(x, z) < SEA_Y + 0.2);
   const mouthFrac = coastI > 0 ? Math.min(0.6, 1 - coastI / (riverPoly.length - 1) + 0.06) : 0.2;
-  g.add(ribbon(riverPoly, 0.5, 1.15, riverY, flow(0.55, 0.9, 0.14, 1.6, mouthFrac)));
+  g.add(ribbon(riverPoly, 0.75, 1.35, streamLevel, flow(0.55, 0.76, 0.14, 1.6, mouthFrac)));
   // 高台上的小溪
-  g.add(ribbon(creekPoly, 0.42, 0.56, (x, z) => landH(x, z) - 0.08, flow(0.8, 0.92, 0.18)));
+  g.add(ribbon(creekPoly, 0.56, 0.64, () => UPPER_H - 0.08, flow(0.8, 0.92, 0.18)));
   // 水潭
-  const pool = new THREE.Mesh(new THREE.CircleGeometry(POOL.r + 0.06, 36), new THREE.ShaderMaterial({
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(POOL.r + 0.19, 36), new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false,
     vertexShader: "varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
     fragmentShader: `varying vec2 vP; uniform float uT; uniform float uNight; ${NIGHT_TINT}
@@ -416,7 +467,7 @@ export function buildWater({ toon, outlined, models = null }) {
         float ring = step(0.82, fract(r * 3.0 - uT * 0.6)) * (1.0 - smoothstep(0.2, 0.68, r));
         c = mix(c, vec3(0.9, 0.97, 1.0), ring * 0.7 + (1.0 - smoothstep(0.52, 0.68, r)) * 0.0);
         c = mix(c, vec3(1.0), smoothstep(0.58, 0.68, r) * 0.9);
-        gl_FragColor = vec4(nightTint(c), 0.93);
+        gl_FragColor = vec4(nightTint(c), 0.87);
       }`,
   }));
   pool.rotation.x = -Math.PI / 2;
@@ -488,14 +539,30 @@ export function buildWater({ toon, outlined, models = null }) {
     }
   };
   bank(riverPoly, 0.5, 0.8, 3, (x, z) => heightAt(x, z));
-  bank(creekPoly, 0.42, 0.56, 2, (x, z) => heightAt(x, z));
+  bank(creekPoly, 0.56, 0.61, 2, (x, z) => heightAt(x, z));
+  // Pebble shoals near bends, with a few stones breaking the surface.
+  if (PB) {
+    for(const i of [6,10,13,19,24,36,40,43]) {
+      const [x,z]=riverPoly[i];
+      for(let j=0;j<6;j++) {
+        const px=x+(rnd()-.5)*.54, pz=z+(rnd()-.5)*.55;
+        if(riverD(px,pz)>.34) continue;
+        pebble(px,pz,.055+.079*rnd(),(a,b)=>Math.max(heightAt(a,b),streamLevel(a)-.093),i+j);
+      }
+    }
+  }
+  for(const [dx,dz,r] of [[-.56,.35,.17],[-.47,.48,.14],[-.38,.57,.1],[.62,.22,.18],[.58,.37,.13],[.41,.54,.088],[-.66,-.15,.22]]) {
+    const stone=new THREE.Mesh(softRock(r,dx*52,.78),toon(dx>0?0xb1a397:0x8c897d,{vertexColors:true}));
+    stone.position.set(POOL.x+dx,-.088,POOL.z+dz);
+    g.add(stone);
+  }
   const reedGeo = new THREE.ConeGeometry(0.018, 0.42, 4); reedGeo.translate(0, 0.21, 0);
   const reedMat = toon(0x6fae55), tipMat = toon(0x9a6a43);
   const reeds = (x, z, n) => {
-    const y = heightAt(x, z);
     for (let i = 0; i < n; i++) {
       const r = new THREE.Mesh(reedGeo, reedMat);
-      r.position.set(x + (rnd() - 0.5) * 0.25, y - 0.02, z + (rnd() - 0.5) * 0.25);
+      r.position.set(x + (rnd() - 0.5) * 0.25, 0, z + (rnd() - 0.5) * 0.25);
+      r.position.y = heightAt(r.position.x,r.position.z) - 0.036;
       r.rotation.set((rnd() - 0.5) * 0.35, 0, (rnd() - 0.5) * 0.35);
       r.scale.y = 0.7 + rnd() * 0.6;
       if (i % 2 === 0) { // 香蒲的小棒头
@@ -506,9 +573,9 @@ export function buildWater({ toon, outlined, models = null }) {
       g.add(r);
     }
   };
-  for (const [x, z, n] of [[POOL.x + 0.65, POOL.z + 0.4, 6], [POOL.x - 0.6, POOL.z + 0.6, 5], [POOL.x - 1.0, POOL.z - 0.1, 4], [-3.6 * ISLE_K, -1.65 * ISLE_K, 5], [-2.75 * ISLE_K, -1.45 * ISLE_K, 4], [-4.15 * ISLE_K, -1.05 * ISLE_K, 4]]) reeds(x, z, n);
-  const padMat = toon(0x6cc06a, { side: THREE.DoubleSide });
-  for (const [dx, dz, s, flower] of [[0.18, 0.12, 1, 1], [-0.22, 0.05, 0.8, 0], [0.02, -0.25, 0.9, 0]]) {
+  for (const [x, z, n] of [[POOL.x + 0.65, POOL.z + 0.4, 6], [POOL.x - 0.54, POOL.z + 0.55, 7], [POOL.x - 1.0, POOL.z - 0.1, 4], [-3.6 * ISLE_K, -1.65 * ISLE_K, 5], [-2.75 * ISLE_K, -1.45 * ISLE_K, 4], [-5.84,-1.77,5],[-5.49,-.82,4]]) reeds(x, z, n);
+  const padMat = toon(0x69ba48);
+  for (const [dx, dz, s, flower] of [[0.24, 0.23, 1.26, 1], [-0.28, 0.22, 1.04, 0], [0.36, -0.05, 0.89, 0],[-.13,.42,.74,0]]) {
     const pad = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14, 0.3, Math.PI * 2 - 0.6), padMat);
     pad.rotation.x = -Math.PI / 2; pad.rotation.z = dx * 9;
     pad.position.set(POOL.x + dx, -0.095, POOL.z + dz);
@@ -533,16 +600,18 @@ export function buildWater({ toon, outlined, models = null }) {
   }
 
   // 瀑布：从高台边上往前鼓出去再落进水潭，宽 0.75、高 1.6
-  const FW = 0.6, FH = UPPER_H + 0.1 + 0.11;
-  const fallGeo = new THREE.PlaneGeometry(FW, FH, 6, 14);
+  const FW = 0.65, FH = UPPER_H + 0.1 + 0.11;
+  const fallGeo = new THREE.PlaneGeometry(FW, FH, 6, 32);
   { const p = fallGeo.attributes.position;
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), k = (FH / 2 - y) / FH; // 0 顶 .. 1 底
-      p.setZ(i, 0.42 * Math.sin(Math.min(1, k * 1.25) * Math.PI * 0.5) + 0.05 * Math.sin(x * 9) * k);
-      p.setY(i, UPPER_H - 0.06 - k * FH);
+      const x = p.getX(i), y = p.getY(i), k = Math.max(0, (FH / 2 - y) / FH); // 0 顶 .. 1 底
+      p.setZ(i, -0.154 + 0.604 * Math.pow(k,0.31) + 0.05 * Math.sin(x * 9) * k);
+      p.setY(i, UPPER_H - 0.072 - k * FH);
       p.setX(i, x * (1 + 0.3 * k));
     } }
+  // Plane UVs point up. Flow and foam use distance downstream.
   const fallMat = flow(1.6, 0.94, 0.16, 4.0);
+  fallMat.vertexShader = fallMat.vertexShader.replace("vUv = uv;", "vUv = vec2(uv.x, 1.0-uv.y);");
   fallMat.fragmentShader = fallMat.fragmentShader.replace("gl_FragColor", "c = mix(c, vec3(1.0), smoothstep(0.9, 0.97, vUv.y) + smoothstep(0.12, 0.0, vUv.y) * 0.9);\n        gl_FragColor");
   const fall = new THREE.Mesh(fallGeo, fallMat);
   // 朝向：沿河潭方向（从瀑布口指向水潭）
@@ -553,12 +622,12 @@ export function buildWater({ toon, outlined, models = null }) {
   fall.renderOrder = 3;
   g.add(fall);
   // 瀑布脚下的水花 + 水雾
-  const foam = Array.from({ length: 9 }, (_, i) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
-    b.userData.p = i / 9; b.raycast = () => {};
-    g.add(b);
-    return b;
-  });
+  const foam = new THREE.InstancedMesh(new THREE.SphereGeometry(.11,8,6),
+    new THREE.MeshBasicMaterial({transparent:true,opacity:.76,depthWrite:false}), 11);
+  const bubble = new THREE.Matrix4();
+  foam.raycast = () => {};
+  foam.renderOrder = 4;
+  g.add(foam);
   const foot = new THREE.Vector3(FALL_TOP.x + Math.sin(fall.rotation.y) * 0.45, -0.1, FALL_TOP.z + Math.cos(fall.rotation.y) * 0.45);
   const mistTex = (() => {
     const cv = document.createElement("canvas"); cv.width = cv.height = 64;
@@ -576,44 +645,46 @@ export function buildWater({ toon, outlined, models = null }) {
 
   // 小木桥（拱形），横跨小河
   const bridge = new THREE.Group();
-  const wood = [0xc99a6b, 0xb88a5c];
+  const wood = [0xe7ae69, 0xd28c51];
   for (let i = 0; i < 9; i++) {
-    const t = (i - 4) / 4, plank = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.06, 0.15), toon(wood[i % 2])), 0.012);
-    plank.position.set(0, 0.06 + 0.24 * (1 - t * t), t * 0.66);
-    plank.rotation.x = -t * 0.45;
+    const t = (i - 4) / 4, plank = outlined(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.075, 0.179), toon(wood[i % 2])), 0.012);
+    plank.position.set(0, 0.06 + 0.11 * (1 - t * t), t * 0.70);
+    plank.rotation.x = t * 0.31;
     bridge.add(plank);
   }
   for (const s of [-1, 1]) {
     for (let i = 0; i < 5; i++) {
-      const t = (i - 2) / 2, post = outlined(new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.28, 6), toon(0x9a6f4a)), 0.01);
-      post.position.set(s * 0.29, 0.2 + 0.24 * (1 - t * t) + 0.08, t * 0.66);
+      const t = (i - 2) / 2, post = outlined(new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.041, 0.48, 6), toon(0x814029)), 0.01);
+      post.position.set(s * 0.29, 0.15 + 0.11 * (1 - t * t), t * 0.70);
       bridge.add(post);
     }
-    const rail = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((t) => new THREE.Vector3(s * 0.29, 0.36 + 0.24 * (1 - t * t), t * 0.68)));
-    bridge.add(outlined(new THREE.Mesh(new THREE.TubeGeometry(rail, 16, 0.022, 5), toon(0xb07e52)), 0.008));
+    const beam = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((t) => new THREE.Vector3(s * 0.256, 0.02 + 0.11 * (1 - t * t), t * 0.748)));
+    bridge.add(new THREE.Mesh(new THREE.TubeGeometry(beam, 12, 0.066, 6), toon(0x764831)));
+    const rail = new THREE.CatmullRomCurve3([-1, -0.5, 0, 0.5, 1].map((t) => new THREE.Vector3(s * 0.29, 0.36 + 0.11 * (1 - t * t), t * 0.7)));
+    bridge.add(outlined(new THREE.Mesh(new THREE.TubeGeometry(rail, 16, 0.034, 5), toon(0xa65431)), 0.008));
   }
   // 桥垂直于河的走向
-  const bi = riverPoly.findIndex(([x, z]) => Math.hypot(x - BRIDGE.x, z - BRIDGE.z) < 0.12);
-  const [ax, az] = riverPoly[Math.max(0, bi - 2)], [bx, bz] = riverPoly[Math.min(riverPoly.length - 1, bi + 2)];
-  bridge.position.set(BRIDGE.x, -0.06, BRIDGE.z);
-  bridge.rotation.y = Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+  bridge.position.set(BRIDGE.x, -0.08, BRIDGE.z);
+  bridge.rotation.y = bridgeRot();
   g.add(bridge);
 
   const foamCol = new THREE.Color();
   function setNight(k) {
     U.uNight.value = k;
     foamCol.setRGB(1, 1, 1).lerp(new THREE.Color(0x8e9ccc), k);
-    for (const b of foam) b.material.color.copy(foamCol);
+    foam.material.color.copy(foamCol);
     for (const s of mist) s.material.color.copy(foamCol);
   }
   function update(t) {
     U.uT.value = t;
-    foam.forEach((b, i) => {
-      const p = (t * 0.9 + b.userData.p) % 1, a = i * 2.1;
-      b.position.set(foot.x + Math.cos(a) * p * 0.5, -0.08 + Math.sin(p * Math.PI) * 0.22, foot.z + Math.sin(a) * p * 0.4);
-      b.scale.setScalar(0.5 + p * 1.1);
-      b.material.opacity = (1 - p) * 0.95;
-    });
+    for (let i=0;i<foam.count;i++) {
+      const p=(t*.84+i/foam.count)%1, a=i*2.4;
+      const r=Math.sin(Math.PI*p)**.65;
+      bubble.makeScale(r,r*.76,r);
+      bubble.setPosition(foot.x+Math.cos(a)*(.19+p*.25),-.075+Math.sin(p*Math.PI)*.12,foot.z+Math.sin(a)*p*.26);
+      foam.setMatrixAt(i,bubble);
+    }
+    foam.instanceMatrix.needsUpdate=true;
     mist.forEach((s, i) => {
       const p = (t * 0.25 + s.userData.p) % 1;
       s.position.set(foot.x + Math.sin(i * 2) * 0.2, 0.05 + p * 0.9, foot.z + Math.cos(i * 2) * 0.15);

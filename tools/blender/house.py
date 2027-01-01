@@ -56,7 +56,10 @@ def wood(base, grain_axis=0, scale=1.0, seed=0):
     return f
 
 # =====================================================================  小木屋
-reset()
+painted = "--painted" in sys.argv
+scene = reset()
+scene.render.threads_mode = "FIXED"
+scene.render.threads = 1
 random.seed(3)
 W, D = 1.0, 0.82
 parts = []
@@ -138,7 +141,7 @@ for side in range(4):
     for a, b in zip(ends, ends[1:]):
         step = b-a > 0.3
         h = 0.124 if step else random.uniform(0.126, 0.144)
-        stone = hexc(random.choice((0xdcc7b0, 0xe0d0ba, 0xd1c0b0, 0xcbbdb1)))
+        stone = hexc(random.choice((0xb4acab, 0xc0babb, 0xaca8a6, 0xa09996)))
         front = -edge - (0.084 if step else random.uniform(0.066, 0.081))
         # 小倒角在石块正面留出一圈柔和的亮边
         ring = [((a+b)/2+x, front, z+h/2) for x, z in soft_rect(b-a-0.003, h, 0.023)]
@@ -166,16 +169,16 @@ def plaster_fn(co, n):
 # 灰泥墙与山墙共用上沿，避免交叠的面在远处闪烁
 perimeter = [(-W/2, -D/2), (0, -D/2), (W/2, -D/2), (W/2, 0),
              (W/2, D/2), (0, D/2), (-W/2, D/2), (-W/2, 0)]
-loft("walls", [[(x, y, z) for x, y in perimeter] for z in (0.119, 0.46, 0.67, 0.922)],
+loft("walls", [[(x, y, z) for x, y in perimeter] for z in (0.119, 0.46, 0.67, 0.979)],
      plaster_fn, caps=(False, False))
 oak, cedar = 0x995736, 0xb67240
 for s in (-1, 1):
     x, y = s*W/2, s*D/2
-    piece("gable", [(x, -D/2, 0.922), (x, D/2, 0.922), (x, 0, 1.285)],
+    piece("gable", [(x, -D/2, 0.979), (x, D/2, 0.979), (x, 0, 1.348)],
           [(0, 1, 2) if s > 0 else (0, 2, 1)], plaster_fn)
     for t in (-1, 1):
-        board((x, t*D/2, 0.115), (x*0.984, t*D/2, 0.932), 0.086, 0.085, oak, 0.008*t, caps=(False, True))
-    for z in (0.149, 0.817):
+        board((x, t*D/2, 0.115), (x*0.984, t*D/2, 0.98), 0.086, 0.085, oak, 0.008*t, caps=(False, True))
+    for z in (0.149, 0.851):
         board((-0.5, y, z), (0.5, y, z+0.005*s), 0.068, 0.063, cedar, -0.009)
         board((x, -0.41, z), (x, 0.41, z), 0.068, 0.063, cedar)
     board((x, 0, 0.83), (x, 0, 1.266), 0.058, 0.063, oak)
@@ -184,11 +187,13 @@ for s in (-1, 1):
 board((-0.46, 0.41, 0.44), (0.46, 0.41, 0.44), 0.055, 0.051, cedar, -0.008)
 
 # 屋坡沿檐略翘，两端比中间稍高。屋板、封檐、瓦片共用一张曲面。
-RIDGE, EAVE, SPAN = 1.303, 0.616, 1.274
+RIDGE, EAVE, SPAN = 1.356, 0.616, 1.274
 
 
 def roof(x, d, h=0):
-    return (x, -d, RIDGE - 0.918*d + 0.177*d*d + 0.032*(x/0.66)**2 + h)
+    if painted:
+        return (x*1.075, -d*1.09, 1.417-1.33*d+.59*d*d+.108*(x/.66)**4+h)
+    return (x, -d, RIDGE - 0.918*d + 0.177*d*d + 0.056*(x/0.66)**2 + h)
 
 
 def shingle(mid, width, start, end, tint, exposed):
@@ -230,6 +235,9 @@ def slope():
     profile = [(0, 0), (0.3, 0), (0.592, 0), (0.592, -0.07),
                (0.575, -0.092), (0.53, -0.09), (0.53, -0.062), (0.3, -0.062), (0, -0.062)]
     stations = [-0.65, -0.33, 0, 0.33, 0.65]
+    if painted:
+        stations = [i*.13 for i in range(-5,6)]
+        profile = [(d, h-.026) for d,h in profile]
     colors = [0x954150]*3 + [0x87412c, 0x72352b, 0x66312a, 0x613129, 0x613129, 0x613129]
     loft("eave", [[roof(x, d, h) for d, h in profile] for x in stations],
          [hexc(c) for c in colors]*len(stations), angle=45, caps=(False, False))
@@ -270,11 +278,12 @@ for i in range(8):
     loft("ridge", rings, hexc(0xd95158, random.uniform(0.97, 1.04)), caps=(True, i == 7))
 
 # 烟囱：灰浆、错缝圆角砖和内凹的烟道
-CX, CY = 0.28, 0.12
+CX, CY = (.354, -.193) if painted else (0.28, 0.12)
 
 
 def flue(w, z, r):
-    return [(CX+x, CY+y, z) for x, y in soft_rect(w, w, r)]
+    k = 1.19 if painted else 1
+    return [(CX+k*x, CY+k*y, z) for x, y in soft_rect(w, w, r)]
 
 
 loft("mortar", [flue(0.164, z, 0.011) for z in (1.07, 1.495)], hexc(0xffd1a1))
@@ -284,7 +293,7 @@ for row in range(5):
         dx, dy = (0.044*s, 0) if row%2 else (0, 0.044*s)
         w, d = (0.082, 0.172) if row%2 else (0.172, 0.082)
         brick = hexc(random.choice((0xc76449, 0xd77753, 0xd96f4a, 0xba5949)))
-        loft("brick", [[(CX+dx+x, CY+dy+y, z+t) for x, y in soft_rect(w, d, 0.012)]
+        loft("brick", [[(CX+(dx+x)*(1.19 if painted else 1), CY+(dy+y)*(1.19 if painted else 1), z+t) for x, y in soft_rect(w, d, 0.012)]
                        for t in (0, 0.055)], brick, caps=(False, False))
 loft("chimney pot", [flue(0.204, 1.482, 0.023), flue(0.219, 1.541, 0.022),
                      flue(0.196, 1.556, 0.019), flue(0.119, 1.556, 0.016), flue(0.11, 1.513, 0.014)],
@@ -293,7 +302,7 @@ loft("chimney pot", [flue(0.204, 1.482, 0.023), flue(0.219, 1.541, 0.022),
 piece("soot", flue(0.115, 1.515, 0.014), [tuple(range(8))], hexc(0x412330))
 
 # 拱门。竖板的上端随拱线收口，门心用一片有厚度的心形木牌。
-DY, spring, radius = -D/2, 0.452, 0.14
+DY, spring, radius = -D/2, 0.593, 0.16
 
 
 def arch(r, base):
@@ -301,10 +310,10 @@ def arch(r, base):
         (DX+r*math.cos(i*math.pi/12), spring+r*math.sin(i*math.pi/12)) for i in range(13)]
 
 
-panel(arch(0.184, 0.12), DY+0.006, 0.044, wood(0x81432e, 2))
+panel(arch(0.204, 0.12), DY+0.006, 0.044, wood(0x81432e, 2))
 for i in range(5):
-    left = -radius+i*0.056+0.001
-    right = left+0.054
+    left = -radius+i*0.064+0.001
+    right = left+0.062
     plank = [(DX+left, 0.124), (DX+right, 0.124)]
     for u in (right, (left+right)/2, left):
         plank.append((DX+u, spring+math.sqrt(radius**2-u*u)))
@@ -319,7 +328,7 @@ def border(r):
 
 
 rings = [[(x, DY-y, z) for x, z in border(r)]
-         for r, y in ((0.18, 0.036), (0.17, 0.068), (0.147, 0.068), (0.14, 0.045))]
+         for r, y in ((0.2, 0.036), (0.19, 0.068), (0.167, 0.068), (0.16, 0.045))]
 for a, b in zip(rings, rings[1:]):
     n = len(a)
     piece("arch", a+b, [(i, i+1, i+n+1, i+n) for i in range(n-1)], wood(0xad6034, 2), 55)
@@ -327,11 +336,11 @@ for a, b in zip(rings, rings[1:]):
 heart = [(0, -0.057), (0.044, -0.012), (0.055, 0.012), (0.05, 0.033),
          (0.033, 0.044), (0.014, 0.042), (0, 0.028)]
 heart += [(-x, z) for x, z in heart[-2:0:-1]]
-loft("heart", [[(DX+x*k, DY-y, 0.455+z*k) for x, z in heart]
+loft("heart", [[(DX+x*k, DY-y, 0.59+z*k) for x, z in heart]
                for k, y in ((1, 0.05), (0.94, 0.068), (0.73, 0.077))],
      [hexc(c) for c in (0xa72941, 0xf53659, 0xff7082) for _ in heart], 68, (False, True))
-parts.append(col(cyl(0.029, 0.014, (DX+0.09, DY-0.056, 0.312), (math.pi/2, 0, 0), v=8), hexc(0x733929)))
-parts.append(col(ball(0.023, (DX+0.09, DY-0.079, 0.313), 1), hexc(0xffc452)))
+parts.append(col(cyl(0.029, 0.014, (DX+0.09, DY-0.056, 0.376), (math.pi/2, 0, 0), v=8), hexc(0x733929)))
+parts.append(col(ball(0.023, (DX+0.09, DY-0.079, 0.377), 1), hexc(0xffc452)))
 
 # 窗玻璃后面垫一层天空色，给游戏另加的夜间玻璃留出原来的位置。
 
@@ -397,25 +406,84 @@ for s in (-1, 1):
 
 # 门口地垫、灯笼杆
 loft("mat", [[(DX+x, y-0.576, z) for x, y in soft_rect(0.33, 0.16, 0.024)]
-             for z in (0, 0.014)], hexc(0xe09751), caps=(False, True))
+             for z in (0.121, 0.135)], hexc(0xe09751), caps=(False, True))
 for s in (-1, 1):
-    piece("stripe", [(DX+0.128*s+u, v-0.576, 0.015) for u, v in soft_rect(0.013, 0.15, 0.004)],
+    piece("stripe", [(DX+0.128*s+u, v-0.576, 0.136) for u, v in soft_rect(0.013, 0.15, 0.004)],
           [tuple(range(8))], hexc(0xffda87))
-LX, LY = -0.47, -D/2-0.2
-parts.append(col(cyl(0.019, 0.64, (LX, LY, 0.32), v=8), wood(0x844c30, 2)))
-board((LX-0.041, LY, 0.585), (LX+0.121, LY, 0.585), 0.03, 0.03, 0x8c5131, caps=(True, True))
+LX, LY = -0.47, (-.703 if painted else -D/2-0.2)
+if not painted:
+    parts.append(col(cyl(0.019, 0.64, (LX, LY, 0.32), v=8), wood(0x844c30, 2)))
+    board((LX-0.041, LY, 0.585), (LX+0.121, LY, 0.585), 0.03, 0.03, 0x8c5131, caps=(True, True))
 for r, r2, z, h, tint in ((0.056, 0.045, 0.555, 0.034, 0x61393a), (0.041, 0.05, 0.489, 0.102, 0xffc45a),
                       (0.03, 0.049, 0.433, 0.028, 0x684038)):
     parts.append(col(cyl(r, h, (LX+0.082, LY, z), v=6, r2=r2),
                      lambda co, n: jit(hexc(tint), 1+0.15*co.z/h)))
 
-house = ground_bake(parts, 0.45)
-export("cabin", [house])
+# Raised deck with split rail, turned post caps and two broad steps.
+for i in range(5):
+    y = -0.468 - i*0.057
+    board((-0.51, y, 0.105), (0.51, y, 0.105), 0.056, 0.033,
+          (0xc58049, 0xe4a25e)[i%2], caps=(True, True))
+for i in range(2):
+    board((DX-0.216, -0.77-i*0.085, 0.049-0.033*i),
+          (DX+0.216, -0.77-i*0.085, 0.049-0.033*i), 0.102, 0.06, cedar, caps=(True, True))
+for x in (-0.48, 0.062, 0.48):
+    board((x, -0.68, 0), (x, -0.68, 0.343), 0.053, 0.053, oak, caps=(True, True))
+    parts.append(col(ball(0.039, (x, -0.68, 0.35), 1), hexc(0xffc566)))
+for x in (-0.48, 0.48):
+    board((x, -0.68, 0.298), (x, -0.41, 0.298), 0.045, 0.043, cedar)
+for i in range(5):
+    x = 0.125 + 0.072*i
+    board((x, -0.68, 0.12), (x, -0.68, 0.29), 0.024, 0.024, 0xffe4b1)
+board((0.06, -0.68, 0.299), (0.48, -0.68, 0.299), 0.051, 0.042, cedar)
+
+# A skirt below the deck and warm brass studs in the rail.
+board((-0.5, -0.69, 0.057), (0.5, -0.69, 0.057), 0.048, 0.087, oak, caps=(True, True))
+for x in (-0.48, 0.062, 0.48):
+    parts.append(col(ball(0.012, (x, -0.707, 0.29), 1), hexc(0xffd578)))
+
+# Gabled dormer with round attic light, cream mouldings and overlapping red courses.
+loop = [(DX+x, z) for x,z in ((-0.18,0.82),(0.18,0.82),(0.18,1.089),(0,1.283),(-0.18,1.089))]
+panel(loop, -0.135, 0.486, hexc(0xffdc94))
+for s in (-1, 1):
+    for i in range(4):
+        x, z = DX+s*(0.027+i*0.058), 1.304-i*0.058
+        parts.append(col(box(0.119, 0.58, 0.05, (x, -0.4, z),
+                             rot=(0, s*0.78, 0), bevel=0), hexc((0xcb4357,0xef646c)[i%2])))
+    board((DX, -0.695, 1.307), (DX+s*0.24, -0.695, 1.06), 0.054, 0.057, cedar, caps=(True,True))
+    board((DX+s*0.155,-0.63,0.835),(DX+s*0.155,-0.63,1.13),0.037,0.038,oak,caps=(True,False))
+for r,y,c in ((0.117,-0.624,oak),(0.101,-0.637,0xfff3d5),(0.083,-0.648,0xffbb57)):
+    parts.append(col(cyl(r,0.018,(DX,y,1.046),(math.pi/2,0,0),v=20),hexc(c)))
+board((DX,-0.663,0.96),(DX,-0.663,1.135),0.014,0.012,oak)
+board((DX-0.09,-0.663,1.046),(DX+0.09,-0.663,1.046),0.014,0.012,oak)
+
+# Dormer sill, corbels and carved finial.
+board((DX-0.194,-0.637,0.846),(DX+0.194,-0.637,0.846),0.069,0.045,cedar,caps=(True,True))
+for side in (-1, 1):
+    x = DX + side*0.15
+    board((x,-0.46,0.73),(x,-0.635,0.835),0.042,0.044,oak,caps=(True,False))
+    board((DX+side*0.12,-0.642,0.875),(DX+side*0.05,-0.642,0.875),0.014,0.012,cedar,caps=(True,True))
+    parts.append(col(ball(0.012,(DX+side*0.15,-0.655,1.091),1),hexc(0xffc56c)))
+parts.append(col(ball(0.032,(DX,-0.7,1.307),2),hexc(0xffb646)))
+if painted:
+    exec(open(__file__.rsplit("/", 1)[0] + "/mn_cabin.py").read())
+    sys.exit(0)
+house = ground_bake(parts, 0.39)
+for v in house.data.vertices:
+    v.co.x *= 1.15
+house.name = "mn_cabin"
+export("mn_cabin", [house])
 import subprocess
-subprocess.run([sys.executable, __file__.rsplit("/", 1)[0] + "/quantize.py", f"{OUT}/cabin.glb"])
+subprocess.run([sys.executable, __file__.rsplit("/", 1)[0] + "/quantize.py", f"{OUT}/mn_cabin.glb"])
+
+if "--cottage-only" in sys.argv:
+    sys.exit(0)
 
 # =====================================================================  码头
-reset(); random.seed(9)
+scene = reset()
+scene.render.threads_mode = "FIXED"
+scene.render.threads = 1
+random.seed(9)
 LEN = (6.2 - 2.45) * 1.25 + 0.5   # 跟 world3d 的 len 一样
 SEA = -0.85; parts = []
 # 木板还是游戏里画木纹贴图的那套（贴图比顶点色细），这里只做木板下面的结构

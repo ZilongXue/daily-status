@@ -40,7 +40,7 @@
 // ?night  ?cook=0.8  ?aq（水族箱解锁） ?w=390&h=844（固定画框） ?labels=0 ?hi=<id> ?photos=3 ?empty（不放占位蛋/鱼/宠物） ?t=<秒>（定格时间）
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildInterior, INTERIOR_IDS, INTERIOR_LABELS } from "./interior3d.js?v=75";
+import { buildInterior, INTERIOR_IDS, INTERIOR_LABELS } from "./interior3d.js?v=78";
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById("c");
@@ -51,11 +51,15 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.setClearColor(0x000000, 0);
 
 // 和 scene3d.js 一样的 toon / outlined
-const grad = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
-grad.minFilter = grad.magFilter = THREE.NearestFilter;
+const SOFT = new URLSearchParams(location.search).get("style") !== "outline"; // 和 scene3d.js 一样：默认不描边、柔和明暗
+const grad = SOFT
+  ? new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat)
+  : new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = SOFT ? THREE.LinearFilter : THREE.NearestFilter;
 grad.needsUpdate = true;
 const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
 function outlined(mesh, thickness = 0.04) {
+  if (SOFT) return mesh;
   const g = mesh.geometry.clone();
   for (const k of Object.keys(g.attributes)) if (k !== "position") g.deleteAttribute(k);
   const m = mergeVertices(g, 1e-4);
@@ -71,7 +75,8 @@ function outlined(mesh, thickness = 0.04) {
   mesh.add(o);
   return mesh;
 }
-const T = { toon, outlined };
+const IM = await import("./interior3d.js");
+const T = { toon, outlined, models: IM.INTERIOR_MODELS && !params.has("nomodels") ? await (await import("./models3d.js")).loadModels(IM.INTERIOR_MODELS) : null };
 
 const room = buildInterior(T);
 window.room = room;

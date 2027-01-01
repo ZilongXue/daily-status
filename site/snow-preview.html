@@ -52,8 +52,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=75";
-import { buildNav } from "./navgrid.js?v=75";
+import { glowSprite } from "./home3d.js?v=78";
+import { buildNav } from "./navgrid.js?v=78";
 import { buildSnowIsle, buildWinterDecor, WINTER_DECOR_IDS } from "./snow3d.js?v=1";
 
 const params = new URLSearchParams(location.search);
@@ -70,12 +70,16 @@ const controls = new OrbitControls(camera, canvas);
 controls.enableDamping = true;
 
 /* ------------------------------------------------ 和 scene3d.js 一样的 toon / outlined（按几何体缓存外壳） */
-const grad = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
-grad.minFilter = grad.magFilter = THREE.NearestFilter;
+const SOFT = new URLSearchParams(location.search).get("style") !== "outline"; // 和 scene3d.js 一样：默认不描边、柔和明暗
+const grad = SOFT
+  ? new THREE.DataTexture(new Uint8Array(Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(120 + 135 * k); })), 32, 1, THREE.RedFormat)
+  : new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
+grad.minFilter = grad.magFilter = SOFT ? THREE.LinearFilter : THREE.NearestFilter;
 grad.needsUpdate = true;
 const toon = (color, extra = {}) => new THREE.MeshToonMaterial({ color, gradientMap: grad, ...extra });
 const outlineGeo = new WeakMap();
 function outlined(mesh, thickness = 0.04) {
+  if (SOFT) return mesh;
   let m = outlineGeo.get(mesh.geometry);
   if (!m) {
     const g = mesh.geometry.clone();
@@ -124,9 +128,11 @@ sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
 scene.add(sea);
 
 /* ------------------------------------------------ 岛 */
+const { loadIsleModels, loadModels, ISLE_EXTRA } = await import("./models3d.js?v=78");
+const MODELS = params.has("nomodels") ? null : { ...(await loadIsleModels()), ...(await loadModels(ISLE_EXTRA.snow)) };
 const decorMode = params.has("decor");
 const t0 = performance.now();
-const sn = decorMode ? null : buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y });
+const sn = decorMode ? null : buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y, models: MODELS });
 const buildMs = performance.now() - t0;
 window.sn = sn; window.scene = scene; window.camera = camera;
 if (sn) scene.add(sn.root);
@@ -212,7 +218,7 @@ applySky(auroraMode ? "night" : params.get("sky") || "day");
 /* ------------------------------------------------ ?npc：把三位岛民（critters3d 的 buildVisitor，和 isles.js 一样 ×1.7）放到站位上看看 */
 const npcs = [];
 if (sn && params.has("npc")) {
-  import("./critters3d.js?v=75").then(({ buildVisitor }) => {
+  import("./critters3d.js?v=78").then(({ buildVisitor }) => {
     for (const id of ["penguin", "polarbear", "reindeer"]) {
       try {
         const v = buildVisitor(id, { toon, outlined });

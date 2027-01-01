@@ -10,8 +10,9 @@
 //     setEmaCount, setOmikujiTied, burstPetals, canopy, pier, bridge, stats() }
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
+import { cullStrips, staticShadow } from "./static3d.js?v=78";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createFoliage } from "./foliage3d.js?v=75";
+import { createFoliage } from "./foliage3d.js?v=78";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -277,67 +278,308 @@ function makeLine(poly, far = 2.5) {
 }
 
 /* ================================================================ 布局（岛自己的坐标；+z 朝默认镜头，码头在正前方） */
-const HILL_H = 1.55; // 后山顶（神社那块平地）的高度
+const HILL_H = 1.66; // 后山顶（神社那块平地）的高度
 // 海岸线：前面是缓缓的沙滩（码头在 x≈0.55），左前方小溪入海处有个小湾
-const COAST = [[0.6, 5.15], [2.3, 5.15], [4.0, 4.65], [5.25, 3.25], [5.8, 1.4], [5.95, -0.6], [5.7, -2.5], [5.0, -4.2], [3.85, -5.55], [2.1, -6.3], [0.2, -6.5],
-  [-1.8, -6.35], [-3.6, -5.7], [-4.9, -4.5], [-5.7, -2.8], [-5.98, -0.9], [-5.95, 1.1], [-5.55, 2.75], [-4.6, 3.95], [-3.4, 4.5], [-2.6, 4.8], [-1.2, 5.08]];
-// 后山顶的平地（神社、绘马架、求签处）
-const HILL = [[-2.6, -3.4], [-1.3, -3.0], [0.3, -2.85], [1.6, -2.95], [2.6, -3.45], [2.9, -4.7], [2.55, -5.7], [1.0, -6.0], [-0.9, -5.95], [-2.4, -5.5], [-3.0, -4.5]];
+const COAST = [
+  [0.55, 5.15], [1.58, 5.26], [2.06, 5.48], [2.56, 5.12], [3.31, 4.61], [4.04, 4.54],
+  [4.94, 4.84], [5.22, 4.25], [5.02, 3.77], [5.62, 2.78], [6.13, 2.21], [5.97, 1.26],
+  [5.68, 0.62], [6.22, -0.68], [6.34, -1.8], [5.74, -2.65], [5.22, -4.33],
+  [4.08, -5.46], [2.98, -5.67], [1.94, -6.44], [0.2, -6.55], [-1.93, -6.54],
+  [-3.82, -5.64], [-4.55, -4.32], [-5.56, -3.89], [-6.01, -2.5], [-5.86, -0.9],
+  [-6.25, 0.04], [-5.91, 1.36], [-5.94, 2.14], [-6.03, 3.19], [-5.83, 4.14],
+  [-5.15, 4.64], [-4.47, 4.43], [-3.82, 4.73], [-3.12, 4.62], [-2.27, 5.06], [-1.44, 5.16], [-0.77, 4.97],
+];
 // 千本鸟居：从池子后面的鸟居口出发，斜着沿山坡前面的一道山脊爬上山顶（从镜头看是一排斜着的红门）
-const TORII_PATH = [[-1.5, -1.3], [-0.8, -1.8], [0.1, -2.2], [0.85, -2.6], [1.25, -3.2]];
+const TORII_PATH = [
+  [0.09, -0.54],
+  [0.63, -0.9],
+  [1.11, -1.42],
+  [1.12, -1.92],
+  [0.76, -2.51],
+  [-0.1, -3.21],
+];
+// Front edges of the three shelves, ordered from stream to shrine.
+const shelf = (i, x) =>
+  [-0.94, -1.93, -2.94][i] -
+  (0.89 - i * 0.39) * smooth(-1.45, -2.7, x) -
+  0.12 * Math.max(0, Math.abs(x) - 1.8) ** 2 +
+  0.11 * Math.cos(2 * x + i) +
+  0.1 * Math.sin(x * 1.45);
+const cove = (x, z) => smooth(3.25, 4.1, z) * smooth(1.48, 0.49, Math.abs(x - 3.53));
+const beach = (x, z) => Math.max(cove(x, z), smooth(3.4, 4.45, z) * smooth(1.75, 1.08, Math.abs(x - 0.58)));
+const cape = (x, z) => smooth(-3.66, -5.13, x) * smooth(1.65, 3.85, z);
 // 锦鲤池（葫芦形）+ 从池子流进左前方海里的小溪
+const FALL_X = [-1.14, -1.37, -1.08];
 const POND = { x: -1.05, z: 0.25 };
 const pondR = (a) => 0.88 + 0.18 * Math.cos(2 * a) + 0.07 * Math.sin(3 * a + 1.2) + 0.04 * Math.cos(5 * a);
 const pondSD = (x, z) => { const dx = x - POND.x, dz = z - POND.z; return Math.hypot(dx, dz) - pondR(Math.atan2(dz, dx)); };
 const STREAM = [[-1.75, 0.85], [-2.1, 1.55], [-2.15, 2.3], [-2.4, 3.1], [-2.8, 3.85], [-3.1, 4.6], [-3.35, 5.4]];
 // 土路（只是地面颜色）
 const PATHS = [
-  [[0.55, 4.7], [0.5, 3.5], [0.55, 2.4], [0.68, 1.2], [0.65, 0.2], [0.55, -0.45]], // 码头 → 岛中间
+  [[0.55, 4.7], [0.5, 3.5], [0.44, 2.4], [0.72, 1.4], [0.69, 0.56], [0.09, -0.54]], // 码头 → 岛中间
   [[0.52, 2.55], [-0.3, 2.55], [-1.15, 2.4]], // → 太鼓桥东头
   [[0.5, 3.4], [1.6, 3.55], [2.7, 3.55], [3.35, 3.75]], // → 小卖部
   [[0.66, 1.6], [1.3, 2.15]], // → 野餐垫
-  [[0.55, -0.45], [-0.2, -1.0], [-0.95, -1.3], [-1.55, -1.3], [-2.3, -0.8], [-2.8, -0.1]], // 池子后面 → 鸟居口 → 茶屋
+  [[-3.13, 2.2], [-3.18, 1.3], [-2.93, 0.38]], // 太鼓桥西头 → 茶屋
   [[0.55, -0.45], [1.5, -1.0], [2.6, -1.45], [3.4, -1.9], [4.2, -2.65]], // → 竹林小径
 ];
-const TEA = { x: -3.55, z: -1.35, rot: 0.2 }; // 茶屋（门朝 +z 稍微偏向岛中间）
+const TEA = { x: -3.93, z: -1.43, rot: 0.2 }; // 茶屋（门朝 +z 稍微偏向岛中间）
 const ZEN = { x: -4.25, z: 1.2, rot: 0.2, w: 1.5, d: 1.1 }; // 枯山水
 const SHRINE = { x: -0.1, z: -5.05 };
+// sk3_tree — local +Z faces the beach. A scaffold supports individual sprays,
+// each with a shared lighting normal field across the cutout bouquets.
+function cherryTree(big, seed) {
+  const random = mulberry(935 + seed),
+    tau = 2 * Math.PI;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const radial = (angle, y, radius) => V(radius * Math.cos(angle), y, radius * Math.sin(angle));
+  const bark = [],
+    bn = [],
+    bc = [],
+    bi = [];
+  const pos = [],
+    normals = [],
+    colors = [],
+    uv = [],
+    indices = [];
+  // Sweep [x, y, z, radius] rings along each branch, transporting the radial
+  // axis to keep the bark ridges continuous around bends.
+  function limb(points, sides) {
+    const axis = points.map(([x, y, z]) => V(x, y, z));
+    let u = V(0, 0, 1);
+    axis.forEach((p, i) => {
+      const tangent = axis[Math.min(axis.length - 1, i + 1)]
+        .clone()
+        .sub(axis[Math.max(0, i - 1)])
+        .normalize();
+      if (Math.abs(u.dot(tangent)) > 0.985) u = V(1, 0, 0);
+      const v = tangent.clone().cross(u).normalize();
+      u = v.clone().cross(tangent).normalize();
+      const base = bark.length / 3;
+      for (let j = 0; j < sides; j++) {
+        const a = (tau * j) / sides + i * 0.087 + 0.076 * Math.sin(i * 1.7);
+        const n = u.clone().multiplyScalar(Math.cos(a)).addScaledVector(v, Math.sin(a));
+        const ridge = 0.09 * Math.cos(a * 5) + 0.05 * Math.sin(a * 3 + i * 0.5);
+        bark.push(
+          ...p
+            .clone()
+            .addScaledVector(n, points[i][3] * (1 + ridge))
+            .toArray()
+        );
+        bn.push(...n.toArray());
+        const c = new THREE.Color(0x92553e).lerp(new THREE.Color(0x5c323b), 0.28 + 0.18 * Math.sin(a * 4));
+        bc.push(...c.multiplyScalar((1 + ridge * 2.45) * (0.68 + 0.32 * smooth(-0.04, 0.52, p.y))).toArray());
+        if (i) {
+          const k = base + j,
+            l = base + ((j + 1) % sides);
+          bi.push(k - sides, l - sides, k, k, l - sides, l);
+        }
+      }
+    });
+  }
+  limb(
+    [
+      [0, -0.19, 0, 0.46],
+      [0, 0.04, 0, 0.39],
+      [0.04, 0.32, 0, 0.3],
+      [0.21, 0.73, 0.05, 0.25],
+      [0.22, 1, 0.09, 0.24],
+      [0.1, 1.25, 0.08, 0.215],
+      [-0.21, 1.56, 0.04, 0.19],
+      [-0.32, 1.85, 0, 0.174],
+      [-0.29, 2.06, -0.04, 0.166],
+      [0.04, 2.51, -0.16, 0.126],
+      [0.12, 2.84, -0.15, 0.11],
+      [-0.14, 3.25, -0.06, 0.092],
+      [-0.33, 3.62, -0.14, 0.063],
+      [-0.22, 4.19, -0.21, 0.028]
+    ],
+    big ? 16 : 9
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = (tau * i) / 8,
+      r = 0.56 + 0.28 * random();
+    const root = (d, h, w, bend) => [...radial(a + bend, h, d * r).toArray(), w];
+    limb(
+      [[0.12, 0.59, 0.03, 0.164], root(0.33, 0.25, 0.155, 0.16), root(0.64, 0.066, 0.119, 0), root(0.9, 0.016, 0.06, -0.15), root(1.1, -0.075, 0.018, 0.05)],
+      big ? 9 : 5
+    );
+  }
+  function bouquet(center, width, outward, shade, tile) {
+    const facing = outward
+      .clone()
+      .add(radial(random() * tau, random() * 1.6 - 0.8, tile === 3 ? 0.36 : 0.85))
+      .normalize();
+    const right = facing
+      .clone()
+      .cross(V(0, 1, 0))
+      .normalize()
+      .applyAxisAngle(facing, random() * tau);
+    const up = facing.clone().cross(right);
+    const base = pos.length / 3;
+    for (const [x, y] of [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1]
+    ]) {
+      const delta = right.clone().multiplyScalar(x).addScaledVector(up, y);
+      pos.push(
+        ...center
+          .clone()
+          .addScaledVector(delta, width * 0.5)
+          .toArray()
+      );
+      const n = outward.clone().addScaledVector(delta, 0.48);
+      n.y = n.y * 0.23 + 0.99;
+      normals.push(...n.normalize().toArray());
+      const light = clamp01(shade + delta.y * 0.18);
+      const c = new THREE.Color(0xe66090).lerp(new THREE.Color(0xffadc4), Math.min(1, light * 2));
+      c.lerp(new THREE.Color(0xfff9ef), Math.max(0, light * 2 - 1));
+      colors.push(...c.toArray());
+      uv.push(((tile % 2) + (x + 1) * 0.5) * 0.5, 1 - (Math.floor(tile / 2) + (1 - y) * 0.5) * 0.5);
+    }
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+  // The first three atlas tiles fill the tuft. The last is an open spray.
+  const sprinkle = mulberry(seed + 474);
+  function tuft(p, r, tint, count) {
+    for (let j = 0; j < count; j++) {
+      const h = ((j + 0.5) * 2) / count - 1,
+        dir = radial(j * 2.4, h, Math.sqrt(1 - h * h));
+      const offset = dir.clone().multiplyScalar(r * (0.4 + random() * 0.42));
+      offset.y *= 0.42;
+      bouquet(p.clone().add(offset), r * (1.62 + random() * 0.59), dir, tint + 0.48 * h + 0.16 * (random() - 0.5), Math.floor(random() * 3));
+    }
+    if (big)
+      for (let j = 0; j < 11; j++) {
+        const h = sprinkle() * 1.6 - 0.6;
+        const dir = radial(j * 2.4, h, Math.sqrt(1 - h * h));
+        const offset = dir.clone().multiplyScalar(r * (1.12 + sprinkle() * 0.34));
+        offset.y *= 0.64;
+        const p0 = p.clone().add(offset);
+        const w = 0.118 + sprinkle() * 0.081;
+        bouquet(p0, w, dir, tint + 0.24 * h + 0.14, 3);
+      }
+  }
+  // The last segment supports a fan of smaller twigs. Each tip carries
+  // a flattened tuft. Only outer twigs bear hanging sprays.
+  function pad(path, size, tint, trails = 0) {
+    limb(path, big ? 8 : 5);
+    const center = V(...path.at(-1)),
+      fork = V(...path.at(-2));
+    const phase = random() * tau;
+    const count = big ? 10 : 6;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.4 + phase,
+        d = Math.sqrt(i / count);
+      const p = center.clone().add(radial(a, size * (0.12 - 0.12 * d + random() * 0.135), size * d * 0.82));
+      const middle = fork
+        .clone()
+        .lerp(p, 0.55)
+        .add(V(0.06, -0.084, 0.04));
+      limb(
+        [
+          [...fork.toArray(), 0.041],
+          [...middle.toArray(), 0.027],
+          [...p.toArray(), 0.009]
+        ],
+        big ? 5 : 3
+      );
+      tuft(p, size * (0.27 + random() * 0.115), tint + 0.17 * (1 - d) + random() * 0.22 - 0.11, big ? 21 : 14);
+      if (big && i >= count - trails) {
+        const tip = p.clone().add(radial(a, -0.31 - 0.39 * random(), size * 0.33));
+        const joint = p
+          .clone()
+          .lerp(tip, 0.44)
+          .add(radial(a, 0, 0.067));
+        limb(
+          [
+            [...p.toArray(), 0.014],
+            [...joint.toArray(), 0.01],
+            [...tip.toArray(), 0.003]
+          ],
+          4
+        );
+        for (let j = 0; j < 9; j++) {
+          const t = j / 8;
+          bouquet(joint.clone().lerp(tip, t), 0.295 - 0.14 * t, radial(a + 2.4 * j, 0, 1), tint - 0.12 + random() * 0.28, 3);
+        }
+      }
+    }
+  }
+  pad([[-0.22, 3.54, -0.12, 0.09], [-0.22, 3.83, -0.19, 0.062], [-0.14, 4.12, -0.22, 0.03]], 1.04, 0.69);
+  pad([[-0.26, 3.54, -0.14, 0.065], [-0.68, 3.61, -0.06, 0.047], [-0.92, 3.88, 0.04, 0.02]], 0.57, 0.38);
+  pad([[0.1, 2.79, -0.15, 0.117], [0.49, 3.05, -0.29, 0.09], [0.95, 3.19, -0.32, 0.069], [1.28, 3.51, -0.38, 0.026]], 0.84, 0.54, 2);
+  pad([[-0.12, 3.16, -0.07, 0.08], [-0.16, 3.28, 0.44, 0.06], [0.04, 3.52, 0.78, 0.03]], 0.57, 0.45, 2);
+  pad([[-0.28, 2.04, -0.03, 0.127], [-0.69, 2.35, -0.14, 0.093], [-1.02, 2.43, -0.15, 0.075], [-1.12, 2.96, -0.17, 0.03]], 0.63, 0.68, 2);
+  pad([[-0.99, 2.42, -0.15, 0.067], [-1.27, 2.51, 0.26, 0.05], [-1.32, 2.71, 0.43, 0.02]], 0.47, 0.32, 2);
+  pad([[0.09, 1.22, 0.06, 0.166], [0.62, 1.78, 0.18, 0.13], [1.09, 1.91, 0.21, 0.098], [1.41, 2.17, 0.34, 0.068], [1.56, 2.36, 0.29, 0.028]], 0.64, 0.44, 3);
+  pad([[1.05, 1.9, 0.21, 0.08], [1.17, 2.27, -0.32, 0.063], [1.27, 2.44, -0.64, 0.02]], 0.54, 0.32);
+  pad([[0.58, 1.73, 0.18, 0.093], [0.61, 2.26, 0.67, 0.066], [0.47, 2.46, 0.89, 0.045], [0.92, 2.84, 1.13, 0.02]], 0.55, 0.65, 3);
+  pad([[-0.29, 1.91, 0, 0.092], [-0.54, 2.25, 0.49, 0.074], [-0.84, 2.38, 0.86, 0.044], [-0.61, 2.58, 1.19, 0.02]], 0.59, 0.46, 2);
+  pad([[-0.3, 2, -0.05, 0.11], [-0.32, 2.16, -0.71, 0.081], [-0.57, 2.49, -1.29, 0.026]], 0.73, 0.47);
+  pad([[0.01, 2.51, -0.16, 0.088], [0.32, 2.72, -0.87, 0.057], [0.52, 3.1, -1.24, 0.021]], 0.74, 0.54);
+
+  if (big) {
+    // Raise the rear layer above the distant hillside trees in the beach view.
+    pad([[-0.32, 3.57, -0.13, 0.073], [-0.58, 3.93, -0.45, 0.053], [-0.64, 4.34, -0.68, 0.02]], 0.57, 0.59, 1);
+    pad([[0.58, 3.1, -0.28, 0.058], [0.86, 3.31, 0.18, 0.038], [0.91, 3.5, 0.44, 0.014]], 0.38, 0.35, 2);
+  }
+
+  function mesh(vertices, normals, colors, indices) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+    g.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    g.setIndex(indices);
+    if (!big) g.scale(0.5, 0.54, 0.5);
+    return g;
+  }
+  const crown = mesh(pos, normals, colors, indices);
+  crown.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  crown.setAttribute("glow", new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3), 1));
+  return { trunk: mesh(bark, bn, bc, bi), crown };
+}
+
 const BIG_TREE = { x: 2.55, z: 0.3 };
 const MAT = { x: 2.0, z: 2.25, rot: -0.12, w: 1.3, d: 0.95 }; // 野餐红毯（一半露在大树冠外面，镜头看得见）
 const SHOP = { x: 3.75, z: 2.85, rot: -0.35 }; // 小卖部（柜台朝码头那边；招财猫站在柜台后面看店）
 const PIER = { x: 0.55, half: 0.36, z1: 7.5 };
-const BRIDGE_AT = { x: -2.15, z: 2.3, half: 0.95, halfW: 0.3, arch: 0.42, y0: 0.03 };
+const BRIDGE_AT = { x: -2.15, z: 2.3, half: 0.95, halfW: 0.58, arch: 0.42, y0: 0.03 };
 
 /* ================================================================ 地形 */
 function makeTerrain(SY) {
   const coastPoly = polyFrom(COAST, true, 240);
   const coastSD = makeSDF(coastPoly);
-  const hillSD = makeSDF(polyFrom(HILL, true, 140));
   const tor = makeLine(polyFrom(TORII_PATH, false, 60), 2.2);
   const TL = tor.L;
   const stream = makeLine(polyFrom(STREAM, false, 70), 1.0);
   const pathLines = PATHS.map((p) => makeLine(polyFrom(p, false, 30), 0.6));
-  const ramp = (s) => HILL_H * smooth(0.12, TL - 0.32, s);
-  // 不挖池子 / 小溪的地形
+  const ramp = (s) => HILL_H * clamp01((s - 0.14) / (TL - 0.33));
   function landH(x, z) {
-    const dC = coastSD(x, z);
-    const bw = 0.62 + 0.5 * smooth(1.5, 3.8, z); // 前面是宽沙滩，两侧和后面是矮矮的土崖
-    let h = dC <= 0 ? SY + (0 - SY) * smooth(0, bw, -dC) : SY - Math.min(1.4, 0.45 * dC + 0.35 * dC * dC);
-    // 后山：平顶 + 一圈陡坡（海边那头直接落进海里）
-    const dH = hillSD(x, z) + fbm(x * 1.1 + 4, z * 1.1) * 0.12;
-    if (dH < 1.2) {
-      const hill = HILL_H * (1 - smooth(0, 1.15, dH)) * smooth(0.25, -0.45, dC);
-      if (hill > h) h = hill;
+    const d = -coastSD(x, z);
+    if (d < 0) return SY - Math.min(1.4, -0.6 * d);
+    const low = cape(x, z);
+    const base = smooth(0, 0.32 + 0.78 * beach(x, z) + 0.51 * low, d);
+    let h = 0;
+    for (let i = 0; i < 3; i++) {
+      const side = Math.abs(x) - (5.6 - i * 1.06);
+      h += (HILL_H / 3) * smooth(0.16, -0.16, Math.max(side, z - shelf(i, x)));
     }
-    // 千本鸟居的坡道：一道缓缓的山脊，路面那一条是光滑的斜坡（每 0.15 m 最多升 ~0.12）
-    const ti = tor(x, z);
-    if (ti.d < 1.3) {
-      const r = ramp(ti.s), d = ti.d;
-      const apron = r * (1 - smooth(0.5, 1.25, d));
-      if (apron > h) h = apron;
-      h += (r - h) * (1 - smooth(0.5, 0.72, d));
-    }
-    return h;
+    const { s, d: dist } = tor(x, z);
+    if (dist < 0.89) h = lerp(ramp(s), h, smooth(0.51, 0.89, dist));
+    // Windward ridge, sheltered western spur and the long fall to the two beaches.
+    const ridge = smooth(4.85, 5.87, x) * smooth(3.7, 0.6, z) + smooth(-4.9, -6.4, z) * smooth(1.95, 3.3, Math.abs(x));
+    h += ridge * (0.56 + 0.21 * fbm(x * 1.4, z)) - 0.41 * low;
+    h += 0.09 * smooth(0.84, 0.15, Math.hypot(x - 2.09, z - 4.53));
+    // Keep the pond, bridge landings and building pads level as the approach falls away.
+    h += 0.1 * smooth(0.05, 0.64, x) * smooth(2.45, 1.24, x) * smooth(-0.82, -0.03, z) * smooth(2.51, 0.17, z) * smooth(0.5, 0.93, dist);
+    const downhill = smooth(1.95, 4.95, z);
+    const meadow = smooth(0.38, 1.58, Math.abs(x - 0.53)) * smooth(2.4, 1.7, Math.abs(x - 0.53));
+    h -= downhill * (0.14 + 0.1 * meadow) * (1 - smooth(1.7, 2.65, x)) * smooth(-3.35, -2.5, x);
+    h -= 0.21 * smooth(3.56, 4.67, z) * cove(x, z);
+    return lerp(SY, h, base);
   }
   function carve(x, z, h) {
     const dP = pondSD(x, z);
@@ -347,8 +589,8 @@ function makeTerrain(SY) {
     return h;
   }
   const heightAt = (x, z) => carve(x, z, landH(x, z));
-  const waterAt = (x, z) => pondSD(x, z) < 0.16 || (stream(x, z).d < 0.36 && landH(x, z) > SY - 0.05);
-  return { coastSD, coastPoly, hillSD, tor, TL, ramp, stream, pathLines, landH, heightAt, waterAt };
+  const waterAt = (x, z) => (z > -3.34 && z < -0.26 && FALL_X.some((cx, i) => Math.abs(x - cx) < 0.35 && Math.abs(z - shelf(i, cx) - 0.22) < 0.59)) || pondSD(x, z) < 0.16 || (stream(x, z).d < 0.36 && landH(x, z) > SY - 0.05);
+  return { coastSD, coastPoly, tor, TL, ramp, stream, pathLines, landH, heightAt, waterAt };
 }
 
 /* ================================================================ 颜色 */
@@ -444,6 +686,307 @@ function pondMat(U) {
 }
 
 /* ================================================================ 小件（岛上用、主岛装饰也用） */
+// 按截面放样，颜色和法线共用，最后仍进原来的合批
+function surface() {
+  const xyz = [], rgb = [], ix = [];
+  const vertex = (x, y, z, col, k = 1) => {
+    _c.setHex(col);
+    rgb.push(_c.r * (0.15 + k * 0.85), _c.g * k, _c.b * k);
+    xyz.push(x, y, z);
+    return xyz.length / 3 - 1;
+  };
+  const quad = (a, b, c, d) => ix.push(a, b, c, a, c, d);
+  const strip = (a, b, loop = false) => {
+    for (let j = loop ? 0 : 1; j < b.length; j++) {
+      const i = (j + b.length - 1) % b.length;
+      quad(a[i], a[j], b[j], b[i]);
+    }
+  };
+  const mesh = () => {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(xyz, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(rgb, 3));
+    g.setIndex(ix);
+    g.computeVertexNormals();
+    return g;
+  };
+  return { vertex, quad, strip, ix, mesh };
+}
+
+// 柱、灯笼和石座，截面按从下到上排列
+function turned(n, profile, base, phase = 0) {
+  const g = surface();
+  let prev;
+  for (const [y, r, c = base, ao = 1, curl = 0] of profile) {
+    const row = Array.from({ length: n }, (_, i) => {
+      const a = phase + i * Math.PI * 2 / n;
+      return g.vertex(Math.sin(a) * r, y + (i % 2 ? 0 : curl), Math.cos(a) * r, c, ao);
+    });
+    if (prev) g.strip(prev, row, true);
+    prev = row;
+  }
+  return g.mesh();
+}
+
+// 弯梁，截面四边倒角
+function beam(w, h, d, color, bevel, lift = () => 0, steps = 1) {
+  const g = surface(), b = Math.min(bevel, h * 0.38, d * 0.38), y = h / 2, z = d / 2;
+  const profile = [[y - b, z], [b - y, z], [-y, z - b], [-y, b - z], [b - y, -z], [y - b, -z], [y, b - z], [y, z - b]];
+  let prev;
+  for (let i = 0; i <= steps; i++) {
+    const x = w * (i / steps - 0.5);
+    const row = profile.map(([v, u]) => g.vertex(x, v + lift(x), u, color, v < 0 ? 0.87 : 1));
+    if (prev) g.strip(prev, row, true);
+    if (i === 0 || i === steps) {
+      const end = profile.map(([v, u]) => g.vertex(x, v + lift(x), u, color, 0.92));
+      if (!i) end.reverse();
+      for (let j = 2; j < end.length; j++) g.ix.push(end[0], end[j - 1], end[j]);
+    }
+    prev = row;
+  }
+  return g.mesh();
+}
+
+function gate(P, list, h) {
+  const k = h / 1.62, black = 0x3f3434;
+  for (const s of [-1, 1]) {
+    const x = s * 0.55;
+    P(list, turned(10, [[-0.105, 0.115], [0.034, 0.115], [0.062, 0.097], [0.063, 0.074]], 0xc1b7a8), "keep", [x, 0, 0]);
+    P(list, turned(10, [[0.048, 0.085], [0.07, 0.094], [0.09, 0.088], [0.175, 0.08], [0.186, 0.086], [0.201, 0.078],
+      [0.201, 0.071, COL.redD], [0.25, 0.071, COL.red], [1.13, 0.062, COL.red], [1.21, 0.062, COL.redD], [1.32, 0.062, COL.red], [1.43, 0.062, COL.redD], [1.43, 0.084], [1.46, 0.092]], black),
+      "keep", [x - s * 0.014, 0, 0], [0, 0, s * 0.029], [1, k, 1]);
+    P(list, beam(0.034, 0.105, 0.084, 0xac3e2c, 0.006), "keep", [s * 0.595, 1.21 * k, 0]);
+  }
+  P(list, beam(1.39, 0.084, 0.074, COL.red, 0.009), "keep", [0, 1.2 * k, 0]);
+  P(list, beam(0.115, 0.208 * k, 0.072, COL.redD, 0.01), "keep", [0, 1.335 * k, 0]);
+  P(list, beam(0.092, 0.147, 0.016, black, 0.005), "keep", [0, 1.334 * k, 0.04]);
+  for (const y of [1.30, 1.36]) P(list, new THREE.BoxGeometry(0.029, 0.029, 0.006), COL.gold, [0, y * k, 0.05], [0, 0, 0.785]);
+  const lift = (x) => k * 0.085 * (x / 0.84) ** 4;
+  for (const [w, y, height, d, c] of [[1.52, 1.46, 0.083, 0.133, COL.red], [1.61, 1.508, 0.024, 0.162, 0x9b6242], [1.68, 1.558, 0.086, 0.192, black]]) {
+    P(list, beam(w, height * k, d, c, 0.01, lift, 10), "keep", [0, y * k, 0]);
+  }
+}
+
+// 春日灯笼的莲座、六角反檐；行灯的腰框
+function gardenLamp(P, list, scale, stone) {
+  const put = (g, x, y, z, r = 0) => P(list, g, "keep", [x * scale, y * scale, z * scale], r, scale);
+  if (stone) {
+    const S = 0xd4ccbc, D = 0xbcb5a8;
+    put(turned(8, [[-0.056, 0.18, D, 0.74], [0.05, 0.19], [0.074, 0.176], [0.078, 0.142, D], [0.099, 0.14], [0.135, 0.089], [0.14, 0.063, D], [0.162, 0.059], [0.265, 0.052],
+      [0.275, 0.068], [0.295, 0.069], [0.305, 0.052], [0.415, 0.055, D], [0.425, 0.094], [0.482, 0.157], [0.504, 0.157], [0.516, 0.135], [0.516, 0.073, D]], S), 0, 0, 0);
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3;
+      P(list, new THREE.BoxGeometry(0.034, 0.16, 0.032), S, [0.098 * Math.cos(a) * scale, 0.585 * scale, 0.098 * Math.sin(a) * scale], -a, scale);
+    }
+    put(turned(12, [[0.65, 0.063], [0.65, 0.13], [0.669, 0.15], [0.663, 0.222, D, 0.86, 0.026], [0.687, 0.235, S, 1, 0.03],
+      [0.706, 0.155, D, 1, 0.009], [0.741, 0.092], [0.779, 0.055], [0.789, 0.065], [0.805, 0.043], [0.81, 0.03], [0.838, 0.05], [0.866, 0.04], [0.902, 0.001]], S), 0, 0, 0);
+    P(list, new THREE.CylinderGeometry(0.083, 0.083, 0.14, 6), 0xfff0c4, [0, 0.585 * scale, 0], 0, scale, 1.15);
+    return 0.585 * scale;
+  }
+  const D = 0x604132, W = 0x895939;
+  put(turned(8, [[-0.04, 0.069], [0.046, 0.069], [0.06, 0.054], [0.061, 0.03]], COL.stoneD), 0, 0, 0);
+  put(beam(0.606, 0.061, 0.061, D, 0.007), 0, 0.34, 0, [0, 0, Math.PI / 2]);
+  for (const [y, w, h, c] of [[0.592, 0.11, 0.061, W], [0.633, 0.25, 0.032, D], [0.66, 0.204, 0.025, W], [0.867, 0.208, 0.023, W]]) put(beam(w, h, w, c, 0.005), 0, y, 0);
+  for (const x of [-0.091, 0.091]) for (const z of [-0.091, 0.091]) P(list, new THREE.BoxGeometry(0.024, 0.217, 0.024), D, [x, 0.765, z]);
+  for (const z of [-0.085, 0.085]) for (const y of [0.71, 0.825]) P(list, new THREE.BoxGeometry(0.18, 0.009, 0.012), W, [0, y, z]);
+  put(turned(8, [[0.866, 0.089], [0.877, 0.156, D, 1, 0.018], [0.893, 0.159, D, 1, 0.019], [0.921, 0.091], [0.967, 0.035], [0.97, 0.021, W], [0.992, 0.027, W], [1.008, 0.001, W]], 0x503930, Math.PI / 4), 0, 0, 0);
+  P(list, new THREE.BoxGeometry(0.165, 0.2, 0.165), COL.paper, [0, 0.765, 0], 0, 1, 1);
+  return 0.76;
+}
+
+// 入母屋：四面逐层搭接，上段收成两坡。瓦面做出筒瓦、板瓦和滴水
+function templeRoof(P, M, F, tea) {
+  const A = tea ? 1.47 : 1.14, B = tea ? 1.36 : 1, L = tea ? 1 : 0.72;
+  const Y = tea ? 1.74 : 1.42, H = tea ? 0.68 : 0.574, top = Y + H;
+  const hip = tea ? 4 : 5, rows = tea ? 10 : 13, curl = tea ? 0.119 : 0.145;
+  const dark = tea ? 0x454e62 : 0x563527, timber = tea ? 0x694631 : 0xae4831;
+  const base = tea ? 0x687690 : 0x795342;
+  const roof = surface(), rand = mulberry(tea ? 152 : 36);
+  // 四面各自的横向坐标、进深
+  const point = (side, u, v) => {
+    const t = Math.min(1, v / hip), x = lerp(A, L, t), z = B * (1 - v / rows);
+    const y = Y + H * (v / rows) ** 2.08 + curl * Math.abs(u) ** 4 * (1 - t) ** 2;
+    return [[x * u, y, z], [x, y, -z * u], [-x * u, y, -z], [-x, y, z * u]][side];
+  };
+  for (let side = 0; side < 4; side++) {
+    const n = tea ? (side % 2 ? 16 : 18) : (side % 2 ? 10 : 14), count = side % 2 ? hip : rows;
+    const put = (u, v, height, color, k) => {
+      const [x, y, z] = point(side, u, v);
+      return roof.vertex(x, y + height, z, color, k);
+    };
+    for (let j = 0; j < count; j++) {
+      const row = [], edge = [], back = [];
+      const samples = tea ? 4 : 1;
+      const bark = (j % 3 === 0 ? 0x7a5545 : 0x73503f);
+      for (let i = 0; i <= n * samples; i++) {
+        const u = i * 2 / (n * samples) - 1;
+        const dy = tea ? [0.039, 0.005, 0, 0.005][i % samples] : 0;
+        const c = tea ? base : bark, k = 0.89 + 0.11 * rand();
+        const r = tea ? 0.017 : 0.011;
+        edge.push(put(u, j, dy - r, dark, 0.85));
+        row.push(put(u, j, dy, c, k));
+        back.push(put(u, j + 1, dy - r, c, k * 0.76));
+      }
+      roof.strip(edge, row);
+      roof.strip(row, back);
+    }
+    // 叠檐和檐下的椽尾
+    let prev;
+    const fascia = tea ? [[-0.098, 0x513827], [-0.068, 0x865539], [-0.057, dark], [-0.032, dark], [0.01, base]]
+      : [[-0.115, 0x673924], [-0.094, 0xbe8351], [-0.078, 0x784431], [-0.058, 0x996245], [-0.037, 0xb7855d], [-0.022, 0x714433], [0, 0x99664a]];
+    for (const [dy, c] of fascia) {
+      const row = Array.from({ length: n + 1 }, (_, i) => put(i * 2 / n - 1, 0, dy, c, 1));
+      if (prev) roof.strip(prev, row);
+      prev = row;
+    }
+    const soffit = (v) => Array.from({ length: n + 1 }, (_, i) => put(1 - i * 2 / n, v, fascia[0][0], timber, 0.76));
+    roof.strip(soffit(0), soffit(hip));
+    if (!(side % 2)) roof.strip(soffit(hip), soffit(rows));
+    for (let i = 1; i < n; i++) {
+      const [x, y, z] = point(side, i * 2 / n - 1, 0);
+      const R = side * Math.PI / 2;
+      const atEdge = (dy, d) => [x + d * Math.sin(R), y + dy, z + d * Math.cos(R)];
+      if (tea) {
+        P(F, new THREE.CircleGeometry(0.037, 9), dark, atEdge(0.002, 0.014), R);
+        P(F, new THREE.CircleGeometry(0.022, 9), 0x8591a3, atEdge(0.002, 0.019), R);
+      }
+      if (i % 2 === 0) continue;
+      P(F, new THREE.BoxGeometry(0.047, 0.044, 0.29), tea ? 0x876347 : 0xc1583a, atEdge(tea ? -0.108 : -0.124, -0.175), R);
+      P(F, new THREE.BoxGeometry(0.046, 0.041, 0.012), tea ? 0xc49972 : 0xffe6ba, atEdge(tea ? -0.108 : -0.124, -0.03), R);
+    }
+  }
+  P(M, roof.mesh(), "keep");
+  const rib = (pts, r, c, steps) => P(M, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), steps, r, tea ? 8 : 6), c);
+  for (const s of [-1, 1]) {
+    // 破风板包住山花两边
+    const wall = surface(), eave = point(0, 1, hip)[1] - 0.105;
+    const band = (z, y, c) => wall.vertex(s * (L - 0.031), y, z, c);
+    let prev;
+    for (let i = hip - rows; i <= rows - hip; i++) {
+      const [, y, z] = point(0, 1, rows - Math.abs(i));
+      const row = [band(z * Math.sign(i), eave, COL.plaster), band(z * Math.sign(i), y - 0.035, COL.white)];
+      if (prev) s > 0 ? wall.strip(prev, row) : wall.strip(row, prev);
+      prev = row;
+    }
+    P(M, wall.mesh(), "keep");
+    P(M, beam(2 * point(0, 1, hip)[2], 0.057, 0.066, timber, 0.006), "keep", [s * L, eave + 0.052, 0], Math.PI / 2);
+    P(M, new THREE.BoxGeometry(0.077, top - eave, 0.06), timber, [s * L, (top + eave) / 2, 0]);
+    for (const q of [-1, 1]) {
+      const pts = Array.from({ length: rows + 1 }, (_, i) => {
+        const [x, y, z] = point(0, 1, i);
+        return new THREE.Vector3(x * s, y + (tea ? 0.03 : 0), z * q);
+      });
+      P(F, new THREE.CircleGeometry(tea ? 0.056 : 0.024, 9), dark, pts[0].toArray(), Math.atan2(s, q));
+      rib(pts.slice(0, hip + 1), tea ? 0.056 : 0.023, tea ? 0x56647e : 0x93664b, hip + 1);
+      rib(pts.slice(hip), tea ? 0.052 : 0.039, dark, rows - hip);
+      rib(pts.slice(hip).map(p => p.clone().add(new THREE.Vector3(0, -0.054, 0))), 0.031, tea ? 0x746150 : 0xe4ad55, rows - hip);
+    }
+  }
+  P(M, beam(L * 2 + 0.19, 0.104, 0.145, dark, 0.016), "keep", [0, top + 0.015, 0]);
+  if (tea) {
+    for (let i = -6; i <= 6; i++) P(M, new THREE.CylinderGeometry(0.079, 0.073, 0.172, 10), i % 2 ? 0x65738a : 0x5d6a83, [i * 0.165, top + 0.063, 0], [0, 0, Math.PI / 2]);
+    for (const s of [-1, 1]) {
+      P(M, beam(0.115, 0.24, 0.216, dark, 0.034), "keep", [s * 1.09, top + 0.057, 0]);
+      P(F, new THREE.CylinderGeometry(0.079, 0.079, 0.025, 12), 0x79869a, [s * 1.146, top + 0.052, 0], [0, 0, Math.PI / 2]);
+    }
+  } else {
+    P(M, beam(1.68, 0.022, 0.155, 0xb58150, 0.004), "keep", [0, top + 0.061, 0]);
+    for (const s of [-1, 1]) for (const q of [-1, 1]) {
+      const a = q * 0.68;
+      for (const [h, y, c] of [[0.36, 0.13, dark], [0.074, 0.289, COL.gold]]) {
+        P(M, beam(0.058, h, 0.05, c, 0.009), "keep", [s * 0.774 + q * 0.019, top + y, Math.tan(a) * (y - 0.09)], [a, 0, 0]);
+      }
+    }
+    for (const x of [-0.4, 0, 0.4]) {
+      P(M, new THREE.CylinderGeometry(0.054, 0.054, 0.265, 12), dark, [x, top + 0.119, 0], [Math.PI / 2, 0, 0]);
+      for (const s of [-1, 1]) P(M, new THREE.CylinderGeometry(0.056, 0.056, 0.04, 12), COL.gold, [x, top + 0.119, 0.122 * s], [Math.PI / 2, 0, 0]);
+    }
+  }
+}
+
+// 屋台：错缝小木瓦
+function shopRoof(P, M) {
+  const rand = mulberry(147);
+  for (const s of [-1, 1]) {
+    const y = (t) => 1.6 + 0.26 * t ** 1.45;
+    for (let j = 0; j < 5; j++) {
+      const h = y((j + 1) / 5) - y(j / 5);
+      P(M, new THREE.BoxGeometry(1.61, 0.032, Math.hypot(0.104, h) + 0.014), 0x744128, [0, y(j / 5) + h / 2 - 0.021, 0.01 + s * (0.468 - j * 0.104)], [s * Math.atan2(h, 0.104), 0, 0]);
+      for (let i = 0; i < 10 + j % 2; i++) {
+        const a = Math.max(0, i - 0.5 * (j % 2)), b = Math.min(10, a + (j % 2 && !i ? 0.5 : 1));
+        const c = [0x9e5c3c, 0xa56442, 0x975636, 0x8e5137][Math.floor(rand() * 4)];
+        P(M, new THREE.BoxGeometry((b - a) * 0.162 - 0.003, 0.029, Math.hypot(0.104, h) + 0.018), c,
+          [(a + b - 10) * 0.081, y(j / 5) + h / 2, 0.01 + s * (0.472 - j * 0.104 + 0.007 * rand())], [s * Math.atan2(h - 0.011, 0.104), 0, 0]);
+      }
+    }
+    P(M, beam(1.63, 0.051, 0.054, 0x79432f, 0.008), "keep", [0, 1.57, 0.01 + 0.495 * s]);
+    P(M, gablePanel(0.52, 0.26, { th: 0.06 }), COL.woodL, [s * 0.76, 1.6, 0.01], s * Math.PI / 2);
+  }
+  P(M, beam(1.72, 0.075, 0.104, 0x603824, 0.013), "keep", [0, 1.87, 0.01]);
+}
+
+// 卵石：底部收暗，水边一圈苔色
+function riverStone(seed, c, moss) {
+  const g = surface(), n = 9, base = new THREE.Color(c);
+  let prev;
+  for (const [h, r, k] of [[-0.78, 0.58, 0.58], [-0.34, 0.96, 0.69], [0.23, 1, 0.92], [0.73, 0.78, 0.99], [0.94, 0.38, 1]]) {
+    const row = Array.from({ length: n }, (_, i) => {
+      const a = i * Math.PI * 2 / n, R = r * (0.93 + 0.13 * hash2(i, seed));
+      const green = moss ? 0.58 * smooth(0.06, 0.68, Math.sin(a + seed) - 0.85 * h) : 0;
+      const color = _c.copy(base).lerp(new THREE.Color(0x819350), green);
+      return g.vertex(R * Math.sin(a) + h * 0.09, h + 0.074 * Math.cos(a * 2 + seed), R * Math.cos(a) * 0.9, color.getHex(), k);
+    });
+    if (prev) g.strip(prev, row, true);
+    prev = row;
+  }
+  for (let i = 2; i < n; i++) g.ix.push(prev[0], prev[i - 1], prev[i]);
+  return g.mesh();
+}
+
+// 细枝上交错生叶，叶面中脊隆起
+function bambooSpray() {
+  const g = surface();
+  for (const [angle, length, drop] of [[0, 0.31, 0], [2.28, 0.19, 0.04], [-1.95, 0.23, -0.045]]) {
+    const put = (x, y, z, c) => g.vertex(x * Math.cos(angle) - z * Math.sin(angle), y, x * Math.sin(angle) + z * Math.cos(angle), c);
+    const stem = 0x599245;
+    g.quad(put(0, 0, 0, stem), put(length, 0.091, 0, stem), put(length, 0.097, 0, stem), put(0, 0.013, 0, stem));
+    for (let i = 0; i < 3; i++) {
+      const f = 0.45 + i * 0.27, a = [-0.87, 0.79, -0.21][i], l = 0.26 + (i === 2 ? 0.07 : 0);
+      const leaf = (d, y, s, c) => put(f * length + d * Math.cos(a) - s * Math.sin(a), f * 0.095 + y + 0.26 * s + drop * d, s * Math.cos(a) + d * Math.sin(a), c);
+      const start = leaf(0, 0, 0, 0x438045), tip = leaf(l, -0.091 - i * 0.034, 0, 0xa9d862);
+      const left = leaf(l * 0.38, 0.006, -0.04, 0x49934f), mid = leaf(l * 0.39, 0.026, 0, 0x8bbe55), right = leaf(l * 0.38, -0.006, 0.04, 0x56a254);
+      const end = leaf(l * 0.78, -0.035 - i * 0.021, 0, 0x79b349);
+      g.ix.push(start, mid, left, start, right, mid, left, mid, end, mid, right, end, left, end, tip, end, right, tip);
+    }
+  }
+  return g.mesh();
+}
+
+// 和伞：纸面与伞骨共用倾角
+function parasol() {
+  const g = surface(), n = 28;
+  let prev;
+  for (const [r, y, c] of [[0.001, 0.15, 0xac3036], [0.13, 0.125, 0xca353f], [0.64, -0.039, 0xe44450], [0.85, -0.115, 0xe94f56], [0.864, -0.12, 0xf8af7c], [0.88, -0.125, 0xffce92], [0.883, -0.126, 0xd43842], [0.95, -0.15, 0xdd3844], [0.95, -0.171, 0xb33037]]) {
+    const row = Array.from({ length: n * 2 }, (_, i) => {
+      const a = -i * Math.PI / n, sag = (i % 2) * 0.012 * r;
+      return g.vertex(Math.sin(a) * r, y - sag, Math.cos(a) * r, c, i % 2 ? 0.87 : 1);
+    });
+    if (prev) g.strip(prev, row, true);
+    prev = row;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = i * 2 * Math.PI / n;
+    const put = (d, s, h) => g.vertex(d * Math.sin(a) + s * Math.cos(a), h, d * Math.cos(a) - s * Math.sin(a), 0xcb343c);
+    const row = (d, h) => [put(d, 0.005, h), put(d, -0.005, h)];
+    const bend = row(0.64, -0.034);
+    g.strip(row(0.09, 0.138), bend);
+    g.strip(bend, row(0.95, -0.146));
+    const inner = g.vertex(0, 0.115, 0, 0xff8183);
+    g.ix.push(inner, prev[i * 2], prev[(i * 2 + 2) % prev.length]);
+  }
+  return g.mesh();
+}
+
 // 石灯笼（春日式）：P(列表…) 局部坐标里画，原点在地面
 function toroParts(P, list, s = 1) {
   if (SHAPES && SHAPES.sk_toro) { // Blender 石灯笼（蕨手笠、竿上中节、青苔）；火袋里发光的芯还是代码画
@@ -517,10 +1060,50 @@ function fenceParts(list, ax, az, bx, bz, yOf, { posts = true } = {}) {
 
 /* ================================================================ 主函数 */
 export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
-  if (models) SHAPES = models;
+  SHAPES = models;
+  const detail = !!(models?.sk3_tree || models?.sk2_crown);
+  const shrine = models?.sk3_shrine;
+  const toro = detail ? (P, list, scale) => gardenLamp(P, list, scale, true) : toroParts;
+  const andon = detail ? (P, list) => gardenLamp(P, list, 1, false) : andonParts;
+  // 岛内的木料、板缝，保留旧版零件作后备
+  const board = (P, list, w, h, d, c, p, rot = 0) => {
+    if (detail) P(list, beam(w, h, d, c, 0.008), "keep", p, rot);
+    else P(list, new THREE.BoxGeometry(w, h, d), c, p, rot);
+  };
+  const porch = (P, list, width, depth, y, z, count) => {
+    const w = width / count;
+    for (let i = 0; i < count; i++) {
+      const x = (i + 0.5) * w - width * 0.5;
+      const c = [0xc79161, 0xd2a272, 0xcc9969, 0xd8a772, 0xcb9968][i % 5];
+      P(list, beam(depth, 0.06, w - 0.004, c, 0.006), "keep", [x, y, z], Math.PI / 2);
+    }
+    board(P, list, width - 0.04, 0.059, 0.072, 0x825234, [0, y - 0.054, z + depth * 0.5 - 0.065]);
+  };
+  const lantern = (P, list, x, y, z, size, c, hookY) => {
+    if (!detail) return chochinParts(P, list, x, y, z, size, c);
+    const rows = [];
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 8 - 1;
+      rows.push([0.112 * t, 0.1 * Math.sqrt(1 - 0.72 * t * t) + (i % 2) * 0.004, c, (i % 2 ? 1 : 0.77) - t * t * 0.12]);
+    }
+    P(list, turned(12, rows, c), "keep", [x, y, z], 0, size, 1);
+    for (const k of [-1, 1]) P(list, new THREE.CylinderGeometry(0.055 * size, 0.058 * size, 0.03 * size, 10), COL.black, [x, y + k * 0.12 * size, z]);
+    const hook = hookY - y - 0.12 * size;
+    P(list, new THREE.CylinderGeometry(0.006, 0.006, hook, 5), COL.black, [x, y + 0.12 * size + hook / 2, z]);
+  };
   const SY = SEA_Y;
   const T = makeTerrain(SY);
   const { heightAt, landH, waterAt } = T;
+  function walkHeight(x, z) {
+    // Match the overlapping stone treads in sakura_shrine_r2.py, highest first.
+    if (shrine && Math.abs(x - SHRINE.x) <= 0.585) {
+      for (let i = 2; i >= 0; i--) {
+        if (Math.abs(x - SHRINE.x) <= 0.585 - 0.0225 * i && Math.abs(z - SHRINE.z - 1.615 + 0.127 * i) <= 0.075)
+          return HILL_H + 0.0825 + 0.082 * i;
+      }
+    }
+    return heightAt(x, z);
+  }
   const root = new THREE.Group();
   root.name = "sakuraIsle";
   const U = { glow: { value: 0 }, water: { uT: { value: 0 }, uNight: { value: 0 } } };
@@ -537,14 +1120,58 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   const rnd = mulberry(20261128);
 
   /* ---------------- 地形网格 */
+  const stone = (P, list, r, seed, sq, c, p, rot = 0, moss = false) => {
+    if (detail) P(list, riverStone(seed, c, moss), "keep", p, rot, [r, r * sq, r]);
+    else P(list, softRock(r, seed, sq, moss ? 8 : 10), c, p, rot);
+  };
   const terrain = buildTerrainMesh();
+  // 根部和柱础接地处烘一点暖色遮蔽
+  const contacts = [];
+  const contact = (x, z, radius) => contacts.push({ x, z, radius });
+  if (detail) {
+    const gravel = surface(), rand = mulberry(951);
+    for (const path of T.pathLines) for (let s = 0.05; s < path.L; s += rand() * 0.115 + 0.04) {
+      const p = path.at(s);
+      const d = (rand() < 0.5 ? -1 : 1) * (0.14 + rand() * 0.13);
+      for (let k = 0; k < 3; k++) {
+        const x = p.x + p.tz * d + 0.097 * (rand() - 0.5), z = p.z - p.tx * d + 0.097 * (rand() - 0.5);
+        const y = heightAt(x, z);
+        if (Math.abs(y) > 0.013 || T.tor(x, z).d < 0.53) continue;
+        const r = (0.013 + rand() * 0.025) * (1 - k * 0.21);
+        const c = [0xc2ab85, 0xd5bd98, 0xebe1bf, 0xf2dbab][Math.floor(rand() * 4)];
+        const a = gravel.vertex(x, y + 0.012, z, c);
+        for (let j = 0; j < 5; j++) {
+          const t = 2 * Math.PI * j / 5 + s;
+          gravel.vertex(x + r * Math.sin(t), y - 0.002, z + 0.72 * r * Math.cos(t), c, 0.8);
+          gravel.ix.push(a, a + 1 + j, a + 1 + (j + 1) % 5);
+        }
+      }
+    }
+    G0(L("groundFine"), gravel.mesh(), "keep");
+    // Flat, staggered stepping stones on the two main approaches.
+    for (const path of T.pathLines.slice(0, 2)) {
+      for (let s = 0.75; s < path.L - 0.24; s += 0.38) {
+        const { x, z, tx, tz } = path.at(s);
+        const y = heightAt(x, z);
+        if (Math.abs(y) > 0.19 || T.tor(x,z).d < 0.56) continue;
+        const offset = 0.069 * (Math.round(s/0.38)%2 ? -1 : 1);
+        const p = [x + offset*tz, y - 0.026, z - offset*tx];
+        G0(L("ground"),new THREE.CylinderGeometry(0.17,0.19,0.081,8),
+          rand() > 0.5 ? 0xcdbca2 : 0xdfcdb1, p, Math.atan2(tx,tz)+rand()*0.43,[1.27,1,0.9]);
+        contact(p[0], p[2], 0.33);
+      }
+    }
+  }
   function buildTerrainMesh() {
-    const STEP = 0.11, X0 = -6.82, X1 = 6.82, Z0 = -7.15, Z1 = 6.0;
+    const STEP = 0.11, X0 = -6.82, X1 = 6.82, Z0 = detail ? -7.48 : -7.15, Z1 = 6.0;
     const nx = Math.round((X1 - X0) / STEP) + 1, nz = Math.round((Z1 - Z0) / STEP) + 1;
     const pos = new Float32Array(nx * nz * 3);
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
       const x = X0 + i * STEP, z = Z0 + j * STEP, k = (j * nx + i) * 3;
-      pos[k] = x; pos[k + 1] = heightAt(x, z); pos[k + 2] = z;
+      pos[k] = x; pos[k + 1] = heightAt(x,z);
+      // Recess the underlying slope. Navigation follows the mean tread height.
+      const {d,s} = T.tor(x,z);
+      pos[k + 1] -= 0.12*smooth(0.57,0.38,d)*smooth(0,0.16,s)*smooth(T.TL,T.TL-0.17,s); pos[k + 2] = z;
     }
     const idx = [];
     const low = SY - 0.06;
@@ -554,13 +1181,24 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       if (ya < low && yb < low && yc < low && yd < low) continue; // 海面以下看不见，省掉
       if ((i + j) % 2) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
     }
+    // 岛背面落海处的阶梯稍作平滑
+    if (detail) for (let pass = 0; pass < 3; pass++) {
+      const copy = pos.slice();
+      for (let j = 1; j < nz - 1; j++) for (let i = 1; i < nx - 1; i++) {
+        const k = (j * nx + i) * 3 + 1;
+        if (copy[k - 1] < -5.5 || copy[k + 1] > -3.4 || T.coastSD(copy[k - 1], copy[k + 1]) < 0.23) continue;
+        let sum = 0;
+        for (const m of [-3, 3, -nx * 3, nx * 3]) sum += copy[k + m];
+        pos[k] = 0.44 * copy[k] + 0.14 * sum;
+      }
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
     // 陡坡上的顶点往外鼓一点，岩壁有起伏
     const nrm = geo.attributes.normal;
-    for (let v = 0; v < nx * nz; v++) {
+    if (!detail) for (let v = 0; v < nx * nz; v++) {
       const ny = nrm.getY(v);
       if (ny > 0.62) continue;
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
@@ -568,7 +1206,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       const s = (0.62 - ny) * 0.16 * n;
       pos[v * 3] += nrm.getX(v) * s; pos[v * 3 + 2] += nrm.getZ(v) * s;
     }
-    geo.computeVertexNormals();
+    if (!detail) geo.computeVertexNormals();
     const col = new Float32Array(nx * nz * 3), c = new THREE.Color(), c2 = new THREE.Color();
     const tea = new THREE.Vector2(TEA.x, TEA.z);
     for (let v = 0; v < nx * nz; v++) {
@@ -577,13 +1215,17 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       if (y < SY - 0.02) c.setHex(COL.wet).lerp(c2.setHex(0x9fc9b0), clamp01((SY - y) / 0.5));
       else if (dP < 0.02) c.setHex(COL.pondBed).lerp(c2.setHex(0x6fae8f), smooth(-0.05, 0.02, dP));
       else if (dS < 0.3 && y < -0.08) c.setHex(COL.streamBed);
-      else if (ny < 0.64) {
+      else if (detail && ny < 0.68 && T.tor(x, z).d > 0.52) {
+        const edge = y > 0 ? smooth(0.25, 0.035, y) : smooth(-0.24, -0.045, y);
+        c.setHex(beach(x,z)>0.5 ? COL.sand : 0x897f78).lerp(c2.setHex(COL.grassEdge), edge);
+      } else if (!detail && ny < 0.64) {
         const band = Math.floor((y - SY) / 0.26 + vnoise(x * 1.7, z * 1.7) * 0.45);
         c.setHex(COL.rock[((band % 4) + 4) % 4]).multiplyScalar(0.93 + 0.1 * vnoise(x * 6, y * 6 + z * 3));
         if (ny > 0.5) c.lerp(c2.setHex(COL.grassEdge), ((ny - 0.5) / 0.14) * 0.8);
       } else {
         const p = fbm(x * 0.45 + 11, z * 0.45);
         c.setHex(COL.grass[Math.max(0, Math.min(3, Math.floor((p * 0.5 + 0.5) * 4)))]);
+        if (cape(x, z) > 0) c.lerp(c2.setHex(0x7db147), cape(x, z));
         if (y > 1.0) c.lerp(c2.setHex(0xb2df8c), 0.35);
         if (ny < 0.86) c.lerp(c2.setHex(COL.grassEdge), ((0.86 - ny) / 0.22) * 0.6);
         // 茶屋周围的苔藓、池边的深绿
@@ -594,13 +1236,17 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
         const db = Math.hypot(x - BIG_TREE.x, z - BIG_TREE.z);
         if (db < 2.3) { const k = (1 - smooth(0.8, 2.3, db)) * (0.55 + 0.45 * (vnoise(x * 5, z * 5) > 0.1 ? 1 : 0.3)); c.lerp(c2.setHex(COL.petal), k * 0.75); }
         // 沙滩
-        const sk = smooth(-0.1, SY + 0.32, y);
-        if (sk > 0) c.lerp(c2.setHex(COL.sand), sk);
+        const sk = detail ? smooth(-0.045, SY + 0.36, y) : smooth(-0.1, SY + 0.32, y);
+        if (sk > 0) c.lerp(c2.setHex(COL.sand), Math.max(sk * beach(x, z), cove(x, z) * smooth(-0.06, -0.27, y)));
         if (y < SY + 0.07) c.lerp(c2.setHex(COL.wet), 0.6);
         // 土路 / 鸟居参道 / 山顶白砂
         let dp = 9;
         for (const f of T.pathLines) dp = Math.min(dp, f(x, z).d);
-        if (dp < 0.3 && y < 0.05 && y > -0.4) c.lerp(c2.setHex(COL.gravel), (1 - smooth(0.16, 0.3, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.92);
+        if (detail && dp < 0.35 && y < 0.05 && y > -0.4) {
+          const d = dp + vnoise(x * 5, z * 5) * 0.048;
+          c.lerp(c2.setHex(0xb4c575), 0.76 * smooth(0.34, 0.19, d));
+          c.lerp(c2.setHex(0xe6cc9d).multiplyScalar(0.99 + 0.058 * fbm(x * 7, z * 7)), smooth(0.265, 0.152, d));
+        } else if (dp < 0.3 && y < 0.05 && y > -0.4) c.lerp(c2.setHex(COL.gravel), (1 - smooth(0.16, 0.3, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.92);
         const tc = T.tor(x, z).d;
         if (tc < 0.62) c.lerp(c2.setHex(COL.corridor), (1 - smooth(0.42, 0.62, tc)) * 0.9);
         if (y > HILL_H - 0.03) {
@@ -612,6 +1258,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     }
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(nx * nz), 1));
+
     const mesh = new THREE.Mesh(geo, skMat);
     mesh.userData.what = "isleground";
     mesh.name = "sk-terrain";
@@ -619,6 +1266,103 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     return mesh;
   }
 
+  // Broad basalt shoulders, with smaller stone courses along the garden levels.
+  {
+    const rand = mulberry(532),
+      g = surface();
+    function slab(x, z, y, w, h, d, angle, c, moss = false) {
+      const ca = Math.cos(angle),
+        sa = Math.sin(angle),
+        tilt = rand() * 0.28 - 0.14;
+      const profile = [
+        [0, 0.89, 0.63],
+        [0.12, 1, 0.78],
+        [0.83, 0.98, 0.91],
+        [0.97, 0.88, 1],
+        [1, 0.65, 1],
+      ];
+      const roundness = 0.54 + rand() * 0.61;
+      const square = (t) => Math.sign(t) * Math.abs(t) ** roundness;
+      const rim = Array.from({ length: 10 }, (_, j) => {
+        const a = ((j + 0.35) * Math.PI) / 5,
+          k = 0.85 + rand() * 0.28;
+        return [square(Math.sin(a)) * w * k, square(Math.cos(a)) * d * k];
+      });
+      let prev;
+      for (const [t, r, k] of profile) {
+        const row = rim.map(([u, v]) =>
+          g.vertex(x + (ca * u - sa * v) * r, y + h * (t - 1) + tilt * u, z + (sa * u + ca * v) * r, moss && t > 0.93 ? 0x77a54d : c, k),
+        );
+        if (prev) g.strip(prev, row, true);
+        prev = row;
+      }
+      const a = g.vertex(x, y, z, moss ? 0xa0cd5c : c);
+      for (let j = 0; j < 10; j++) g.ix.push(a, prev[j], prev[(j + 1) % 10]);
+    }
+    const colors = [0x807779, 0x92857b, 0x756e71, 0x978d82, 0x827c7a];
+    const tone = () => colors[Math.floor(rand() * colors.length)];
+    const rim = makeLine(T.coastPoly);
+    for (let s = 0; s < rim.L;) {
+      const { x, z, tx, tz } = rim.at(s);
+      const exposed = z < -1 || (x > 5 && z < 3);
+      const w = 0.28 + rand() * (exposed ? 0.58 : 0.34);
+      s += w * (exposed ? 1.35 : 1.65);
+      if (beach(x, z) > 0.55 || T.stream(x, z).d < w + 0.25) continue;
+      const a = Math.atan2(tz, tx),
+        low = cape(x, z);
+      const top = landH(x + tz * 0.43, z - tx * 0.43);
+      let y = top + (exposed ? 0.15 : -0.1) - rand() * (exposed ? 0.45 : 0.69);
+      if (low > 0.35) y = SY + 0.18 * rand();
+      if (x > 1.7 && x < 2.5 && z > 4.8) y = 0.04 - 0.18 * rand();
+      for (let j = 0; y > SY; j++) {
+        const h = Math.min(0.35 + rand() * 0.85, y - SY + 0.14);
+        const shift = 0.07 * j;
+        slab(x - tz * shift, z + tx * shift, y, w, h, 0.24 + rand() * 0.23, a, tone(), !j && rand() < 0.48);
+        y -= h * 0.9;
+      }
+      if (exposed && rand() < 0.6) {
+        const rise = 0.15 + rand() * 1.05;
+        slab(x - tz * 0.41, z + tx * 0.41, SY + rise, w * 0.72, rise + 0.16, 0.34, a, tone(), rise > 0.95);
+      }
+    }
+    for (let i = 0; i < 3; i++)
+      for (let j = 0; j < 3; j++) {
+        for (let x = -5.4 + i * 1.06 + rand() * 0.4; x < 5.4 - i * 1.06;) {
+          const w = 0.22 + rand() * 0.19,
+            z = shelf(i, x);
+          const y = ((i + (j + 1) / 3) * HILL_H) / 3;
+          if (T.coastSD(x, z) < -0.26 && T.tor(x, z).d > 0.65 + w && Math.abs(x - FALL_X[i]) > 0.24 + w)
+            slab(x, z + 0.025, y, w, 0.34, 0.18 + rand() * 0.09, Math.atan((shelf(i, x + 0.1) - shelf(i, x - 0.1)) * 5), tone(), j === 2 && rand() < 0.45);
+          x += 1.82 * w;
+        }
+      }
+    // Anchor the grass on either side of the inlet.
+    slab(2.19, 5.26, -0.015, 0.39, 0.92, 0.29, -0.39, tone(), true);
+    slab(2.38, 5.08, -0.35, 0.33, 0.64, 0.22, -0.54, tone());
+    slab(4.89, 4.46, 0.01, 0.46, 0.94, 0.35, 0.48, tone(), true);
+    // Outlying stacks, one carrying a small votive lantern.
+    const stacks = [
+      [3.84, 5.58, 0.37, 1.14],
+      [5.86, 4.15, 0.32, 0.77],
+      [-4.05, 5.49, 0.27, 0.53],
+    ];
+    for (const [x, z, r, h] of stacks) {
+      slab(x, z, SY + h, r, h + 0.16, r * 0.88, rand(), tone(), true);
+      slab(x + 0.18, z + 0.18, SY + 0.18, r * 1.04, 0.32, r, rand(), tone());
+      slab(x - 0.16, z + 0.045, SY + h * 0.57, r * 0.84, h * 0.57 + 0.1, r, rand(), tone());
+    }
+    const [lx, lz, , lh] = stacks[0];
+    const lamp = at(lx, SY + lh - 0.014, lz, -0.28, 0.8);
+    halo(lamp.to(0, toro(lamp, L("small"), 1), 0), 0.64);
+    // Small fans of shingle at the ends of the crescent.
+    for (let i = 0; i < 25; i++) {
+      const x = (i % 2 ? 2.96 : 4.13) + (rand() - 0.5) * 0.58;
+      const z = 4.6 + 0.26 * (x - 3.55) ** 2 - rand() * 0.36;
+      const r = 0.033 + rand() ** 3 * 0.092;
+      slab(x, z, heightAt(x, z) + r * 0.38, r, r * 1.38, r * 0.77, rand() * 3, tone());
+    }
+    G0(L("ground"), g.mesh(), "keep");
+  }
   /* ---------------- 浅水 + 白浪：沿真正的水线（按角度从外往里找）铺一圈 */
   {
     const N = 200, C0 = [0, -0.6], shore = [];
@@ -681,10 +1425,10 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     root.add(hit);
     // 尽头两根系船柱 + 一盏柱灯
     for (const sx of [-1, 1]) G0(L("small"), new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), 0x7a5a40, [PIER.x + sx * 0.43, PIER.y + 0.12, PIER.z1 - 0.08]);
-    const PL = at(PIER.x + 0.43, PIER.y, PIER.z1 - 0.55, 0, 0.9);
-    const hy = andonParts(PL, L("small"));
+    const PL = at(PIER.x + 0.43, PIER.y, PIER.z1 - 1.1, 0, 1.42);
+    const hy = andon(PL, L("small"));
     halo(PL.to(0, hy, 0), 0.9);
-    block(PIER.x + 0.43, PIER.z1 - 0.55, 0.12);
+    block(PIER.x + 0.43, PIER.z1 - 1.1, 0.12);
   }
   const deckY = PIER.y;
 
@@ -705,73 +1449,177 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   const archY = (u) => BR.y0 + BR.arch * (1 - (u / BR.half) ** 2);
   {
     const P = at(BR.x, 0, BR.z, BR.rot), list = L("ground"), fine = L("groundFine");
+    P.M.scale(new THREE.Vector3(1, 1, 1.96));
     // 桥面木板（沿拱）
-    const NPL = 13;
+    const NPL = detail ? 15 : 13;
     for (let i = 0; i < NPL; i++) {
       const u = -BR.half + ((i + 0.5) / NPL) * BR.half * 2, slope = Math.atan((-2 * BR.arch * u) / (BR.half * BR.half));
-      P(list, new THREE.BoxGeometry(0.16, 0.05, 0.62), i % 2 ? 0xc89c6c : 0xbb8f60, [u, archY(u) - 0.025, 0], [0, 0, slope]);
+      if (detail) {
+        const width = 2 * BR.half / (NPL * Math.cos(slope));
+        const plank = beam(0.615, 0.052, width - 0.004, [0xd5a372, 0xc99866, 0xc38f5f, 0xd2a473][i % 4], 0.007).rotateY(Math.PI / 2);
+        P(list, plank, "keep", [u, archY(u) - 0.025, 0], [0, 0, slope]);
+        for (const s of [-1, 1]) P(fine, new THREE.CircleGeometry(0.009, 6), 0x795435, [u, archY(u) + 0.002, s * 0.245], [-Math.PI / 2, -slope, 0]);
+      } else {
+        P(list, new THREE.BoxGeometry(0.16, 0.05, 0.62), i % 2 ? 0xc89c6c : 0xbb8f60, [u, archY(u) - 0.025, 0], [0, 0, slope]);
+      }
     }
     // 两侧的红拱梁（截面是拱形带子）
     for (const sz of [-1, 1]) {
-      const sh = new THREE.Shape(), n = 16, ext = BR.half + 0.08;
-      for (let i = 0; i <= n; i++) { const u = -ext + (2 * ext * i) / n; const y = archY(Math.max(-BR.half, Math.min(BR.half, u))) - 0.02; i ? sh.lineTo(u, y) : sh.moveTo(u, y); }
-      for (let i = n; i >= 0; i--) { const u = -ext + (2 * ext * i) / n; sh.lineTo(u, archY(Math.max(-BR.half, Math.min(BR.half, u))) - 0.16); }
-      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false });
-      P(list, g, COL.red, [0, 0, sz * 0.31 - 0.025]);
-      // 栏杆：红柱子 + 金色宝珠头 + 扶手
-      for (let i = 0; i <= 6; i++) {
-        const u = -BR.half * 0.92 + (i / 6) * BR.half * 1.84;
-        P(list, new THREE.CylinderGeometry(0.028, 0.03, 0.36, 7), COL.red, [u, archY(u) + 0.16, sz * 0.31]);
-        if (i === 0 || i === 6) P(list, new THREE.SphereGeometry(0.045, 10, 8), COL.gold, [u, archY(u) + 0.37, sz * 0.31], 0, [1, 1.25, 1]);
+      if (detail) {
+        const rise = (x) => archY(Math.max(-BR.half, Math.min(BR.half, x)));
+        const z = sz * 0.31;
+        for (const [y, h, d, c, w] of [[-0.082, 0.15, 0.074, COL.redD, 2.02], [-0.009, 0.042, 0.078, COL.red, 2.02], [0.14, 0.034, 0.034, 0xc43f2f, 1.8], [0.308, 0.057, 0.063, COL.red, 1.83]]) {
+          P(list, beam(w, h, d, c, 0.009, rise, 18), "keep", [0, y, z]);
+        }
+        for (let i = -3; i <= 3; i++) {
+          const u = i * BR.half * 0.92 / 3, end = Math.abs(i) === 3;
+          const profile = [[-0.075, 0.041], [0.014, 0.041], [0.024, 0.032], [0.263, 0.029], [0.276, 0.035], [0.337, 0.034]];
+          if (end) profile.push([0.341, 0.051, COL.woodD], [0.36, 0.048, COL.woodD], [0.366, 0.036, COL.gold], [0.406, 0.048, COL.gold], [0.437, 0.029, COL.gold], [0.462, 0.002, COL.gold]);
+          P(list, turned(8, profile, COL.red), "keep", [u, archY(u), z]);
+        }
+      } else {
+        const sh = new THREE.Shape(), n = 16, ext = BR.half + 0.08;
+        for (let i = 0; i <= n; i++) { const u = -ext + (2 * ext * i) / n; const y = archY(Math.max(-BR.half, Math.min(BR.half, u))) - 0.02; i ? sh.lineTo(u, y) : sh.moveTo(u, y); }
+        for (let i = n; i >= 0; i--) { const u = -ext + (2 * ext * i) / n; sh.lineTo(u, archY(Math.max(-BR.half, Math.min(BR.half, u))) - 0.16); }
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false });
+        P(list, g, COL.red, [0, 0, sz * 0.31 - 0.025]);
+        // 栏杆：红柱子 + 金色宝珠头 + 扶手
+        for (let i = 0; i <= 6; i++) {
+          const u = -BR.half * 0.92 + (i / 6) * BR.half * 1.84;
+          P(list, new THREE.CylinderGeometry(0.028, 0.03, 0.36, 7), COL.red, [u, archY(u) + 0.16, sz * 0.31]);
+          if (i === 0 || i === 6) P(list, new THREE.SphereGeometry(0.045, 10, 8), COL.gold, [u, archY(u) + 0.37, sz * 0.31], 0, [1, 1.25, 1]);
+        }
+        const rail = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const u = -BR.half * 0.92 + (i / 8) * BR.half * 1.84; return new THREE.Vector3(u, archY(u) + 0.32, sz * 0.31); }));
+        P(list, new THREE.TubeGeometry(rail, 20, 0.025, 6), COL.red);
+        const rail2 = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const u = -BR.half * 0.92 + (i / 8) * BR.half * 1.84; return new THREE.Vector3(u, archY(u) + 0.15, sz * 0.31); }));
+        P(fine, new THREE.TubeGeometry(rail2, 20, 0.014, 5), COL.redD);
       }
-      const rail = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const u = -BR.half * 0.92 + (i / 8) * BR.half * 1.84; return new THREE.Vector3(u, archY(u) + 0.32, sz * 0.31); }));
-      P(list, new THREE.TubeGeometry(rail, 20, 0.025, 6), COL.red);
-      const rail2 = new THREE.CatmullRomCurve3(Array.from({ length: 9 }, (_, i) => { const u = -BR.half * 0.92 + (i / 8) * BR.half * 1.84; return new THREE.Vector3(u, archY(u) + 0.15, sz * 0.31); }));
-      P(fine, new THREE.TubeGeometry(rail2, 20, 0.014, 5), COL.redD);
       // 水里的桥墩
       for (const u of [-0.45, 0.45]) P(list, new THREE.CylinderGeometry(0.04, 0.045, 0.5, 7), COL.woodD, [u, archY(u) - 0.35, sz * 0.24]);
     }
   }
 
   /* ---------------- 千本鸟居 + 石板参道 */
-  const toriiList = [];
   {
-    const n = 7, s0 = 0.42, s1 = T.TL - 0.55;
+    const n = 2, s0 = 0.4, s1 = T.TL - 1.96;
     for (let i = 0; i < n; i++) {
       const s = s0 + ((s1 - s0) * i) / (n - 1), p = T.tor.at(s), y = T.ramp(s);
       const ry = Math.atan2(p.tx, p.tz); // 局部 +z 顺着路
       const P = at(p.x, y, p.z, ry);
-      toriiParts(P, L("big"), 1.1, 1.62 + (i === 0 ? 0.1 : 0));
-      for (const sx of [-1, 1]) { const w = P.to(sx * 0.55, 0, 0); block(w.x, w.z, 0.11); }
-      toriiList.push({ x: p.x, z: p.z, y, ry });
+      P.M.scale(new THREE.Vector3(1.14, 1, 1));
+      const height = 1.94 + (i === 0 ? 0.08 : 0);
+      if (detail) gate(P, L("big"), height);
+      else toriiParts(P, L("big"), 1.1, height);
+      for (const sx of [-1, 1]) {
+        const w = P.to(sx * 0.55, 0, 0);
+        // Extend the footing down to the slope on the outside of the turn.
+        const depth = 0.24 + Math.max(0, y - heightAt(w.x, w.z));
+        G0(L("big"), new THREE.CylinderGeometry(0.124, 0.15, depth, 10), COL.stoneD,
+          [w.x, y - depth / 2, w.z]);
+        block(w.x, w.z, 0.13);
+        contact(w.x, w.z, 0.24);
+      }
     }
-    // 石板：一块块顺着坡铺上去，再往山顶一直铺到神社台阶前
-    for (let s = 0.05; s < T.TL + 0.01; s += 0.28) {
-      const p = T.tor.at(s), y = T.ramp(s), y2 = T.ramp(s + 0.1), pitch = Math.atan2(y2 - y, 0.1);
-      const P = at(p.x, y, p.z, Math.atan2(p.tx, p.tz));
-      P(L("ground"), new THREE.BoxGeometry(0.66 + (Math.round(s * 7) % 2) * 0.06, 0.05, 0.24), Math.round(s * 3.6) % 2 ? 0xd9d2c6 : 0xcac2b5, [0, 0.012, 0], [-pitch, 0, 0]);
+    const count = 22;
+    for (let i = 0; i < count; i++) {
+      // Fan each tread between the normal sections at its two ends.
+      const a = T.tor.at((i * T.TL) / count),
+        b = T.tor.at(((i + 1) * T.TL) / count);
+      const y = T.ramp(((i + 0.5) * T.TL) / count);
+      for (const side of [-1, 0, 1]) {
+        const depth = T.TL / count,
+          width = side ? 0.13 : 0.98;
+        const g = beam(width, 0.32, depth, side ? 0xaca197 : i % 2 ? 0xcac3bb : 0xe3d7c7, 0.012);
+        const pos = g.attributes.position;
+        for (let j = 0; j < pos.count; j++) {
+          const u = pos.getX(j) + side * 0.55,
+            t = 0.5 + pos.getZ(j) / depth;
+          pos.setXYZ(j, lerp(a.x + u * a.tz, b.x + u * b.tz, t), y + pos.getY(j) - (side ? 0.06 : 0.145), lerp(a.z - u * a.tx, b.z - u * b.tx, t));
+        }
+        g.computeVertexNormals();
+        G0(L("ground"), g, "keep");
+      }
     }
     const end = T.tor.at(T.TL);
-    for (let z = end.z - 0.28; z > SHRINE.z + 0.95; z -= 0.28) {
+    for (let z = end.z - 0.28; z > SHRINE.z + (shrine ? 1.7 : 0.95); z -= 0.28) {
       const x = lerp(end.x, SHRINE.x, clamp01((end.z - z) / 0.6));
       G0(L("ground"), new THREE.BoxGeometry(0.62, 0.05, 0.24), Math.round(z * 3.6) % 2 ? 0xe2dbd0 : 0xd2cabe, [x, HILL_H + 0.012, z]);
     }
   }
 
   /* ---------------- 神社（本殿）：入母屋顶 + 朱红柱子 + 白墙 + 注连绳 */
-  const shrineSpots = {};
-  {
+  const shrineSpots = { front: new THREE.Vector3(SHRINE.x, 0, SHRINE.z + 1.82) };
+  const tagged = [], casters = new Set();
+  if (shrine) {
+    const base = new THREE.Vector3(SHRINE.x, HILL_H, SHRINE.z);
+    for (const { geometry, matrix, map, paper } of shrine) {
+      const mat = toon(0xffffff, { map });
+      if (paper) {
+        mat.onBeforeCompile = (sh) => {
+          sh.uniforms.uGlow = U.glow;
+          sh.fragmentShader = "uniform float uGlow;\n" + sh.fragmentShader.replace(
+            "vec3 totalEmissiveRadiance = emissive;",
+            "vec3 totalEmissiveRadiance = emissive + vec3(1.85, 0.71, 0.16) * uGlow;");
+        };
+        mat.customProgramCacheKey = () => "sk3_shrine";
+      }
+      // Add 32 cm to the 0.958 m door, keeping the plinth and total roof height.
+      const shell = geometry.clone();
+      // Decode packed shorts before applying the GLB's world transform.
+      for (const key of ["position", "normal"]) {
+        const source = geometry.attributes[key];
+        const values = new THREE.BufferAttribute(new Float32Array(source.count * 3), 3);
+        for (let i = 0; i < source.count; i++) values.setXYZ(i, source.getX(i), source.getY(i), source.getZ(i));
+        shell.setAttribute(key, values);
+      }
+      shell.applyMatrix4(matrix);
+      const pos = shell.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        pos.setY(i, y + 0.32 * clamp01((y - 0.47) / 0.96) - 0.32 * clamp01((y - 1.65) / 1.65));
+      }
+      shell.computeBoundingSphere();
+      const mesh = new THREE.Mesh(shell, mat);
+      mesh.position.add(base);
+      mesh.name = paper ? "sk3_shrine_paper" : "sk3_shrine";
+      if (!paper) casters.add(mesh);
+      mesh.userData.what = "sk:shrine";
+      root.add(mesh);
+      tagged.push(mesh);
+    }
+    for (const s of [-1, 1]) {
+      halo(new THREE.Vector3(base.x + s * 0.73, base.y + 1.23, base.z + 0.91), 1.32);
+      halo(new THREE.Vector3(base.x + s * 1.13, base.y + 1.47, base.z + 1.14), 0.76);
+    }
+    // Keep walkers off the raised terrace, leaving the stair approach free.
+    for (let i = -3; i <= 3; i++) for (let j = -2; j <= 2; j++) {
+      block(base.x + i * 0.48, base.z - 0.12 + j * 0.53, 0.451);
+    }
+  } else {
     const y0 = heightAt(SHRINE.x, SHRINE.z);
-    const P = at(SHRINE.x, y0, SHRINE.z, 0), M = L("shrine"), F = L("shrineFine");
+    const P = at(SHRINE.x, y0, SHRINE.z), M = L("shrine"), F = L("shrineFine");
+    P.M.scale(new THREE.Vector3(1.19, 1.0, 1.06));
     P(M, new THREE.BoxGeometry(2.0, 0.5, 1.7), 0xd6cfc3, [0, -0.09, 0]); // 石台
-    P(M, new THREE.BoxGeometry(2.08, 0.05, 1.78), 0xc4bcb0, [0, 0.165, 0]);
+    board(P, M, 2.08, 0.05, 1.78, 0xc4bcb0, [0, 0.165, 0]);
     for (const [x, z] of [[-0.7, -0.55], [0.7, -0.55], [-0.7, 0.55], [0.7, 0.55], [0, -0.55], [0, 0.55]]) P(M, new THREE.BoxGeometry(0.08, 0.22, 0.08), COL.woodD, [x, 0.29, z]);
     P(M, new THREE.BoxGeometry(1.62, 0.08, 1.36), COL.wood, [0, 0.42, 0]); // 地板
-    P(M, new THREE.BoxGeometry(1.62, 0.06, 0.32), 0xb88a5e, [0, 0.43, 0.8]); // 前廊
-    for (let i = 0; i < 3; i++) P(M, new THREE.BoxGeometry(0.62, 0.06, 0.13), 0xb88a5e, [0, 0.2 + i * 0.075, 1.12 - i * 0.1]); // 木台阶
+    if (detail) porch(P, M, 1.62, 0.32, 0.43, 0.8, 13);
+    else P(M, new THREE.BoxGeometry(1.62, 0.06, 0.32), 0xb88a5e, [0, 0.43, 0.8]); // 前廊
+    for (let i = 0; i < 3; i++) board(P, M, 0.62, 0.06, 0.13, 0xb88a5e, [0, 0.2 + i * 0.075, 1.12 - i * 0.1]); // 木台阶
     for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.05, 0.3, 0.36), COL.red, [sx * 0.33, 0.33, 1.02], [0.55, 0, 0]); // 台阶扶手（斜）
     // 柱子 + 白墙
-    for (const [x, z] of [[-0.72, -0.56], [0.72, -0.56], [-0.72, 0.56], [0.72, 0.56], [-0.24, 0.56], [0.24, 0.56], [-0.72, 0], [0.72, 0]]) P(M, new THREE.CylinderGeometry(0.05, 0.052, 0.96, 10), COL.red, [x, 0.92, z]);
+    for (const [x, z] of [[-0.72, -0.56], [0.72, -0.56], [-0.72, 0.56], [0.72, 0.56], [-0.24, 0.56], [0.24, 0.56], [-0.72, 0], [0.72, 0]]) {
+      if (detail) {
+        P(M, turned(10, [[0.45, 0.071], [0.50, 0.07], [0.51, 0.054, COL.gold], [0.525, 0.054, COL.redD], [0.61, 0.052, COL.red], [1.14, 0.05, COL.red], [1.27, 0.05, COL.redD]], 0x644035), "keep", [x, 0, z]);
+        board(P, M, 0.136, 0.045, 0.13, COL.redD, [x, 1.248, z]);
+        board(P, M, 0.103, 0.052, 0.24, COL.red, [x, 1.292, z]);
+        P(F, new THREE.BoxGeometry(0.074, 0.036, 0.012), COL.hinoki, [x, 1.292, z + Math.sign(z) * 0.121]);
+      } else P(M, new THREE.CylinderGeometry(0.05, 0.052, 0.96, 10), COL.red, [x, 0.92, z]);
+    }
+    if (detail) {
+      for (const z of [-0.55, 0.55]) board(P, M, 1.53, 0.044, 0.061, COL.redD, [0, 0.485, z]);
+      for (const x of [-0.48, 0.48]) for (const k of [-1, 1]) P(F, new THREE.BoxGeometry(0.012, 0.224, 0.018), COL.redD, [x + k * 0.04, 0.9, 0.547]);
+    }
     P(M, new THREE.BoxGeometry(1.4, 0.82, 1.06), COL.white, [0, 0.86, -0.02]);
     // 正面的格子门（深色木格）
     P(M, new THREE.BoxGeometry(0.42, 0.6, 0.03), 0x7a4a36, [0, 0.78, 0.52]);
@@ -780,19 +1628,23 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     // 两侧的窗格（白底红框）
     for (const sx of [-1, 1]) { P(M, new THREE.BoxGeometry(0.3, 0.3, 0.03), COL.red, [sx * 0.48, 0.9, 0.52]); P(M, new THREE.BoxGeometry(0.22, 0.22, 0.035), COL.paper, [sx * 0.48, 0.9, 0.525], 0, 1, 0.7); }
     // 长押（红横梁）+ 斗栱（柱头上的金色小方块）
-    P(M, new THREE.BoxGeometry(1.56, 0.07, 0.08), COL.red, [0, 1.3, 0.56]);
-    P(M, new THREE.BoxGeometry(1.56, 0.07, 0.08), COL.red, [0, 1.3, -0.56]);
+    board(P, M, 1.56, 0.07, 0.08, COL.red, [0, 1.3, 0.56]);
+    board(P, M, 1.56, 0.07, 0.08, COL.red, [0, 1.3, -0.56]);
     for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.08, 0.07, 1.2), COL.red, [sx * 0.72, 1.3, 0]);
     for (const [x, z] of [[-0.72, -0.56], [0.72, -0.56], [-0.72, 0.56], [0.72, 0.56], [-0.24, 0.56], [0.24, 0.56]]) P(M, new THREE.BoxGeometry(0.11, 0.08, 0.11), COL.gold, [x, 1.38, z]);
     // 屋顶：桧皮葺（深棕，檐口一圈浅色），四角起翘
-    const RY = 1.42;
-    const top = irimoyaParts(P, M, { y: RY, A: 1.14, B: 1.0, H: 0.44, curl: 0.15, sori: 1.7, th: 0.1, B2: 0.62, H2: 0.5, L2: 1.44, steps: 6, cols: [COL.cypress, 0x734f42, COL.cypressL, 0x8c5a44], panel: COL.white });
-    for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.04, 0.05, 1.0), COL.gold, [sx * 0.7, top - 0.5 + 0.03, 0]); // 山花下面的金边
-    P(M, new THREE.BoxGeometry(1.62, 0.1, 0.13), 0x4e362c, [0, top + 0.02, 0]); // 屋脊
-    // 千木（两头交叉的木板）+ 坚鱼木（屋脊上的三根小圆木）
-    for (const sx of [-1, 1]) for (const k of [-1, 1]) P(M, new THREE.BoxGeometry(0.05, 0.34, 0.045), 0x4e362c, [sx * 0.77, top + 0.15, k * 0.06], [k * 0.5, 0, 0]);
-    for (const x of [-0.4, 0, 0.4]) P(M, new THREE.CylinderGeometry(0.045, 0.045, 0.2, 8), 0x4e362c, [x, top + 0.1, 0], [Math.PI / 2, 0, 0]);
-    for (const x of [-0.4, 0, 0.4]) for (const k of [-1, 1]) P(M, new THREE.CylinderGeometry(0.047, 0.047, 0.025, 8), COL.gold, [x, top + 0.1, k * 0.1], [Math.PI / 2, 0, 0]);
+    if (detail) {
+      templeRoof(P, M, F, false);
+    } else {
+      const RY = 1.42;
+      const top = irimoyaParts(P, M, { y: RY, A: 1.14, B: 1.0, H: 0.44, curl: 0.15, sori: 1.7, th: 0.1, B2: 0.62, H2: 0.5, L2: 1.44, steps: 6, cols: [COL.cypress, 0x734f42, COL.cypressL, 0x8c5a44], panel: COL.white });
+      for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.04, 0.05, 1.0), COL.gold, [sx * 0.7, top - 0.5 + 0.03, 0]); // 山花下面的金边
+      P(M, new THREE.BoxGeometry(1.62, 0.1, 0.13), 0x4e362c, [0, top + 0.02, 0]); // 屋脊
+      // 千木（两头交叉的木板）+ 坚鱼木（屋脊上的三根小圆木）
+      for (const sx of [-1, 1]) for (const k of [-1, 1]) P(M, new THREE.BoxGeometry(0.05, 0.34, 0.045), 0x4e362c, [sx * 0.77, top + 0.15, k * 0.06], [k * 0.5, 0, 0]);
+      for (const x of [-0.4, 0, 0.4]) P(M, new THREE.CylinderGeometry(0.045, 0.045, 0.2, 8), 0x4e362c, [x, top + 0.1, 0], [Math.PI / 2, 0, 0]);
+      for (const x of [-0.4, 0, 0.4]) for (const k of [-1, 1]) P(M, new THREE.CylinderGeometry(0.047, 0.047, 0.025, 8), COL.gold, [x, top + 0.1, k * 0.1], [Math.PI / 2, 0, 0]);
+    }
     // 注连绳（粗草绳）+ 纸垂（白色闪电形纸条）
     const rope = new THREE.CatmullRomCurve3([[-0.62, 1.2], [-0.3, 1.11], [0, 1.09], [0.3, 1.11], [0.62, 1.2]].map(([x, y]) => new THREE.Vector3(x, y, 0.66)));
     P(M, new THREE.TubeGeometry(rope, 24, 0.04, 8), (x) => (Math.floor(x * 14) % 2 ? COL.straw : 0xd3bb78));
@@ -803,48 +1655,67 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     // 铃铛 + 红白铃绳；香油钱箱
     P(M, new THREE.SphereGeometry(0.075, 12, 9), COL.gold, [0, 1.24, 0.8]);
     P(F, new THREE.CylinderGeometry(0.022, 0.022, 0.62, 6, 10), (x, y) => (Math.floor(y * 16 + 20) % 2 ? 0xe8473a : 0xffffff), [0, 0.86, 0.82]);
-    P(M, new THREE.BoxGeometry(0.5, 0.24, 0.26), 0x7a4a36, [0, 0.29, 1.35]);
+    board(P, M, 0.5, 0.24, 0.26, 0x7a4a36, [0, 0.29, 1.35]);
     P(M, new THREE.BoxGeometry(0.54, 0.03, 0.3), 0x5a3626, [0, 0.42, 1.35]);
     for (let i = -2; i <= 2; i++) P(F, new THREE.BoxGeometry(0.03, 0.012, 0.24), 0x3a2418, [i * 0.09, 0.44, 1.35]);
     P(F, new THREE.BoxGeometry(0.28, 0.06, 0.005), 0xffffff, [0, 0.33, 1.482]);
+    if (detail) {
+      for (const x of [-0.225, 0.225]) board(P, M, 0.044, 0.245, 0.03, COL.wood, [x, 0.29, 1.478]);
+      board(P, M, 0.54, 0.036, 0.288, 0x956342, [0, 0.204, 1.35]);
+      for (const s of [-1, 1]) board(P, F, 0.45, 0.016, 0.02, 0x845235, [s * 0.477, 0.687, 0.536]);
+    }
+    // The fallback lattice door also needs 1.28 m of clearance.
+    for (const g of [...M, ...F]) {
+      const p = g.attributes.position;
+      for (let i=0; i<p.count; i++) {
+        const y=p.getY(i);
+        p.setY(i,y+0.68*clamp01((y-y0-0.48)/0.6));
+      }
+    }
     // 屋檐下两个白灯笼
-    for (const sx of [-1, 1]) { chochinParts(P, M, sx * 0.62, 1.07, 0.82, 0.85, 0xfff2dc); halo(P.to(sx * 0.62, 1.07, 0.82), 0.75); }
+    for (const sx of [-1, 1]) { lantern(P, M, sx * 0.62, 1.75, 0.82, 0.85, 0xfff2dc, 2.02); halo(P.to(sx * 0.62, 1.75, 0.82), 0.75); }
     block(SHRINE.x, SHRINE.z, 1.02);
     block(SHRINE.x - 0.55, SHRINE.z + 0.35, 0.75);
     block(SHRINE.x + 0.55, SHRINE.z + 0.35, 0.75);
     block(SHRINE.x, SHRINE.z + 1.32, 0.3); // 钱箱
-    shrineSpots.front = new THREE.Vector3(SHRINE.x, 0, SHRINE.z + 1.82);
   }
 
   /* ---------------- 山顶：狛犬、石灯笼、求签处、绑签架、绘马架 */
   {
     const Y = HILL_H;
     // 狛犬：一左一右朝着参道
-    for (const [x, z, ry] of [[SHRINE.x - 0.78, -3.72, 0.9], [SHRINE.x + 0.78, -3.72, -0.9]]) {
-      const P = at(x, heightAt(x, z), z, ry), B = L("big");
-      P(B, new THREE.BoxGeometry(0.34, 0.26, 0.34), COL.stoneD, [0, 0.13, 0]);
-      P(B, new THREE.BoxGeometry(0.38, 0.05, 0.38), 0xc4bcb0, [0, 0.285, 0]);
-      P(B, new THREE.SphereGeometry(0.13, 10, 7), COL.stone, [0, 0.42, -0.03], 0, [1, 1.1, 1.15]);
-      P(B, new THREE.SphereGeometry(0.13, 10, 7), 0xc2baae, [0, 0.62, 0.0], 0, [1.12, 1.05, 0.85]); // 鬃毛
-      P(B, new THREE.SphereGeometry(0.1, 10, 7), COL.stone, [0, 0.63, 0.07]);
-      P(B, new THREE.SphereGeometry(0.05, 8, 6), 0xdad3c9, [0, 0.6, 0.16], 0, [1.2, 0.9, 1]); // 鼻子
-      for (const sx of [-1, 1]) {
-        P(B, new THREE.SphereGeometry(0.035, 8, 6), 0xc2baae, [sx * 0.08, 0.72, 0.03]); // 耳
-        P(B, new THREE.CylinderGeometry(0.035, 0.04, 0.18, 7), COL.stone, [sx * 0.07, 0.38, 0.1]); // 前腿
-        P(L("small"), new THREE.SphereGeometry(0.018, 6, 4), 0x3a2a25, [sx * 0.045, 0.66, 0.155]); // 眼
+    for (const side of [-1, 1]) {
+      const x = SHRINE.x + side * (shrine ? 0.84 : 0.78);
+      const z = shrine ? SHRINE.z + 1.122 : -3.72, ry = -side * (shrine ? 0.16 : 0.9);
+      const P = at(x, shrine ? Y + 0.25 : heightAt(x, z), z, ry, shrine ? 0.75 : 1), B = L("big");
+      if (models?.sk2_komainu) {
+        P(B, models.sk2_komainu, "keep");
+      } else {
+        P(B, new THREE.BoxGeometry(0.34, 0.26, 0.34), COL.stoneD, [0, 0.13, 0]);
+        P(B, new THREE.BoxGeometry(0.38, 0.05, 0.38), 0xc4bcb0, [0, 0.285, 0]);
+        P(B, new THREE.SphereGeometry(0.13, 10, 7), COL.stone, [0, 0.42, -0.03], 0, [1, 1.1, 1.15]);
+        P(B, new THREE.SphereGeometry(0.13, 10, 7), 0xc2baae, [0, 0.62, 0.0], 0, [1.12, 1.05, 0.85]); // 鬃毛
+        P(B, new THREE.SphereGeometry(0.1, 10, 7), COL.stone, [0, 0.63, 0.07]);
+        P(B, new THREE.SphereGeometry(0.05, 8, 6), 0xdad3c9, [0, 0.6, 0.16], 0, [1.2, 0.9, 1]); // 鼻子
+        for (const sx of [-1, 1]) {
+          P(B, new THREE.SphereGeometry(0.035, 8, 6), 0xc2baae, [sx * 0.08, 0.72, 0.03]); // 耳
+          P(B, new THREE.CylinderGeometry(0.035, 0.04, 0.18, 7), COL.stone, [sx * 0.07, 0.38, 0.1]); // 前腿
+          P(L("small"), new THREE.SphereGeometry(0.018, 6, 4), 0x3a2a25, [sx * 0.045, 0.66, 0.155]); // 眼
+        }
+        P(B, new THREE.SphereGeometry(0.07, 8, 6), 0xc2baae, [0, 0.55, -0.17]); // 尾巴卷
       }
-      P(B, new THREE.SphereGeometry(0.07, 8, 6), 0xc2baae, [0, 0.55, -0.17]); // 尾巴卷
       block(x, z, 0.24);
     }
     // 神社前一对石灯笼
-    for (const x of [SHRINE.x - 1.25, SHRINE.x + 1.25]) {
-      const z = -4.25, P = at(x, heightAt(x, z), z, 0, 1.15);
-      const hy = toroParts(P, L("big"), 1);
+    for (const side of [-1, 1]) {
+      const x = SHRINE.x + side * (shrine ? 1.36 : 1.25);
+      const z = shrine ? -4.01 : -4.25, P = at(x, shrine ? Y + 0.25 : heightAt(x, z), z, 0, shrine ? 0.79 : 1.15);
+      const hy = toro(P, L("big"), 1);
       halo(P.to(0, hy, 0), 0.8);
       block(x, z, 0.22);
     }
     // 求签处：架子上一个红色六角签筒
-    const OM = { x: -2.0, z: -3.9 };
+    const OM = { x: shrine ? -2.22 : -2.0, z: -3.9 };
     {
       const P = at(OM.x, heightAt(OM.x, OM.z), OM.z, 0.15), M = L("omikuji"), F = L("omikujiFine");
       for (const [x, z] of [[-0.18, -0.12], [0.18, -0.12], [-0.18, 0.12], [0.18, 0.12]]) P(M, new THREE.BoxGeometry(0.05, 0.52, 0.05), COL.woodD, [x, 0.26, z]);
@@ -877,7 +1748,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     shrineSpots.omikuji = new THREE.Vector3(OM.x + 0.08, 0, OM.z + 0.55);
     shrineSpots.slotsOmi = slotsOmi;
     // 绘马架：两根柱子 + 两道横木 + 小屋顶
-    const EM = { x: 1.95, z: -4.0 };
+    const EM = { x: shrine ? 2.32 : 1.95, z: shrine ? -3.88 : -4.0 };
     const slotsEma = [];
     {
       const P = at(EM.x, heightAt(EM.x, EM.z), EM.z, -0.15), M = L("ema");
@@ -890,32 +1761,55 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       block(EM.x - 0.46, EM.z - 0.07, 0.14);
       block(EM.x, EM.z, 0.2);
     }
-    shrineSpots.ema = new THREE.Vector3(EM.x - 0.06, 0, EM.z + 0.48);
+    shrineSpots.ema = new THREE.Vector3(EM.x - (shrine ? 0.29 : 0.06), 0, EM.z + 0.48);
     shrineSpots.slotsEma = slotsEma;
   }
 
   /* ---------------- 茶屋：抬高的木地板 + 缘侧 + 障子 + 暖帘 + 瓦顶；旁边枯山水、踏脚石、蹲踞 */
   const teaSpots = {};
   {
-    const P = at(TEA.x, 0, TEA.z, TEA.rot), M = L("tea"), F = L("teaFine");
+    const P = at(TEA.x, 0, TEA.z, TEA.rot, 1.27), M = L("tea"), F = L("teaFine");
     const W = 2.1, D = 1.4, FY = 0.32, WH = 1.18;
     // 柱础 + 地板下面一圈深色
     for (const x of [-1.05, -0.35, 0.35, 1.05]) for (const z of [-0.7, 0.7]) P(M, new THREE.SphereGeometry(0.09, 8, 6), COL.stoneD, [x, 0.02, z], 0, [1, 0.5, 1]);
     P(M, new THREE.BoxGeometry(W - 0.06, FY - 0.06, D - 0.06), 0x5a4436, [0, FY / 2 - 0.02, 0]);
     P(M, new THREE.BoxGeometry(W + 0.04, 0.07, D + 0.04), COL.wood, [0, FY - 0.035, 0]);
     // 缘侧（前面的木廊）：一条条木板
-    P(M, new THREE.BoxGeometry(W + 0.14, 0.06, 0.5, 16, 1, 1), { face: (x) => (Math.floor((x + 2) * 7) % 2 ? 0xd2a877 : 0xc39a6a) }, [0, FY - 0.04, D / 2 + 0.25]);
-    for (const x of [-1.0, 0, 1.0]) P(M, new THREE.BoxGeometry(0.06, FY - 0.07, 0.06), COL.woodD, [x, (FY - 0.07) / 2, D / 2 + 0.44]);
+    if (detail) porch(P, M, W + 0.14, 0.5, FY - 0.04, D / 2 + 0.25, 17);
+    else P(M, new THREE.BoxGeometry(W + 0.14, 0.06, 0.5, 16, 1, 1), { face: (x) => (Math.floor((x + 2) * 7) % 2 ? 0xd2a877 : 0xc39a6a) }, [0, FY - 0.04, D / 2 + 0.25]);
+    for (const x of [-1.0, 0, 1.0]) board(P, M, 0.06, FY - 0.07, 0.06, COL.woodD, [x, (FY - 0.07) / 2, D / 2 + 0.44]);
     // 柱子 + 横梁
-    for (const x of [-1.05, -0.35, 0.35, 1.05]) for (const z of [-0.7, 0.7]) P(M, new THREE.BoxGeometry(0.075, WH + 0.2, 0.075), COL.woodD, [x, FY + (WH + 0.2) / 2, z]);
-    for (const x of [-1.05, 1.05]) P(M, new THREE.BoxGeometry(0.075, WH + 0.2, 0.075), COL.woodD, [x, FY + (WH + 0.2) / 2, 0]);
+    for (const x of [-1.05, -0.35, 0.35, 1.05]) for (const z of [-0.7, 0.7]) board(P, M, 0.075, WH + 0.2, 0.075, COL.woodD, [x, FY + (WH + 0.2) / 2, z]);
+    for (const x of [-1.05, 1.05]) board(P, M, 0.075, WH + 0.2, 0.075, COL.woodD, [x, FY + (WH + 0.2) / 2, 0]);
     P(M, new THREE.BoxGeometry(W + 0.06, 0.07, 0.08), COL.woodD, [0, FY + WH + 0.02, D / 2]); // 鸭居
     P(M, new THREE.BoxGeometry(W + 0.06, 0.06, 0.08), COL.woodD, [0, FY + WH + 0.2, D / 2]);
+    if (detail) {
+      for (const x of [-1, 0, 1]) P(M, turned(8, [[-0.04, 0.093], [0.053, 0.085], [0.069, 0.053], [0.07, 0.02]], COL.stoneD), "keep", [x, 0, 1.14]);
+      board(P, M, 2.19, 0.046, 0.054, 0x805338, [0, 0.334, 0.733]);
+      board(P, M, 2.17, 0.086, 0.094, 0x744b34, [0, 1.57, 0.72]);
+      for (const x of [-1.05, -0.35, 0.35, 1.05]) {
+        board(P, M, 0.113, 0.062, 0.16, COL.wood, [x, 1.497, 0.713]);
+        board(P, M, 0.079, 0.085, 0.42, COL.woodD, [x, 1.568, 0.82]);
+      }
+    }
     // 正面：障子（米白纸 + 深色木格）；中间一扇拉开了，挂着暖帘
     const paneX = [-0.78, -0.26, 0.26, 0.78];
     paneX.forEach((x, i) => {
       if (i === 2) return; // 开着的那扇（滑到右边那扇后面）
-      P(M, new THREE.BoxGeometry(0.5, WH - 0.04, 0.03), COL.paper, [x, FY + WH / 2, D / 2 - 0.02 + (i === 3 ? 0.035 : 0)], 0, 1, 0.75);
+      if (detail) {
+        const z = D / 2 + (i === 3 ? 0.035 : 0);
+        // 障子纸微微内凹，框边暖灰
+        const paper = surface();
+        let prev;
+        for (const v of [0, 0.045, 0.20, 0.5, 0.89, 0.96, 1]) {
+          const row = [-0.252, -0.214, 0, 0.214, 0.252].map(u => paper.vertex(x + u, FY + v * WH, z - 0.018, COL.paper, 1 - 0.25 * (Math.abs(u) / 0.252) ** 10 - 0.2 * Math.abs(2 * v - 1) ** 8));
+          if (prev) paper.strip(prev, row);
+          prev = row;
+        }
+        P(M, paper.mesh(), "keep", [0, 0, 0], 0, 1, 0.75);
+        board(P, F, 0.49, 0.087, 0.036, 0x8d5f40, [x, FY + 0.076, z]);
+        for (const side of [-1, 1]) P(F, new THREE.BoxGeometry(0.013, 0.96, 0.025), COL.wood, [x + 0.221 * side, FY + 0.6, z + 0.007]);
+      } else P(M, new THREE.BoxGeometry(0.5, WH - 0.04, 0.03), COL.paper, [x, FY + WH / 2, D / 2 - 0.02 + (i === 3 ? 0.035 : 0)], 0, 1, 0.75);
       P(F, new THREE.BoxGeometry(0.52, 0.035, 0.045), COL.woodD, [x, FY + 0.03, D / 2 - 0.01 + (i === 3 ? 0.035 : 0)]);
       for (const k of [-1, 1]) P(F, new THREE.BoxGeometry(0.03, WH - 0.04, 0.045), COL.woodD, [x + k * 0.245, FY + WH / 2, D / 2 - 0.01 + (i === 3 ? 0.035 : 0)]);
       for (let k = 1; k < 3; k++) P(F, new THREE.BoxGeometry(0.014, WH - 0.1, 0.04), 0x6b4b38, [x - 0.25 + k * 0.167, FY + WH / 2, D / 2 - 0.005 + (i === 3 ? 0.035 : 0)]);
@@ -924,8 +1818,8 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     P(M, new THREE.BoxGeometry(0.5, WH - 0.04, 0.03), 0x4a3a30, [0.26, FY + WH / 2, D / 2 - 0.12]); // 门里面暗暗的
     P(M, new THREE.BoxGeometry(0.44, 0.04, 0.42), 0xd7c48a, [0.26, FY + 0.01, D / 2 - 0.3]); // 榻榻米一角
     // 暖帘（藏青，三片，中间一个白圆家纹）
-    for (let k = -1; k <= 1; k++) P(M, new THREE.BoxGeometry(0.155, 0.4, 0.012), COL.indigo, [0.26 + k * 0.165, FY + WH - 0.2, D / 2 + 0.035], [0, 0, k * -0.03]);
-    P(F, new THREE.CylinderGeometry(0.05, 0.05, 0.006, 14), 0xffffff, [0.26, FY + WH - 0.17, D / 2 + 0.043], [Math.PI / 2, 0, 0]);
+    for (let k = -1; k <= 1; k++) P(M, new THREE.BoxGeometry(0.155, 0.178, 0.012), COL.indigo, [0.26 + k * 0.165, FY + WH - 0.089, D / 2 + 0.035], [0, 0, k * -0.03]);
+    P(F, new THREE.CylinderGeometry(0.05, 0.05, 0.006, 14), 0xffffff, [0.26, FY + WH - 0.091, D / 2 + 0.043], [Math.PI / 2, 0, 0]);
     P(M, new THREE.CylinderGeometry(0.012, 0.012, 0.56, 5), COL.woodD, [0.26, FY + WH + 0.0, D / 2 + 0.035], [0, 0, Math.PI / 2]);
     // 侧墙 / 后墙：土墙 + 下面一截木护板；右侧墙上一个圆窗（茶室的"丸窓"）
     for (const sx of [-1, 1]) {
@@ -938,20 +1832,24 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     P(M, new THREE.TorusGeometry(0.25, 0.03, 6, 24), COL.woodD, [W / 2 + 0.02, FY + 0.72, 0.05], [0, Math.PI / 2, 0]);
     for (const k of [-1, 0, 1]) P(F, new THREE.BoxGeometry(0.012, 0.46 * Math.sqrt(1 - (k * 0.33) ** 2), 0.014), 0x8f8a55, [W / 2 + 0.03, FY + 0.72, 0.05 + k * 0.12]);
     // 屋顶：瓦葺（灰蓝，一列列瓦垄）+ 歇山的山花 + 屋脊和鬼瓦
-    const RY = FY + WH + 0.24;
-    const top = irimoyaParts(P, M, { y: RY, A: W / 2 + 0.42, B: D / 2 + 0.66, H: 0.5, curl: 0.11, sori: 1.55, th: 0.07, n: 14, B2: 0.8, H2: 0.55, L2: W - 0.1, steps: 10, cols: [COL.tile, COL.tileL, COL.tileD, 0x4a3a30], panel: COL.plaster });
-    for (const sx of [-1, 1]) for (const k of [0.25, 0.5]) P(F, new THREE.BoxGeometry(0.012, 0.012, 0.8 * 1.5 * (1 - k)), COL.woodD, [sx * ((W - 0.1) / 2 - 0.025), top - 0.55 + 0.55 * k * 0.9, 0]); // 山花上的木格
-    P(M, new THREE.BoxGeometry(W + 0.06, 0.12, 0.16), COL.tileD, [0, top + 0.01, 0]);
-    for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.14, 0.22, 0.2), COL.tileD, [sx * (W / 2 + 0.04), top + 0.06, 0]);
+    if (detail) {
+      templeRoof(P, M, F, true);
+    } else {
+      const RY = FY + WH + 0.24;
+      const top = irimoyaParts(P, M, { y: RY, A: W / 2 + 0.42, B: D / 2 + 0.66, H: 0.5, curl: 0.11, sori: 1.55, th: 0.07, n: 14, B2: 0.8, H2: 0.55, L2: W - 0.1, steps: 10, cols: [COL.tile, COL.tileL, COL.tileD, 0x4a3a30], panel: COL.plaster });
+      for (const sx of [-1, 1]) for (const k of [0.25, 0.5]) P(F, new THREE.BoxGeometry(0.012, 0.012, 0.8 * 1.5 * (1 - k)), COL.woodD, [sx * ((W - 0.1) / 2 - 0.025), top - 0.55 + 0.55 * k * 0.9, 0]); // 山花上的木格
+      P(M, new THREE.BoxGeometry(W + 0.06, 0.12, 0.16), COL.tileD, [0, top + 0.01, 0]);
+      for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.14, 0.22, 0.2), COL.tileD, [sx * (W / 2 + 0.04), top + 0.06, 0]);
+    }
     // 屋檐下的提灯
-    chochinParts(P, M, -1.0, FY + WH - 0.05, D / 2 + 0.42, 0.9, 0xe8473a);
+    lantern(P, M, -1.0, FY + WH - 0.05, D / 2 + 0.42, 0.9, 0xe8473a, 1.67);
     halo(P.to(-1.0, FY + WH - 0.05, D / 2 + 0.42), 0.8, 0xffa860);
     // 门口的大踏脚石（脱鞋石）
     P(L("ground"), new THREE.CylinderGeometry(0.26, 0.28, 0.14, 12), 0xc7bfb2, [0.26, 0.06, D / 2 + 0.72], 0, [1, 1, 0.7]);
     // 碰撞：主体 + 缘侧
     for (const [x, z, r] of [[-0.62, 0.1, 0.98], [0.62, 0.1, 0.98], [0, 0.5, 0.82]]) { const w = P.to(x, 0, z); block(w.x, w.z, r); }
     teaSpots.door = P.to(0.26, 0, D / 2 + 1.12);
-    teaSpots.tanuki = P.to(1.5, 0, D / 2 + 0.35);
+    teaSpots.tanuki = P.to(1.4, 0, D / 2 + 0.17);
     // 蹲踞（洗手的石钵 + 竹水管）放在茶屋右前方
     const TP = at(...(() => { const w = P.to(1.55, 0, 0.0); return [w.x, heightAt(w.x, w.z), w.z]; })(), TEA.rot);
     TP(L("big"), softRock(0.2, 7, 0.8), COL.stoneD, [0, 0.1, 0]);
@@ -1035,15 +1933,25 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     // 小溪的水面：从池边一直流到海
     const ribbon = (poly, w0, w1, yOf, mat) => {
       const pts = [], uvs = [], ix = [];
-      let acc = 0;
+      let acc = 0, previousY = -Infinity;
       for (let i = 0; i < poly.length; i++) {
         const [x, z] = poly[i], [px, pz] = poly[Math.max(0, i - 1)], [nx2, nz2] = poly[Math.min(poly.length - 1, i + 1)];
         const tx = nx2 - px, tz = nz2 - pz, Ln = Math.hypot(tx, tz) || 1, ox = -tz / Ln, oz = tx / Ln, w = (w0 + (w1 - w0) * (i / (poly.length - 1))) / 2;
         if (i) acc += Math.hypot(x - poly[i - 1][0], z - poly[i - 1][1]);
-        const y = yOf(x, z);
-        pts.push(x + ox * w, y, z + oz * w, x - ox * w, y, z - oz * w);
-        uvs.push(0, acc, 1, acc);
-        if (i) { const a = (i - 1) * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+        const y = yOf(x, z, i);
+        const drop = Math.max(0, previousY - y);
+        // Bow the current over the lip and round it down at both edges.
+        for (let j = 0; j <= 12; j++) {
+          const t = j / 6 - 1, edge = t ** 6;
+          const swell = (1 - t*t) * (0.04 + 0.012 * Math.sin(t * 13 + acc));
+          pts.push(x - ox*w*t, y + swell - edge*0.055, z - oz*w*t + Math.min(0.1,drop*0.35)*(1-edge));
+          uvs.push(j/12, acc);
+          if (i && j) {
+            const a = (i-1)*13+j-1;
+            ix.push(a,a+13,a+1,a+1,a+13,a+14);
+          }
+        }
+        previousY = y;
       }
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
@@ -1054,9 +1962,75 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       m.renderOrder = 2;
       return m;
     };
-    const sp = streamPoly.filter(([x, z]) => pondSD(x, z) > -0.12);
+    const sp = streamPoly.filter(([x, z]) => pondSD(x, z) > -0.12 && z < 4.84);
     const streamY = (x, z) => Math.max(SY + 0.015, Math.min(-0.11, landH(x, z) - 0.12));
-    root.add(ribbon(sp, 0.56, 0.7, streamY, flowMat(U.water, 0.55, 0.9)));
+    root.add(ribbon(sp, 0.56, 0.76, streamY, flowMat(U.water, 0.55, 0.9)));
+    const foam = (x,y,z,w) => {
+      const puff = new THREE.SphereGeometry(1, 9, 6);
+      for (let k=0;k<23;k++) {
+        const a = k*2.4, r = 0.042 + 0.055 * (0.5 + Math.sin(k*7)*0.5);
+        G0(L("koi"), puff, k%3 ? 0xf3ffff : 0xc2f6fb,
+          [x+w*Math.cos(a)*Math.sqrt(k/23), y+0.03+0.03*Math.cos(3*a), z+0.14*Math.sin(a)], a, [r*1.46,r*.78,r*1.22], .21);
+      }
+    };
+    foam(-3.11, SY + 0.024, 4.66, 0.38);
+    foam(-3.16, SY, 4.8, 0.26);
+    for (const [x,z,r] of [[-3.55,4.51,.22],[-3.62,4.78,.15],[-2.62,4.74,.23],[-2.73,4.89,.12]]) {
+      stone(G0,L("big"),r,x,0.88,0x928882,[x,SY+.05,z],z,true);
+    }
+    // Each lip rolls into a short plunge and widens into a pool below.
+    const flow = new THREE.ShaderMaterial({
+      uniforms: U.water,
+      vertexShader: `varying vec2 vUv;
+            void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      fragmentShader: `varying vec2 vUv; uniform float uT; uniform float uNight;
+            ${NIGHT_TINT}
+            void main(){
+              float u=vUv.x, v=vUv.y;
+              float a=u*47.+sin(v*9.-uT*3.)*0.36;
+              float streak=sin(a)*0.21+sin(a*2.83)*0.09+sin(a*0.39)*0.26;
+              float ripple=sin(v*12.-uT*9.+streak*5.+sin(a*0.36));
+              float foam=smoothstep(0.51,0.72,v+0.032*ripple);
+              float edge=1.-smoothstep(0.01,0.13,min(u,1.-u));
+              float light=0.28+streak*0.34+0.12*ripple+0.25*foam;
+              vec3 c=mix(vec3(0.16,0.57,0.71),vec3(0.76,0.97,1.),light);
+              float glint=smoothstep(0.48,0.6,streak+0.31*ripple);
+              c=mix(c,vec3(0.96,1.,1.),max(edge,glint*0.81));
+              gl_FragColor=vec4(nightTint(c),1.);
+            }`,
+    });
+    flow.side = THREE.DoubleSide;
+    for (let i = 0; i < 3; i++) {
+      const h = HILL_H / 3,
+        cx = FALL_X[i],
+        z = shelf(i, cx),
+        end = i ? shelf(i - 1, -1.18) - 0.27 : -0.2;
+      const rows = [
+        [-0.31, h + 0.02],
+        [-0.1, h + 0.04],
+        [0.04, h + 0.025],
+        [0.16, h - 0.04],
+        [0.22, h - 0.18],
+        [0.29, h * 0.42],
+        [0.34, 0.06],
+        [0.46, 0.034],
+        [end - z, i ? 0.02 : -0.115],
+      ];
+      const poly = rows.map(([dz]) => [cx, z + dz]);
+      // Frame the lip and splash pool with mossy ledges.
+      for (const sign of [-1, 1]) {
+        for (const [dx, dz, r, dy] of [
+          [0.34, 0.02, 0.21, h - 0.17],
+          [0.41, 0.26, 0.19, 0.13],
+          [0.34, 0.52, 0.135, 0.055],
+        ]) {
+          const x = cx + sign * dx;
+          stone(G0, L("big"), r, 15 + i * 7 + dz * 10 + sign, 1.12, 0x847d77, [x, i * h + dy, z + dz], i + dx, true);
+        }
+      }
+      root.add(ribbon(poly, [0.56, 0.42, 0.35][i], 0.7, (_, __, j) => i * h + rows[j][1], flow));
+      foam(cx,i*h+0.052,z+0.39,0.31);
+    }
     nightFns.push((k) => { U.water.uNight.value = k; });
     updaters.push((t) => { U.water.uT.value = t; });
 
@@ -1066,14 +2040,15 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     const angDist = (a, b) => Math.abs(((a - b + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
     for (let i = 0; i < 30; i++) {
       const a = (i / 30) * Math.PI * 2 + 0.07;
-      if (angDist(a, outA) < 0.38 || angDist(a, feedA) < 0.22) continue;
+      if (angDist(a, -1.68) < 0.39 || angDist(a, outA) < 0.38 || angDist(a, feedA) < 0.22) continue;
       const R = pondR(a) + 0.06, x = POND.x + Math.cos(a) * R, z = POND.z + Math.sin(a) * R, r = 0.08 + ((i * 7) % 5) * 0.022;
-      G0(M, softRock(r, i + 3, 0.7, 8), [0xc4bab0, 0xb1a69b, 0xd0c7bc, 0xa99e93][i % 4], [x, heightAt(x, z) + r * 0.25 - 0.02, z], i * 1.1);
+      contact(x, z, r * 1.46);
+      stone(G0, M, r, i + 3, 0.7, [0xc4bab0, 0xb1a69b, 0xd0c7bc, 0xa99e93][i % 4], [x, heightAt(x, z) + r * 0.25 - 0.02, z], i * 1.1, true);
     }
     // 几块大一点的景石
-    for (const [a, r] of [[-0.55, 0.22], [2.55, 0.2], [-1.3, 0.16]]) {
+    for (const [a, r] of [[-0.55, 0.22], [2.55, 0.2]]) {
       const R = pondR(a) + 0.2, x = POND.x + Math.cos(a) * R, z = POND.z + Math.sin(a) * R;
-      G0(M, softRock(r, a * 9, 0.85), 0xa89d92, [x, heightAt(x, z) + r * 0.35, z], a * 3);
+      stone(G0, M, r, a * 9, 0.85, 0xa89d92, [x, heightAt(x, z) + r * 0.35, z], a * 3);
       block(x, z, r + 0.08);
     }
     // 喂鱼的地方：一块平平的大石板伸到水边
@@ -1093,13 +2068,21 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     });
     // 雪见灯笼：三条腿、大大的笠，站在池子左边的石头上
     {
-      const a = 3.05, R = pondR(a) + 0.12, x = POND.x + Math.cos(a) * R, z = POND.z + Math.sin(a) * R, y = heightAt(x, z);
+      const a = 2.85, R = pondR(a) + 0.12, x = POND.x + Math.cos(a) * R, z = POND.z + Math.sin(a) * R, y = heightAt(x, z);
       const P = at(x, y, z, 0.3), B = L("big");
       for (let k = 0; k < 3; k++) { const la = (k / 3) * Math.PI * 2; P(B, new THREE.CylinderGeometry(0.03, 0.035, 0.38, 6), COL.stone, [Math.cos(la) * 0.13, 0.18, Math.sin(la) * 0.13], [-Math.sin(la) * 0.3, 0, Math.cos(la) * 0.3]); }
       P(B, new THREE.CylinderGeometry(0.14, 0.14, 0.04, 6), COL.stoneD, [0, 0.38, 0]);
       P(B, new THREE.CylinderGeometry(0.1, 0.1, 0.13, 6), 0xfff0c4, [0, 0.46, 0], 0, 1, 1.15);
-      P(B, new THREE.CylinderGeometry(0.05, 0.34, 0.11, 6), COL.stoneD, [0, 0.58, 0]);
-      P(B, new THREE.SphereGeometry(0.05, 8, 6), COL.stone, [0, 0.66, 0], 0, [1, 1.2, 1]);
+      if (detail) {
+        for (let i = 0; i < 6; i++) {
+          const a = i * Math.PI / 3;
+          P(B, new THREE.BoxGeometry(0.036, 0.14, 0.036), COL.stone, [0.108 * Math.sin(a), 0.46, 0.108 * Math.cos(a)], a);
+        }
+        P(B, turned(18, [[0.509, 0.088], [0.516, 0.14], [0.5, 0.315, COL.stoneD, 0.79], [0.52, 0.339], [0.539, 0.323], [0.56, 0.205, COL.stoneD], [0.62, 0.087], [0.632, 0.048], [0.664, 0.055], [0.691, 0.044], [0.727, 0.001]], COL.stone), "keep");
+      } else {
+        P(B, new THREE.CylinderGeometry(0.05, 0.34, 0.11, 6), COL.stoneD, [0, 0.58, 0]);
+        P(B, new THREE.SphereGeometry(0.05, 8, 6), COL.stone, [0, 0.66, 0], 0, [1, 1.2, 1]);
+      }
       halo(P.to(0, 0.46, 0), 0.8);
       block(x, z, 0.3);
     }
@@ -1136,50 +2119,83 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   /* ---------------- 树：赏花大樱树、几棵小樱树、松树、杜鹃球、石头 */
   const canopyList = [];
   const petalSrc = [];
-  // v39：樱花树冠也换成蓬松的花簇卡片（和主岛的树同一套 foliage3d），原来的球缩小当"芯"
-  const bloom = createFoliage({ toon, parent: root, max: 1400 });
-  updaters.push((t) => bloom.tick(t));
+  const atlas = models?.sk3_tree;
+  const sculpted = atlas || (detail && models.sk2_trunk && models.sk2_bloom && models.sk2_bough);
+  const bloom = sculpted ? null : createFoliage({ toon, parent: root, max: 1400 });
+  if (bloom) updaters.push((t) => bloom.tick(t));
   function sakura(x, z, s, seed, big) {
     const y = heightAt(x, z), rr = mulberry(seed * 977 + 3);
-    const P = at(x, y, z, seed * 1.3, s), TB = L("big"), CB = L("canopy");
-    const BARK = 0x7b5244, BARKD = 0x664235;
-    if (big) {
-      P(TB, new THREE.CylinderGeometry(0.26, 0.42, 0.4, 12), BARKD, [0, 0.2, 0]);
-      P(TB, new THREE.CylinderGeometry(0.2, 0.27, 1.1, 12), BARK, [0.04, 0.9, 0], [0, 0, -0.06]);
-      P(TB, new THREE.CylinderGeometry(0.15, 0.2, 0.7, 11), BARK, [0.1, 1.72, 0.02], [0.04, 0, -0.12]);
+    contact(x, z, (big ? 0.63 : 0.32) * s);
+    const P = at(x, y, z, big && atlas ? 0 : seed * 1.3, s), TB = L("big"), CB = L("canopy");
+    if (sculpted) {
+      const tree = atlas && cherryTree(big, seed);
+      const trunk = P(TB, tree ? tree.trunk : big ? models.sk2_trunk : models.sk2_bough, "keep");
+      // 山坡上的根沿坡面扎进地里
+      const roots = trunk.attributes.position;
+      const steep = y > 0.1 && y < HILL_H - 0.1;
+      if (steep) {
+        G0(TB, riverStone(seed, 0xb0a288, true), "keep", [x, y - 0.345, z], 0.48, [0.33, 0.36, 0.344]);
+        G0(TB, riverStone(seed + 1, 0xcfbfa2, true), "keep", [x - 0.208, y - 0.234, z + 0.044], 1.6, [0.154, 0.182, 0.16]);
+      }
+      if (!big) for (let i = 0; i < roots.count; i++) {
+        const t = smooth(0.35 * s, 0, roots.getY(i) - y);
+        if (t > 0) {
+          const dy = heightAt(roots.getX(i), roots.getZ(i)) - y;
+          roots.setY(i, roots.getY(i) + t * (Math.max(steep ? -0.113 : -0.16, Math.min(dy, 0.14)) - 0.022));
+        }
+      }
+      if (tree) CB.push(tree.crown.applyMatrix4(P.M));
+      const crown = tree ? tree.crown : P(CB, big ? models.sk2_crown : models.sk2_bloom, "keep");
+      const tint = new THREE.Color(seed % 3 === 2 ? 0xf897b4 : 0xffe1eb);
+      const color = crown.attributes.color;
+      if (!big) for (let i = 0; i < color.count; i++) {
+        _c.fromBufferAttribute(color, i);
+        if (seed === 29) _c.setRGB(_c.r, _c.g * 0.14, _c.b * 0.07);
+        else if (seed === 11 || seed === 19) _c.setRGB(_c.r, _c.g * 0.45, _c.b * 0.63);
+        else _c.lerp(tint, seed === 13 || seed === 23 ? 0.46 : 0.12);
+        color.setXYZ(i, _c.r, _c.g, _c.b);
+      }
     } else {
-      P(TB, new THREE.CylinderGeometry(0.11, 0.17, 0.95, 9), BARK, [0, 0.47, 0], [0, 0, -0.06]);
+      const BARK = 0x7b5244, BARKD = 0x664235;
+      if (big) {
+        P(TB, new THREE.CylinderGeometry(0.26, 0.42, 0.4, 12), BARKD, [0, 0.2, 0]);
+        P(TB, new THREE.CylinderGeometry(0.2, 0.27, 1.1, 12), BARK, [0.04, 0.9, 0], [0, 0, -0.06]);
+        P(TB, new THREE.CylinderGeometry(0.15, 0.2, 0.7, 11), BARK, [0.1, 1.72, 0.02], [0.04, 0, -0.12]);
+      } else {
+        P(TB, new THREE.CylinderGeometry(0.11, 0.17, 0.95, 9), BARK, [0, 0.47, 0], [0, 0, -0.06]);
+      }
+      const nb = big ? 6 : 3, bl = big ? 1.25 : 0.62, by = big ? 1.75 : 0.85;
+      for (let i = 0; i < nb; i++) {
+        const a = (i / nb) * Math.PI * 2 + rr() * 0.6, tilt = big ? 0.95 : 0.75, ca = Math.cos(a), sa = Math.sin(a);
+        P(TB, new THREE.CylinderGeometry(big ? 0.05 : 0.03, big ? 0.1 : 0.055, bl, 7), BARK, [ca * Math.sin(tilt) * bl * 0.5, by + Math.cos(tilt) * bl * 0.5, sa * Math.sin(tilt) * bl * 0.5], [sa * tilt, 0, -ca * tilt]);
+      }
+      const blobs = [];
+      if (big) {
+        blobs.push([0, 3.4, 0, 0.82]);
+        for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; blobs.push([Math.cos(a) * 0.85, 3.0 + rr() * 0.2, Math.sin(a) * 0.85, 0.66]); }
+        for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.2; blobs.push([Math.cos(a) * 1.4, 2.5 + rr() * 0.22, Math.sin(a) * 1.4, 0.5 + rr() * 0.07]); }
+        for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.6; blobs.push([Math.cos(a) * 0.6, 2.5, Math.sin(a) * 0.6, 0.52]); }
+      } else {
+        blobs.push([0, 1.95, 0, 0.6]);
+        for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + rr(); blobs.push([Math.cos(a) * 0.55, 1.6 + rr() * 0.2, Math.sin(a) * 0.55, 0.44 + rr() * 0.06]); }
+      }
+      blobs.forEach(([bx, by2, bz, r], i) => {
+        const pal = PINKS[(i + seed) % 4];
+        P(CB, new THREE.SphereGeometry(r * 0.86, big ? 12 : 10, big ? 9 : 7), canopyCol(pal), [bx, by2, bz], 0, [1, 0.82, 1]);
+        bloom.cluster(P.to(bx, by2, bz), r * s, [pal[2], pal[0]], 0.72);
+      });
     }
-    const nb = big ? 6 : 3, bl = big ? 1.25 : 0.62, by = big ? 1.75 : 0.85;
-    for (let i = 0; i < nb; i++) {
-      const a = (i / nb) * Math.PI * 2 + rr() * 0.6, tilt = big ? 0.95 : 0.75, ca = Math.cos(a), sa = Math.sin(a);
-      P(TB, new THREE.CylinderGeometry(big ? 0.05 : 0.03, big ? 0.1 : 0.055, bl, 7), BARK, [ca * Math.sin(tilt) * bl * 0.5, by + Math.cos(tilt) * bl * 0.5, sa * Math.sin(tilt) * bl * 0.5], [sa * tilt, 0, -ca * tilt]);
-    }
-    const blobs = [];
-    if (big) {
-      blobs.push([0, 3.4, 0, 0.82]);
-      for (let i = 0; i < 6; i++) { const a = (i / 6) * Math.PI * 2 + 0.3; blobs.push([Math.cos(a) * 0.85, 3.0 + rr() * 0.2, Math.sin(a) * 0.85, 0.66]); }
-      for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2 + 0.2; blobs.push([Math.cos(a) * 1.4, 2.5 + rr() * 0.22, Math.sin(a) * 1.4, 0.5 + rr() * 0.07]); }
-      for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.6; blobs.push([Math.cos(a) * 0.6, 2.5, Math.sin(a) * 0.6, 0.52]); }
-    } else {
-      blobs.push([0, 1.95, 0, 0.6]);
-      for (let i = 0; i < 5; i++) { const a = (i / 5) * Math.PI * 2 + rr(); blobs.push([Math.cos(a) * 0.55, 1.6 + rr() * 0.2, Math.sin(a) * 0.55, 0.44 + rr() * 0.06]); }
-    }
-    blobs.forEach(([bx, by2, bz, r], i) => {
-      const pal = PINKS[(i + seed) % 4];
-      P(CB, new THREE.SphereGeometry(r * 0.86, big ? 12 : 10, big ? 9 : 7), canopyCol(pal), [bx, by2, bz], 0, [1, 0.82, 1]);
-      bloom.cluster(P.to(bx, by2, bz), r * s, [pal[2], pal[0]], 0.72);
-    });
     const cr = (big ? 1.95 : 1.05) * s;
     canopyList.push({ x, z, r: cr, y0: y + (big ? 2.0 : 1.35) * s });
     petalSrc.push({ x, z, r: cr * 0.8, y: y + (big ? 2.4 : 1.5) * s, w: big ? 4 : 1 });
     block(x, z, (big ? 0.42 : 0.2) * s);
   }
-  sakura(BIG_TREE.x, BIG_TREE.z, 1, 3, true);
-  for (const [x, z, s, seed] of [[-4.85, -2.7, 1.1, 8], [2.0, -2.35, 0.9, 11], [-4.9, 3.0, 0.95, 13], [-2.1, -5.3, 0.95, 19], [2.3, -5.3, 0.9, 23], [4.75, -4.0, 0.85, 29]]) sakura(x, z, s, seed, false);
+  sakura(BIG_TREE.x, BIG_TREE.z, 0.92, 3, true);
+  for (const [x,z,s,seed] of [[-5.07,-3.17,1.27,8],[-3.97,-4.38,1.17,11],[-5,2.48,0.68,13],[-2.74,-4.79,0.89,19],[2.81,-5.15,0.88,23],[4.59,-3.33,1.26,29]]) sakura(x,z,s,seed,false);
   // 松树：弯弯的树干 + 一层层扁扁的松针团
-  function pine(x, z, s, seed) {
+  function pine(x, z, s, seed, lean = 0) {
     const P = at(x, heightAt(x, z), z, seed, s), B = L("big");
+    if (lean) P.M.multiply(new THREE.Matrix4().makeRotationZ(lean));
     if (SHAPES && SHAPES.sk_pine) { P(B, SHAPES.sk_pine, "keep"); block(x, z, 0.18 * s); return; }
     P(B, new THREE.CylinderGeometry(0.08, 0.13, 0.8, 8), 0x7a5a48, [0.05, 0.4, 0], [0, 0, -0.18]);
     P(B, new THREE.CylinderGeometry(0.06, 0.08, 0.7, 8), 0x7a5a48, [0.25, 1.05, 0], [0, 0, 0.35]);
@@ -1188,31 +2204,163 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     for (const [px, py, pz, r] of [[0.15, 1.45, 0, 0.42], [-0.4, 1.2, 0.15, 0.32], [0.45, 1.05, -0.12, 0.3], [0.08, 1.75, 0.02, 0.28]]) P(B, new THREE.SphereGeometry(r, 10, 6), (x2, y2, z2, ny) => pad(ny), [px, py, pz], 0, [1, 0.38, 0.85]);
     block(x, z, 0.18 * s);
   }
-  pine(-1.15, 4.0, 1.0, 1); pine(-2.95, -3.25, 1.1, 2); pine(4.4, 3.8, 0.85, 3);
+  pine(-4.94, 3.97, 0.78, 0, 0.25);
+  pine(-3,-3.35,1.15,2); pine(3.39,-3.68,0.91,3); pine(5.29,1.42,0.95,1);
   // 杜鹃球（修剪成圆团的灌木，开着粉花）
   const azalea = (x, z, r) => {
     const y = heightAt(x, z);
-    if (SHAPES && SHAPES.sk_azalea) { G0(L("big"), SHAPES.sk_azalea, "keep", [x, y - 0.02, z], x * 5.1, r * 0.95); if (r > 0.2) block(x, z, r * 0.9); return; }
+    contact(x, z, r * 1.25);
+    const shrub = models?.sk2_azalea || models?.sk_azalea;
+    if (shrub) { G0(L("big"), shrub, "keep", [x, y - 0.02, z], x * 5.1, r * 0.95); if (r > 0.2) block(x, z, r * 0.9); return; }
     G0(L("big"), new THREE.SphereGeometry(r, 10, 7), (x2, y2, z2, ny) => (vnoise(x2 * 22 + x * 3, z2 * 22 + y2 * 9) > 0.25 && ny > -0.2 ? 0xff9fc0 : ny > 0.3 ? 0x7dbd66 : 0x63a453), [x, y + r * 0.55, z], 0, [1, 0.72, 1]);
     if (r > 0.2) block(x, z, r * 0.9);
   };
   for (const [x, z, r] of [[-2.55, -2.45, 0.32], [-2.05, -2.0, 0.24], [3.55, 1.45, 0.24], [-2.55, 0.75, 0.22], [1.4, 4.35, 0.22], [-0.3, 4.1, 0.2], [-4.95, -0.2, 0.3], [-4.6, -4.0, 0.3], [0.35, -1.75, 0.24]]) azalea(x, z, r);
   // 石头
   for (const [x, z, r, i] of [[1.85, 4.62, 0.22, 1], [-0.45, 4.7, 0.17, 2], [4.4, 3.2, 0.2, 3], [5.0, -2.0, 0.25, 4], [-5.1, 1.9, 0.2, 5], [-3.7, -3.6, 0.24, 6], [3.6, -4.6, 0.26, 7], [-1.6, 3.5, 0.16, 8], [3.15, -0.15, 0.16, 9]]) {
-    G0(L("big"), softRock(r, i * 5, 0.7), COL.rock[i % 4], [x, heightAt(x, z) + r * 0.25, z], i);
+    stone(G0, L("big"), r, i * 5, 0.7, COL.rock[i % 4], [x, heightAt(x, z) + r * 0.25, z], i);
     block(x, z, r + 0.05);
   }
 
+  // Low clipped hedges with clustered florets and narrow grass leaves.
+  {
+    const random = mulberry(487),
+      grass = surface(),
+      M = L("big");
+    const leaf = new THREE.IcosahedronGeometry(1, 1);
+    leaf.computeVertexNormals();
+    // The hedge bases sit below the turf. Keep the rim for sloping beds.
+    const top = [], p = leaf.attributes.position;
+    for (let i = 0; i < p.count; i += 3) {
+      if (Math.max(p.getY(i), p.getY(i + 1), p.getY(i + 2)) > -0.4) top.push(i, i + 1, i + 2);
+    }
+    leaf.setIndex(top);
+    // Five lobed petals around a warm centre. Rotate the blooms toward the edge of each plant.
+    const flower = surface();
+    const center = flower.vertex(0, 0, 0, 0xffffff);
+    for (let k = 0; k < 20; k++) {
+      const a = (k * Math.PI) / 10,
+        r = [0.62, 0.94, 1, 0.94][k % 4];
+      flower.vertex(r * Math.sin(a), r * 0.45, r * Math.cos(a), 0xffffff);
+      flower.ix.push(center, k + 1, ((k + 1) % 20) + 1);
+    }
+    const floret = flower.mesh();
+    function bed(x, z, r, tint) {
+      const y = heightAt(x, z);
+      contact(x, z, r * 1.58);
+      for (let k = 0; k < 5; k++) {
+        const a = k * 2.4,
+          d = k ? r * 0.62 : 0;
+        const w = r * (k ? 0.39 + 0.22*random() : 0.82);
+        G0(
+          M,
+          leaf,
+          (u, v) => (v > 0.3 ? (k % 2 ? 0x8ec445 : 0x71af47) : v > -0.25 ? 0x50933f : 0x357558),
+          [x + d * Math.cos(a), y + w * 0.29, z + d * Math.sin(a)],
+          a,
+          [w, w * 0.85, w],
+        );
+      }
+      const flowers = 9 + Math.floor(16 * random());
+      const centerAngle = random() * 6.28;
+      if (tint)
+        for (let k = 0; k < flowers; k++) {
+          const a = k * 2.4 + centerAngle,
+            d = r * Math.sqrt(k / flowers) * (0.76 + 0.13*random()),
+            w = r * (0.14 + 0.14 * random());
+          const light = new THREE.Color(tint).lerp(new THREE.Color(0xffe9e0), random() * 0.32).getHex();
+          G0(
+            M,
+            floret,
+            (u, v) => (v < 0.1 ? 0xffb555 : v > 0.34 ? light : tint),
+            [x + d * Math.cos(a), y + r * (0.88 - (0.37 * k) / flowers), z + d * Math.sin(a)],
+            [0, -a, -0.15 - (0.86 * k) / flowers],
+            w,
+          );
+        }
+      if (r > 0.24) block(x, z, r * 0.87);
+      for (let j = 0; j < 10; j++) {
+        const a = j * 2.4,
+          px = x + Math.cos(a) * r,
+          pz = z + Math.sin(a) * r,
+          py = heightAt(px, pz);
+        if (Math.abs(py - y) > 0.14) continue;
+        for (let k = 0; k < 7; k++) {
+          const b = k * 2.4 + j,
+            dx = Math.cos(b),
+            dz = Math.sin(b),
+            h = 0.08 + random() * 0.18;
+          const v = grass.vertex(px - dz * 0.036, py - 0.025, pz + dx * 0.036, 0x488832);
+          grass.vertex(px + dx * 0.1, py + h, pz + dz * 0.1, k % 2 ? 0xd3e965 : 0xa1d33d);
+          grass.vertex(px + dz * 0.036, py - 0.025, pz - dx * 0.036, 0x68a038);
+          grass.ix.push(v, v + 1, v + 2, v, v + 2, v + 1);
+        }
+      }
+    }
+    const colors = [0, 0xff558f, 0xffb0cf, 0xab7ffc, 0x60acf9, 0xf43456, 0xffdf7e];
+    for (const [x, z, r, c] of [
+      [-5.31, 1.7, 0.34, 1],
+      [-5.28, 2.69, 0.42, 3],
+      [-4.82, 3.27, 0.35, 1],
+      [-4.44, 3.54, 0.32, 2],
+      [-4.12, 3.96, 0.33, 0],
+      [-3.73, 4.14, 0.26, 4],
+      [-3.68, 2.87, 0.26, 6],
+      [-3.32, 3.61, 0.23, 0],
+      [-2.18, 3.77, 0.28, 0],
+      [-2.11, 4.41, 0.42, 3],
+      [-1.57, 4.53, 0.36, 0],
+      [-1.36, 4.16, 0.3, 1],
+      [-0.94, 4.46, 0.24, 0],
+      [2.09, 4.51, 0.26, 0],
+      [2.44, 4.32, 0.21, 5],
+      [1.86, 4.84, 0.21, 0],
+      [4.4, 3.57, 0.34, 3],
+      [4.8, 3.2, 0.3, 1],
+      [5.16, 2.73, 0.4, 0],
+      [5.31, 2.1, 0.32, 6],
+      [4.86, 1.57, 0.34, 2],
+      [4.54, 1.31, 0.45, 1],
+      [5.32, 0.74, 0.36, 0],
+      [4.09, 0.92, 0.3, 3],
+      [3.4, 0.83, 0.23, 2],
+      [1.88, 0.53, 0.25, 1],
+      [-2.43, 1.26, 0.21, 1],
+      [-1.66, 1.54, 0.21, 0],
+      [-0.24, 1.07, 0.19, 3],
+      [-5.03, -0.43, 0.4, 4],
+      [-5.33, -0.9, 0.43, 1],
+      [-2.19, -1.64, 0.32, 3],
+      [-1.87, -1.33, 0.32, 2],
+      [-0.56, -1.23, 0.32, 5],
+      [-0.32, -1.56, 0.3, 1],
+      [-2.77, -3.07, 0.42, 0],
+      [-2.27, -2.61, 0.49, 1],
+      [-1.86, -2.38, 0.31, 5],
+      [-0.67, -2.31, 0.35, 3],
+      [-0.3, -2.35, 0.29, 2],
+      [-3.41, -3.74, 0.43, 2],
+      [-2.53, -3.59, 0.33, 1],
+      [2.39, -3.6, 0.4, 5],
+      [2.88, -3.57, 0.38, 0],
+      [2.22, -2.42, 0.43, 3],
+      [2.67, -2.51, 0.31, 1],
+      [3.84, -2.98, 0.44, 2],
+      [4.33, -2.82, 0.41, 1],
+    ])
+      bed(x, z, r, colors[c]);
+    G0(M, grass.mesh(), "keep");
+  }
   /* ---------------- 竹林 + 竹篱笆 */
   const bamboo = [];
   {
-    const clusters = [[4.3, -1.2, 7], [5.05, -0.35, 5], [3.6, -3.0, 6], [4.8, -2.5, 6], [4.15, -3.85, 6], [5.15, -1.55, 4], [4.95, 0.95, 4]];
+    const clusters = [[4.65, -1.58, 5], [5.24, -0.45, 5], [5.1, -2.31, 4]];
     const tor = T.pathLines[5];
     for (const [cx, cz, n] of clusters) {
       for (let i = 0; i < n; i++) {
         const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.42, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r;
         if (tor(x, z).d < 0.45) continue;
-        bamboo.push({ x, z, y: heightAt(x, z) - 0.03, hs: 0.8 + rnd() * 0.35, lx: (rnd() - 0.5) * 0.1, lz: (rnd() - 0.5) * 0.1, ph: rnd() * 6.3 });
+        bamboo.push({ x, z, y: heightAt(x, z) - 0.03, hs: 0.6 + rnd() * 0.24, lx: (rnd() - 0.5) * 0.1, lz: (rnd() - 0.5) * 0.1, ph: rnd() * 6.3 });
       }
       block(cx, cz, 0.5);
     }
@@ -1236,17 +2384,20 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     }
     for (const [x, z] of [[5.72, -1.3], [5.8, -0.8], [5.82, -0.3], [5.7, -1.8]]) block(x, z, 0.32); // 竹林背后贴着海岸的一窄条
     // 竹林小路边一盏石灯笼
-    const P = at(3.0, heightAt(3.0, -1.85), -1.85, 0, 0.9);
-    halo(P.to(0, toroParts(P, L("big"), 1), 0), 0.75);
+    const P = at(3.0, heightAt(3.0, -1.85), -1.85, 0, 1.56);
+    halo(P.to(0, toro(P, L("big"), 1), 0), 0.75);
     block(3.0, -1.85, 0.18);
   }
 
   /* ---------------- 小卖部（屋台）：木推车 + 小屋顶 + 暖帘 + 红灯笼 + 一排团子 */
   const shopSpots = {};
   {
-    const P = at(SHOP.x, 0, SHOP.z, SHOP.rot), M = L("shop"), F = L("shopFine");
-    P(M, new THREE.BoxGeometry(1.3, 0.5, 0.6, 1, 5, 1), { face: (x, y) => (Math.floor((y + 1) * 9) % 2 ? 0xc08b5a : 0xb07c4e) }, [0, 0.36, 0]);
-    P(M, new THREE.BoxGeometry(1.42, 0.06, 0.72), COL.woodL, [0, 0.64, 0.02]);
+    const P = at(SHOP.x, 0, SHOP.z, SHOP.rot, 1.2), M = L("shop"), F = L("shopFine");
+    if (detail) {
+      for (let i = 0; i < 5; i++) board(P, M, 1.3, 0.1, 0.6, [0xb47a4b, 0xc8905e, 0xbe8251][i % 3], [0, 0.16 + 0.1 * i, 0]);
+      for (const x of [-0.596, 0.596]) board(P, M, 0.5, 0.062, 0.036, 0x805338, [x, 0.36, 0.306], [0, 0, Math.PI / 2]);
+    } else P(M, new THREE.BoxGeometry(1.3, 0.5, 0.6, 1, 5, 1), { face: (x, y) => (Math.floor((y + 1) * 9) % 2 ? 0xc08b5a : 0xb07c4e) }, [0, 0.36, 0]);
+    board(P, M, 1.42, 0.06, 0.72, COL.woodL, [0, 0.64, 0.02]);
     // 车轮
     for (const sx of [-1, 1]) {
       P(M, new THREE.CylinderGeometry(0.28, 0.28, 0.06, 18), 0x6b4a36, [sx * 0.69, 0.28, -0.05], [0, 0, Math.PI / 2]);
@@ -1254,10 +2405,14 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       for (let k = 0; k < 4; k++) P(F, new THREE.BoxGeometry(0.075, 0.48, 0.03), 0x8a6447, [sx * 0.725, 0.28, -0.05], [k * Math.PI / 4, 0, 0]);
     }
     // 柱子 + 小屋顶
-    for (const [x, z] of [[-0.66, -0.28], [0.66, -0.28], [-0.66, 0.3], [0.66, 0.3]]) P(M, new THREE.BoxGeometry(0.06, 0.95, 0.06), COL.woodD, [x, 1.14, z]);
-    P(M, gableRoof(0.52, 0.26, 1.62, { th: 0.06, steps: 8 }), stripeCol(1.62, 8, [0x9b5a3c, 0x8a4e33, 0x6b4030, 0x5a3a2a]), [0, 1.6, 0.01]);
-    for (const sx of [-1, 1]) P(M, gablePanel(0.52, 0.26, { th: 0.06 }), COL.woodL, [sx * 0.76, 1.6, 0.01], sx * Math.PI / 2);
-    P(M, new THREE.BoxGeometry(1.72, 0.07, 0.09), 0x5a3a2a, [0, 1.87, 0.01]);
+    for (const [x, z] of [[-0.66, -0.28], [0.66, -0.28], [-0.66, 0.3], [0.66, 0.3]]) board(P, M, 0.06, 0.95, 0.06, COL.woodD, [x, 1.14, z]);
+    if (detail) {
+      shopRoof(P, M);
+    } else {
+      P(M, gableRoof(0.52, 0.26, 1.62, { th: 0.06, steps: 8 }), stripeCol(1.62, 8, [0x9b5a3c, 0x8a4e33, 0x6b4030, 0x5a3a2a]), [0, 1.6, 0.01]);
+      for (const sx of [-1, 1]) P(M, gablePanel(0.52, 0.26, { th: 0.06 }), COL.woodL, [sx * 0.76, 1.6, 0.01], sx * Math.PI / 2);
+      P(M, new THREE.BoxGeometry(1.72, 0.07, 0.09), 0x5a3a2a, [0, 1.87, 0.01]);
+    }
     // 暖帘：红底四片，白字一样的小方块
     for (let k = 0; k < 4; k++) {
       P(M, new THREE.BoxGeometry(0.31, 0.3, 0.012), 0xc8413c, [-0.48 + k * 0.32, 1.42, 0.34]);
@@ -1265,7 +2420,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     }
     P(M, new THREE.CylinderGeometry(0.014, 0.014, 1.4, 5), COL.woodD, [0, 1.58, 0.34], [0, 0, Math.PI / 2]);
     // 两个红灯笼
-    for (const sx of [-1, 1]) { chochinParts(P, M, sx * 0.62, 1.12, 0.42, 1, 0xe8473a); halo(P.to(sx * 0.62, 1.12, 0.42), 0.9, 0xffa050); }
+    for (const sx of [-1, 1]) { lantern(P, M, sx * 0.62, 1.12, 0.42, 1, 0xe8473a, 1.58); halo(P.to(sx * 0.62, 1.12, 0.42), 0.9, 0xffa050); }
     // 柜台上：三串团子、小茶壶、一叠小盘子
     for (let k = 0; k < 3; k++) {
       const x = -0.42 + k * 0.1;
@@ -1276,6 +2431,14 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     P(M, new THREE.CylinderGeometry(0.015, 0.02, 0.1, 6), 0x5f7f6a, [0.34, 0.76, 0.05], [0, 0, -0.9]);
     P(M, new THREE.CylinderGeometry(0.03, 0.03, 0.02, 8), 0x4a3a30, [0.25, 0.82, 0.05]);
     for (let k = 0; k < 3; k++) P(M, new THREE.CylinderGeometry(0.07, 0.06, 0.018, 12), 0xffffff, [0.48, 0.68 + k * 0.02, 0.1]);
+    // Lower the counter and its display together, keeping full headroom.
+    for (const g of [...M, ...F]) {
+      const p = g.attributes.position;
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i);
+        p.setY(i, y - 0.22 * clamp01(y / 0.79) * smooth(1.34, 1.12, y));
+      }
+    }
     // 旁边一个酒桶 + 一个小木箱
     { const w = P.to(0.98, 0, -0.18), y = heightAt(w.x, w.z), BP = at(w.x, y, w.z, SHOP.rot);
       BP(M, new THREE.CylinderGeometry(0.17, 0.17, 0.36, 14), { face: (x, yy) => (Math.abs(yy) > 0.1 && Math.abs(yy) < 0.14 ? 0x3a2a22 : 0xd9b27c) }, [0, 0.18, 0]);
@@ -1286,7 +2449,8 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       block(w.x, w.z, 0.22); }
     for (const [x, z, r] of [[-0.35, 0, 0.52], [0.35, 0, 0.52]]) { const w = P.to(x, 0, z); block(w.x, w.z, r); }
     shopSpots.front = P.to(-0.05, 0, 0.95);
-    shopSpots.maneki = P.to(0, 0, -0.88); // 柜台后面
+    shopSpots.maneki = P.to(0, 0.175, -0.57);
+    board(P,M,0.52,0.175,0.48,COL.wood,[0,0.0875,-0.57]); // 柜台后面
   }
 
   /* ---------------- 野餐：红毯 + 野点伞（+ setPicnic 打开时的便当、茶具） */
@@ -1302,10 +2466,15 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     const PU = at(...P.to(px, 0, pz).toArray(), MAT.rot);
     PU(M, new THREE.CylinderGeometry(0.022, 0.025, 1.85, 7), 0x6b4a36, [-Math.sin(lean) * 0.92, 0.92, 0], [0, 0, lean]);
     const top = [-Math.sin(lean) * 1.8, 1.8];
-    PU(M, new THREE.ConeGeometry(0.95, 0.3, 28, 1, true), (x, y, z, ny) => (ny > 0 ? 0xe0414b : 0xf07a7f), [top[0], top[1], 0], [0, 0, lean]);
-    PU(M, new THREE.CylinderGeometry(0.95, 0.95, 0.03, 28, 1, true), 0xc83440, [top[0] - Math.sin(lean) * -0.15, top[1] - 0.15, 0], [0, 0, lean]);
-    PU(M, new THREE.SphereGeometry(0.05, 8, 6), COL.woodD, [top[0] - Math.sin(lean) * 0.18, top[1] + 0.17, 0]);
-    for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; PU(F, new THREE.BoxGeometry(0.9, 0.012, 0.012), 0xffd0d0, [top[0] + Math.cos(a) * 0.45, top[1] - 0.1, Math.sin(a) * 0.45], [0, -a, -0.32 + lean]); }
+    if (detail) {
+      PU(M, parasol(), "keep", [top[0], top[1], 0], [0, 0, lean]);
+      PU(M, turned(12, [[0.08, 0.03], [0.15, 0.081], [0.18, 0.08], [0.19, 0.041, COL.gold], [0.216, 0.039], [0.22, 0.001]], COL.woodD), "keep", [top[0], top[1], 0], [0, 0, lean]);
+    } else {
+      PU(M, new THREE.ConeGeometry(0.95, 0.3, 28, 1, true), (x, y, z, ny) => (ny > 0 ? 0xe0414b : 0xf07a7f), [top[0], top[1], 0], [0, 0, lean]);
+      PU(M, new THREE.CylinderGeometry(0.95, 0.95, 0.03, 28, 1, true), 0xc83440, [top[0] - Math.sin(lean) * -0.15, top[1] - 0.15, 0], [0, 0, lean]);
+      PU(M, new THREE.SphereGeometry(0.05, 8, 6), COL.woodD, [top[0] - Math.sin(lean) * 0.18, top[1] + 0.17, 0]);
+      for (let k = 0; k < 14; k++) { const a = (k / 14) * Math.PI * 2; PU(F, new THREE.BoxGeometry(0.9, 0.012, 0.012), 0xffd0d0, [top[0] + Math.cos(a) * 0.45, top[1] - 0.1, Math.sin(a) * 0.45], [0, -a, -0.32 + lean]); }
+    }
     { const w = PU.to(0, 0, 0); block(w.x, w.z, 0.1); }
     matSpot.edge = P.to(-0.2, 0, MAT.d / 2 - 0.12);
     // 便当（两层漆盒）+ 茶壶 + 茶杯 + 樱饼 —— 先合成一个网格，开关 visible
@@ -1332,46 +2501,121 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
 
   /* ---------------- 沿路的灯：木柱灯 + 入口的一对石灯笼 */
   {
-    for (const [x, z] of [[1.05, 4.05], [0.0, 2.0], [0.15, 1.1], [-1.2, 2.95], [-2.6, 0.95], [1.2, -0.25], [1.25, 3.05]]) {
+    for (const [x, z] of [[1.05, 4.05], [0.07, 1.6], [-1.08, 3.16], [1.15, 0.14]]) {
       const P = at(x, heightAt(x, z), z, 0.3);
-      const hy = andonParts(P, L("small"));
+      P.M.scale(new THREE.Vector3(1.14, 1.44, 1.14));
+      contact(x, z, 0.18);
+      const hy = andon(P, L("small"));
       halo(P.to(0, hy, 0), 0.85);
       block(x, z, 0.12);
     }
     const s0 = T.tor.at(0.0);
     for (const sx of [-1, 1]) {
-      const x = s0.x - s0.tz * sx * 0.72, z = s0.z + s0.tx * sx * 0.72;
+      const x = s0.x - s0.tz * sx * 0.74, z = s0.z + s0.tx * sx * 0.74;
       const P = at(x, heightAt(x, z), z, 0);
-      halo(P.to(0, toroParts(P, L("big"), 1), 0), 0.8);
+      P.M.scale(new THREE.Vector3(1.14, 1.56, 1.14));
+      halo(P.to(0, toro(P, L("big"), 1), 0), 0.8);
       block(x, z, 0.2);
     }
   }
 
+  if (detail) {
+    const { position, color } = terrain.geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), z = position.getZ(i);
+      let occ = 0;
+      for (const a of contacts) {
+        if (Math.abs(x - a.x) > a.radius || Math.abs(z - a.z) > a.radius) continue;
+        const r2 = ((x - a.x) ** 2 + (z - a.z) ** 2) / (a.radius * a.radius);
+        occ = Math.max(occ, smooth(1, 0.05, r2));
+      }
+      if (occ) color.setXYZ(i, color.getX(i) * (1 - 0.18 * occ), color.getY(i) * (1 - 0.21 * occ), color.getZ(i) * (1 - 0.23 * occ));
+    }
+  }
+
   /* ---------------- 合并、描边、打标签 */
-  const tagged = [];
   const emit = (name, line, tag, mat = skMat) => {
     const list = BK[name];
     if (!list || !list.length) return null;
     const m = new THREE.Mesh(merge(list), mat);
     m.name = "sk-" + name;
-    if (line > 0) outlined(m, line);
+    if (line > 0) { outlined(m, line); casters.add(m); }
     if (tag) { m.traverse((o) => { o.userData.what = tag; }); tagged.push(m); }
     root.add(m);
     return m;
   };
-  emit("big", 0.026);
+  // Fine details share the parent material and tap target in the soft style.
+  const bigMesh = emit("big", 0.026);
+  if (!bigMesh.children.length) {
+    for (const key of Object.keys(BK)) if (key.endsWith("Fine") && BK[key.slice(0, -4)]) {
+      BK[key.slice(0, -4)].push(...BK[key]);
+      delete BK[key];
+    }
+  }
   emit("small", 0.012);
   emit("flat", 0);
-  emit("ground", 0.014, "isleground");
+  const groundMesh = emit("ground", 0.014, "isleground");
   emit("groundFine", 0, "isleground");
   for (const [name, tag, line] of [["shrine", "sk:shrine", 0.024], ["omikuji", "sk:omikuji", 0.014], ["ema", "sk:ema", 0.016], ["tea", "sk:tea", 0.024], ["koi", "sk:koi", 0.016], ["picnic", "sk:picnic", 0.016], ["shop", "sk:shop", 0.02]]) {
     emit(name, line, tag);
     emit(name + "Fine", 0, tag);
   }
   // 树冠单独一个网格（材质能变半透明：角色走到树底下时看得见）
-  const canopyMat = glowToon(toon, U.glow, { opacity: 1 });
+  const canopyMat = glowToon(toon, U.glow, atlas ? { map: atlas, side: THREE.DoubleSide, alphaTest: .39 } : { opacity: 1 });
+  const coverage = { value: 1 };
+  if (atlas) {
+    // Both sides share soft outward normals. Screen-space coverage fades an
+    // entire stack of cards together, so overlapping layers cannot hide a player.
+    const compile = canopyMat.onBeforeCompile;
+    canopyMat.customProgramCacheKey = () => "sk3_tree";
+    canopyMat.onBeforeCompile = (sh) => {
+      compile(sh);
+      sh.uniforms.coverage = coverage;
+      sh.fragmentShader = "uniform float coverage;\n" + sh.fragmentShader
+        .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal *= faceDirection;")
+        .replace("#include <alphatest_fragment>", `#include <alphatest_fragment>
+          vec3 plane = normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+          float facing = abs(dot(plane,normalize(vViewPosition)));
+          if (diffuseColor.a * smoothstep(.31, .68, facing) < alphaTest) discard;
+          if (coverage < 1. && fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))) > coverage) discard;`);
+    };
+  }
   const canopyMesh = emit("canopy", 0.034, null, canopyMat);
+  if (atlas) canopyMesh.raycast = noRay;
   const canopyLine = canopyMesh.children[0] ? canopyMesh.children[0].material : {}; // 柔和画风（不描边）下没有外壳子网格，以前这里直接报错、整座岛进不去
+  // Keep whole quads and spread each density across every tree. No rebuild
+  // when adaptive quality changes, and the fade shader still covers all cards.
+  const cards = canopyMesh.geometry;
+  const levels = [];
+  if (atlas) {
+    const src = cards.index.array, order = new src.constructor(src.length);
+    let end = 0;
+    for (const residue of [0, 4, 2, 6, 1, 5, 3, 7]) {
+      for (let i = residue * 6; i < src.length; i += 48) {
+        order.set(src.subarray(i, i + 6), end);
+        end += 6;
+      }
+      levels.push(end);
+    }
+    cards.index.array = order;
+  }
+  let visibleCards = levels[7];
+  function setQuality(q = 0) {
+    if (atlas) { visibleCards = levels[7 - q]; cards.setDrawRange(0, visibleCards); }
+  }
+  function setupShadows(sun) {
+    cullStrips(terrain);
+    root.traverse(o => {
+      if (!o.castShadow) return;
+      if (o === canopyMesh && atlas) {
+        o.onBeforeShadow = () => cards.setDrawRange(0, levels[2]);
+        o.onAfterShadow = () => cards.setDrawRange(0, visibleCards);
+      } else if (casters.has(o)) {
+        staticShadow(o, sun, o.name === "sk3_shrine" ? 0 : 0.00035);
+        if (o === bigMesh || o === groundMesh) cullStrips(o);
+      } else if (o.name !== "sk-bamboo") o.castShadow = false;
+    });
+  }
   let fadeK = 1;
 
   /* ---------------- 绘马（InstancedMesh，0..12 块）+ 求签纸条（0..10 条） */
@@ -1410,26 +2654,41 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   /* ---------------- 竹子：竹竿（带描边）+ 竹叶（一簇簇细长的叶片） */
   {
     const SEG = 5, H = 3.2, segH = H / SEG, sp = [];
-    for (let i = 0; i < SEG; i++) {
-      const r0 = 0.044 - i * 0.004, r1 = r0 - 0.004;
-      sp.push(part(new THREE.CylinderGeometry(r1, r0, segH, 6, 1, true), i % 2 ? 0x93c96f : 0x86c064, [0, segH * (i + 0.5), 0]));
-      sp.push(part(new THREE.CylinderGeometry(r1 + 0.009, r1 + 0.009, 0.035, 6, 1, true), 0x6a9c4c, [0, segH * (i + 1), 0]));
+    if (detail) {
+      const rings = [[0, 0.044, 0x609443]];
+      for (let i = 1; i <= SEG; i++) {
+        const y = segH * i, r = 0.044 - i * 0.004;
+        rings.push([y - 0.08, r, 0x91c867], [y - 0.011, r + 0.008, 0x57853e], [y + 0.005, r + 0.008, 0xc3db77], [y + 0.016, r, 0x89bf56]);
+      }
+      sp.push(part(turned(6, rings, 0x85bf5a), "keep"));
+    } else {
+      for (let i = 0; i < SEG; i++) {
+        const r0 = 0.044 - i * 0.004, r1 = r0 - 0.004;
+        sp.push(part(new THREE.CylinderGeometry(r1, r0, segH, 6, 1, true), i % 2 ? 0x93c96f : 0x86c064, [0, segH * (i + 0.5), 0]));
+        sp.push(part(new THREE.CylinderGeometry(r1 + 0.009, r1 + 0.009, 0.035, 6, 1, true), 0x6a9c4c, [0, segH * (i + 1), 0]));
+      }
     }
     const stalkGeo = merge(sp);
     const NB = bamboo.length;
     const stalks = new THREE.InstancedMesh(stalkGeo, skMat, NB);
+    stalks.name = "sk-bamboo";
     stalks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     stalks.frustumCulled = false;
     bamboo.forEach((b, i) => stalks.setColorAt(i, _c.setRGB(0.9 + (i % 3) * 0.05, 0.95 + (i % 2) * 0.05, 0.82 + (i % 4) * 0.05)));
     outlineInstanced(stalks, outlined, 0.012);
     root.add(stalks);
-    // 叶簇：7 片下垂的细叶
-    const blade = new THREE.BufferGeometry();
-    blade.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0.12, 0.012, 0.045, 0.36, 0, 0, 0, 0, 0, 0.36, 0, 0, 0.12, 0.012, -0.045], 3));
-    blade.computeVertexNormals();
-    const bl = [];
-    for (let k = 0; k < 7; k++) bl.push(part(blade, (x) => (x > 0.2 ? 0x8fd06a : 0x5fa84a), [0, 0, 0], [0, (k / 7) * Math.PI * 2 + k * 0.4, -0.35 - (k % 3) * 0.18], 0.9 + (k % 2) * 0.25));
-    const tuftGeo = merge(bl);
+    // 叶簇
+    let tuftGeo;
+    if (detail) {
+      tuftGeo = part(bambooSpray(), "keep");
+    } else {
+      const blade = new THREE.BufferGeometry();
+      blade.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0.12, 0.012, 0.045, 0.36, 0, 0, 0, 0, 0, 0.36, 0, 0, 0.12, 0.012, -0.045], 3));
+      blade.computeVertexNormals();
+      const bl = [];
+      for (let k = 0; k < 7; k++) bl.push(part(blade, (x) => (x > 0.2 ? 0x8fd06a : 0x5fa84a), [0, 0, 0], [0, (k / 7) * Math.PI * 2 + k * 0.4, -0.35 - (k % 3) * 0.18], 0.9 + (k % 2) * 0.25));
+      tuftGeo = merge(bl);
+    }
     const leafMat = toon(0xffffff, { vertexColors: true, side: THREE.DoubleSide });
     const tufts = [];
     bamboo.forEach((b, i) => { for (const [h, s] of [[0.62, 0.8], [0.8, 1.0], [0.96, 1.15]]) tufts.push({ i, h: h * H * b.hs, ry: rnd() * 6.3, s: s * (0.9 + rnd() * 0.3) }); });
@@ -1595,9 +2854,9 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     koiFeed: grounded(teaSpots.feed),
     picnic: grounded(matSpot.edge),
     shop: grounded(shopSpots.front),
-    natives: { kitsune: V(SHRINE.x + 1.6, -5.3), tanuki: grounded(teaSpots.tanuki), maneki: grounded(shopSpots.maneki) },
-    residents: [V(2.35, -1.85), V(-0.6, 3.2), V(-4.65, 2.35)],
-    photo: V(-1.18, -3.3), // 山顶前沿：背后是神社，前面能看到整座岛和海
+    natives: { kitsune: V(SHRINE.x + (shrine ? 2.14 : 1.6), -5.3), tanuki: grounded(teaSpots.tanuki), maneki: shopSpots.maneki },
+    residents: [V(2.34, -1.54), V(-0.6, 3.2), V(-4.65, 2.35)],
+    photo: V(-1.18, -3.55), // 山顶前沿：背后是神社，前面能看到整座岛和海
   };
   // 三位岛民站着朝哪（rotation.y；0 = 朝 +z 镜头）：狐狸巫女看着参道，狸猫朝茶屋门口，招财猫在柜台后面朝客人
   const nativeRot = { kitsune: -0.2, tanuki: TEA.rot + 0.5, maneki: SHOP.rot };
@@ -1610,7 +2869,16 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     return null;
   }
   function setNight(k) { nightK = clamp01(k); for (const f of nightFns) f(nightK); }
+  let nativesSized = false;
   function update(t, dt = 1 / 60, focus) {
+    // moduleLand attaches the three natives as siblings after construction.
+    if (!nativesSized && root.parent) {
+      const natives = root.parent.children.filter(o => o.userData.what === "islenpc" && o.userData.id.startsWith("native:"));
+      if (natives.length) {
+        for (const o of natives) o.scale.multiplyScalar(0.8);
+        nativesSized = true;
+      }
+    }
     // 喂鱼 / 花瓣风在下一帧才按当前时间开始（在第一次 update 之前调用也不会丢）
     if (fedPending) { fedT = t; fedPending = false; }
     if (burstPending) { const c = burstPending; burstPending = null; burst.forEach((b, i) => { b.on = true; b.t0 = t + (i % 8) * 0.04; b.c.copy(c); }); }
@@ -1619,10 +2887,17 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     let under = false;
     if (focus) for (const p of Array.isArray(focus) ? focus : [focus]) if (p && canopyList.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r)) under = true;
     fadeK += ((under ? 0.3 : 1) - fadeK) * Math.min(1, dt * 6);
+    if (atlas) { coverage.value = fadeK > .99 ? 1 : fadeK; return; }
+    // 切换透明模式时刷新着色器，否则 OPAQUE 仍会强制 alpha = 1
+    if (canopyMat.transparent !== (fadeK < 0.99)) {
+      canopyMat.needsUpdate = true;
+      if (canopyMesh.children.length) canopyLine.needsUpdate = true;
+      if (bloom) bloom.mesh.material.needsUpdate = true;
+    }
     canopyMat.opacity = canopyLine.opacity = fadeK;
     canopyMat.transparent = canopyLine.transparent = fadeK < 0.99;
     canopyMat.depthWrite = canopyLine.depthWrite = fadeK > 0.95;
-    bloom.mesh.material.opacity = fadeK; bloom.mesh.material.transparent = fadeK < 0.99; bloom.mesh.material.depthWrite = fadeK > 0.95;
+    if (bloom) { bloom.mesh.material.opacity = fadeK; bloom.mesh.material.transparent = fadeK < 0.99; bloom.mesh.material.depthWrite = fadeK > 0.95; }
   }
   function feedKoi() { fedPending = true; } // 锦鲤游到喂食点附近转圈，~20 秒后散开
   function setKoi({ fed, gold } = {}) {
@@ -1646,7 +2921,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     root.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return;
       meshes++;
-      const g = o.geometry, n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      const g = o.geometry, n = Math.min(g.drawRange.count, g.index ? g.index.count : g.attributes.position.count) / 3;
       const k = o.isInstancedMesh ? n * o.count : o.isPoints ? 0 : n;
       tris += k;
       per.push([(o.name || (o.parent && o.parent.name + ">") || o.type), Math.round(k)]);
@@ -1656,7 +2931,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   }
 
   return {
-    root, heightAt, waterAt, deckAt, blockers, spots, nativeRot,
+    root, setupShadows, setQuality, heightAt: walkHeight, waterAt, deckAt, blockers, spots, nativeRot,
     update, setNight, setKoi, feedKoi, setPicnic, setEmaCount, setOmikujiTied, burstPetals,
     canopy: canopyList.map(({ x, z, r }) => ({ x, z, r })),
     pier: { x: PIER.x, z0: PIER.z0, z1: PIER.z1, half: PIER.half, deckY },

@@ -3,8 +3,13 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=75";
+import { glowSprite } from "./home3d.js?v=78";
 
+export const INTERIOR_MODELS = [
+  "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
+  "in_sofa", "in_bolster", "in_curtain", "in_rug", "in_plant", "in_cactus", "in_door",
+  "in_stove", "in_shelf", "in_recipes", "in_incubator", "in_mailbox", "in_aquarium",
+];
 export const INTERIOR_IDS = ["stove", "incubator", "photowall", "aquarium", "shelf", "mailbox", "recipes", "door"];
 // 推荐的热点标签（HTML 标签用）
 export const INTERIOR_LABELS = {
@@ -98,6 +103,19 @@ class Baker {
     this.parts.get(line).push(g);
     return this;
   }
+  // 保留烘焙色，共用热点的材质和合批；不改缓存的几何体
+  model(geo, pos = [0, 0, 0], rot, scl, tint = 0xffffff) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    g.applyMatrix4(xf(pos, rot, scl, _m));
+    g.applyMatrix4(this.base);
+    if (tint !== 0xffffff) {
+      const c = g.attributes.color;
+      _c.setHex(tint);
+      for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) * _c.r, c.getY(i) * _c.g, c.getZ(i) * _c.b);
+    }
+    if (!this.parts.has(0)) this.parts.set(0, []);
+    this.parts.get(0).push(g);
+  }
   build(mat, parent, outlined) {
     const out = [];
     for (const [line, list] of this.parts) {
@@ -177,7 +195,7 @@ function skyTex(night) {
 }
 
 /* ================================================================ 主函数 */
-export function buildInterior({ toon, outlined }) {
+export function buildInterior({ toon, outlined, models }) {
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 60);
   const own = { tex: [], mats: [] }; // 自己创建的贴图（dispose 用）
@@ -202,23 +220,43 @@ export function buildInterior({ toon, outlined }) {
   const staticMat = toon(0xffffff, { vertexColors: true });
   const S = new Baker(); // 不动的装饰
 
+  // 带倒角的通用木条，长轴为 x，正面朝 z
+  const board = (w, h, d, color, pos, rot) => S.model(models.in_trim, pos, rot, [w, h / 0.14, d / 0.13], color);
+
   /* ---------- 房子结构 */
   const backCol = (nx, ny, nz) => (ny > 0.5 ? C.cut : nz > 0.5 ? C.wall : C.siding);
   const sideCol = (sgn) => (nx, ny, nz) => (ny > 0.5 || nz > 0.5 ? C.cut : nx * sgn > 0.5 ? C.wall : C.siding);
   const wz = BACK - WT / 2, wl = WIN.x - WIN.w / 2, wr = WIN.x + WIN.w / 2, wb = WIN.y - WIN.h / 2, wt = WIN.y + WIN.h / 2;
-  S.add(box(wl + OUT, WH, WT), backCol, [(-OUT + wl) / 2, WH / 2, wz], null, null, 0.016);
-  S.add(box(OUT - wr, WH, WT), backCol, [(wr + OUT) / 2, WH / 2, wz], null, null, 0.016);
-  S.add(box(WIN.w, wb, WT), backCol, [WIN.x, wb / 2, wz], null, null, 0);
-  S.add(box(WIN.w, WH - wt, WT), backCol, [WIN.x, (wt + WH) / 2, wz], null, null, 0);
+  if (models?.in_wall) S.model(models.in_wall);
+  else {
+    S.add(box(wl + OUT, WH, WT), backCol, [(-OUT + wl) / 2, WH / 2, wz], null, null, 0.016);
+    S.add(box(OUT - wr, WH, WT), backCol, [(wr + OUT) / 2, WH / 2, wz], null, null, 0.016);
+    S.add(box(WIN.w, wb, WT), backCol, [WIN.x, wb / 2, wz], null, null, 0);
+    S.add(box(WIN.w, WH - wt, WT), backCol, [WIN.x, (wt + WH) / 2, wz], null, null, 0);
+  }
   for (const sg of [-1, 1]) {
     S.add(box(WT, WH, FRONT - BACK), sideCol(-sg), [sg * (RW + WT / 2), WH / 2, (FRONT + BACK) / 2], null, null, 0.016);
     // 剖面前沿的木柱 + 墙顶木梁
-    S.add(rbox(WT + 0.05, WH + 0.06, 0.08, 0.02), C.siding, [sg * (RW + WT / 2), WH / 2 + 0.01, FRONT], null, null, 0.014);
-    S.add(rbox(WT + 0.06, 0.07, FRONT - BACK + WT + 0.04, 0.02), C.siding, [sg * (RW + WT / 2), WH + 0.03, (FRONT + BACK - WT) / 2], null, null, 0.014);
-    // 墙角柱
-    S.add(box(0.07, WH, 0.07), C.siding, [sg * (RW - 0.03), WH / 2, BACK + 0.03], null, null, 0.01);
+    if (models?.in_trim) {
+      const x = sg * (RW + WT / 2);
+      board(WH + 0.06, 0.17, 0.095, C.siding, [x, 1, FRONT], [0, 0, Math.PI / 2]);
+      board(FRONT - BACK + WT + 0.04, 0.18, 0.077, C.cut, [x, WH + 0.03, -0.01], [-Math.PI / 2, 0, Math.PI / 2]);
+      board(WH, 0.092, 0.096, C.siding, [sg * (RW - 0.036), WH / 2, BACK + 0.036], [0, 0, Math.PI / 2]);
+      for (const y of [0.093, 1.947]) {
+        board(0.19, 0.095, 0.106, 0x996044, [x, y, FRONT]);
+        S.add(cyl(0.017, 0.017, 0.01, 8), C.gold, [x, y, FRONT + 0.055], [Math.PI / 2, 0, 0], null, 0);
+      }
+    } else {
+      S.add(rbox(WT + 0.05, WH + 0.06, 0.08, 0.02), C.siding, [sg * (RW + WT / 2), WH / 2 + 0.01, FRONT], null, null, 0.014);
+      S.add(rbox(WT + 0.06, 0.07, FRONT - BACK + WT + 0.04, 0.02), C.siding, [sg * (RW + WT / 2), WH + 0.03, (FRONT + BACK - WT) / 2], null, null, 0.014);
+      // 墙角柱
+      S.add(box(0.07, WH, 0.07), C.siding, [sg * (RW - 0.03), WH / 2, BACK + 0.03], null, null, 0.01);
+    }
   }
-  S.add(rbox(2 * OUT + 0.06, 0.07, WT + 0.06, 0.02), C.siding, [0, WH + 0.03, wz], null, null, 0.014);
+  if (models?.in_trim) {
+    board(2 * OUT + 0.06, 0.094, 0.18, C.cut, [0, WH + 0.032, wz]);
+    board(2 * OUT, 0.028, 0.20, C.siding, [0, WH - 0.015, wz]);
+  } else S.add(rbox(2 * OUT + 0.06, 0.07, WT + 0.06, 0.02), C.siding, [0, WH + 0.03, wz], null, null, 0.014);
   // 山墙（三角）+ 阁楼小圆窗的框
   {
     const sh = new THREE.Shape();
@@ -241,27 +279,55 @@ export function buildInterior({ toon, outlined }) {
       const ux = -sg * dx / len, uy = dy / len; // 沿坡向上
       const cx = sg * OUT / 2 - ux * 0.13 + (-uy * sg) * 0.0, cy = WH + 0.06 + dy / 2 - uy * 0.13;
       const nx = sg * uy, ny = dx / len; // 坡面外法线
-      S.add(box(len + 0.32, 0.12, 0.78), roofCol, [cx + nx * 0.06, cy + ny * 0.06, BACK - WT - 0.14 + 0.39], [0, 0, -sg * a], null, 0.02);
+      if (models?.in_tile && models.in_trim) {
+        S.frame([cx, cy, BACK - WT + 0.25], [0, 0, -sg * a]);
+        board(len + 0.32, 0.084, 0.76, 0xd46470, [0, 0.042, 0]);
+        const colors = [0xf77f89, 0xee7682, 0xf88a91, 0xf37b88, 0xf7888b];
+        for (let i = 0; i < 10; i++) {
+          S.model(models.in_tile, [(i - 4.5) * 0.233, 0.042, 0], null, [0.97, 1, 1], colors[(i + sg + 1) % 5]);
+        }
+        S.frame();
+      } else S.add(box(len + 0.32, 0.12, 0.78), roofCol, [cx + nx * 0.06, cy + ny * 0.06, BACK - WT - 0.14 + 0.39], [0, 0, -sg * a], null, 0.02);
     }
-    S.add(rbox(0.16, 0.12, 0.8, 0.04), C.ridge, [0, APEX + 0.08, BACK - WT - 0.14 + 0.39], null, null, 0.014);
+    if (models?.in_tile && models.in_trim) {
+      for (let i = 0; i < 3; i++) S.add(halfCyl(0.109, 0.31, 10), i === 1 ? 0xd85a69 : C.ridge, [0, APEX + 0.083 + i * 0.004, BACK - 0.115 + i * 0.281], null, null, 0);
+    } else S.add(rbox(0.16, 0.12, 0.8, 0.04), C.ridge, [0, APEX + 0.08, BACK - WT - 0.14 + 0.39], null, null, 0.014);
   }
   // 地板：木板（错缝）+ 地板厚度 + 前面一排小石头地基
   {
     const r = rng(11), n = 14, pw = (2 * RW) / n;
-    S.add(box(2 * OUT, 0.15, FRONT - BACK + WT), (nx, ny) => (ny > 0.5 ? C.plank[1] : C.slab), [0, -0.095, (FRONT + BACK - WT) / 2], null, null, 0.016);
-    for (let i = 0; i < n; i++) {
+    S.add(box(2 * OUT, 0.15, FRONT - BACK + WT), (nx, ny) => (ny > 0.5 && !models?.in_floor ? C.plank[1] : C.slab), [0, -0.095, (FRONT + BACK - WT) / 2], null, null, 0.016);
+    if (models?.in_floor) {
+      S.model(models.in_floor);
+      if (models.in_trim) {
+        board(2 * OUT, 0.055, 0.056, 0xc98f59, [0, -0.032, FRONT]);
+        board(2 * OUT, 0.028, 0.038, 0x93613f, [0, -0.156, FRONT]);
+      }
+    } else for (let i = 0; i < n; i++) {
       const x = -RW + pw * (i + 0.5), seam = BACK + 0.5 + r() * 1.4;
       S.add(box(pw - 0.008, 0.02, seam - BACK - 0.006), C.plank[i % 4], [x, -0.01, (BACK + seam) / 2], null, null, 0);
       S.add(box(pw - 0.008, 0.02, FRONT - seam - 0.006), C.plank[(i + 2) % 4], [x, -0.01, (seam + FRONT) / 2], null, null, 0);
     }
-    S.add(box(2 * OUT - 0.04, 0.16, FRONT - BACK + WT - 0.04), C.stone[1], [0, -0.25, (FRONT + BACK - WT) / 2], null, null, 0.012);
+    S.add(box(2 * OUT - 0.04, 0.16, FRONT - BACK + WT - 0.04), models?.in_stone ? 0xbca89e : C.stone[1], [0, -0.25, (FRONT + BACK - WT) / 2], null, null, 0.012);
     const sn = 13, sw = (2 * OUT) / sn;
     for (let i = 0; i < sn; i++) {
-      S.add(rbox(sw - 0.03, 0.12, 0.05, 0.035), C.stone[i % 3], [-OUT + sw * (i + 0.5), -0.25 + ((i % 2) - 0.5) * 0.015, FRONT + 0.01], null, null, 0.008);
+      if (models?.in_stone) S.model(models.in_stone, [-OUT + sw * (i + 0.5), -0.25, FRONT + 0.003], null, null, [0xe0ccbd, 0xeadbcf, 0xdacbbf, 0xf2e4d4, 0xe9d6ca][i % 5]);
+      else S.add(rbox(sw - 0.03, 0.12, 0.05, 0.035), C.stone[i % 3], [-OUT + sw * (i + 0.5), -0.25 + ((i % 2) - 0.5) * 0.015, FRONT + 0.01], null, null, 0.008);
     }
   }
   // 护墙板（下半截木板）+ 腰线 + 踢脚线
-  {
+  if (models?.in_trim) {
+    for (const sg of [-1, 0, 1]) {
+      const w = sg ? FRONT - BACK : RW * 2, n = Math.round(w / 0.21);
+      S.frame(sg ? [sg * RW, 0, (BACK + FRONT) / 2] : [0, 0, BACK], [0, -sg * Math.PI / 2, 0]);
+      for (let i = 0; i < n; i++) {
+        board(0.49, w / n - 0.005, 0.023, [0xf8dabc, 0xf0ceaa, 0xf6d6af][i % 3], [w * ((i + 0.5) / n - 0.5), 0.31, 0.011], [0, 0, Math.PI / 2]);
+      }
+      board(w, 0.049, 0.051, C.cut, [0, 0.55, 0.021]);
+      board(w, 0.083, 0.047, C.siding, [0, 0.04, 0.02]);
+    }
+    S.frame();
+  } else {
     const wy = 0.55;
     S.add(box(2 * RW, wy, 0.015), C.wains, [0, wy / 2, BACK + 0.008], null, null, 0);
     S.add(box(2 * RW, 0.035, 0.035), C.cut, [0, wy + 0.01, BACK + 0.018], null, null, 0.006);
@@ -293,10 +359,19 @@ export function buildInterior({ toon, outlined }) {
   /* ---------- 窗户（窗框 + 窗台小花盆 + 窗帘杆；窗外画在 skyMesh 上） */
   {
     const F = 0xfffaf2, fz = BACK + 0.025;
-    S.add(rbox(WIN.w + 0.1, 0.05, 0.06, 0.015), F, [WIN.x, wt + 0.025, fz], null, null, 0.008);
-    S.add(rbox(WIN.w + 0.1, 0.05, 0.06, 0.015), F, [WIN.x, wb - 0.025, fz], null, null, 0.008);
-    S.add(rbox(0.05, WIN.h + 0.1, 0.06, 0.015), F, [wl - 0.025, WIN.y, fz], null, null, 0.008);
-    S.add(rbox(0.05, WIN.h + 0.1, 0.06, 0.015), F, [wr + 0.025, WIN.y, fz], null, null, 0.008);
+    if (models?.in_trim) {
+      for (const sy of [-1, 1]) {
+        board(0.797, 0.064, 0.076, F, [WIN.x, WIN.y + sy * 0.34, fz]);
+        board(0.63, 0.062, 0.071, F, [WIN.x + sy * 0.35, WIN.y, fz], [0, 0, Math.PI / 2]);
+        board(0.649, 0.016, 0.026, 0xdba878, [WIN.x, WIN.y + sy * 0.303, fz]);
+      }
+      board(0.867, 0.029, 0.115, 0x995f43, [WIN.x, wb - 0.086, fz]);
+    } else {
+      S.add(rbox(WIN.w + 0.1, 0.05, 0.06, 0.015), F, [WIN.x, wt + 0.025, fz], null, null, 0.008);
+      S.add(rbox(WIN.w + 0.1, 0.05, 0.06, 0.015), F, [WIN.x, wb - 0.025, fz], null, null, 0.008);
+      S.add(rbox(0.05, WIN.h + 0.1, 0.06, 0.015), F, [wl - 0.025, WIN.y, fz], null, null, 0.008);
+      S.add(rbox(0.05, WIN.h + 0.1, 0.06, 0.015), F, [wr + 0.025, WIN.y, fz], null, null, 0.008);
+    }
     S.add(box(0.025, WIN.h, 0.03), F, [WIN.x, WIN.y, BACK - 0.03], null, null, 0.005);
     S.add(box(WIN.w, 0.025, 0.03), F, [WIN.x, WIN.y, BACK - 0.03], null, null, 0.005);
     S.add(rbox(WIN.w + 0.2, 0.04, 0.16, 0.015), C.cut, [WIN.x, wb - 0.06, BACK + 0.07], null, null, 0.01);
@@ -310,9 +385,19 @@ export function buildInterior({ toon, outlined }) {
     for (const sg of [-1, 1]) S.add(sph(0.03, 10, 8), C.gold, [WIN.x + sg * (WIN.w / 2 + 0.31), wt + 0.1, BACK + 0.1], null, null, 0.006);
   }
   // 窗帘（会轻轻晃）：两片有褶的厚布，挂在杆上
-  const curtainMat = toon(0xffbccb);
   const curtains = [];
-  {
+  if (models?.in_curtain) {
+    for (const sg of [-1, 1]) {
+      const piv = new THREE.Group();
+      piv.position.set(WIN.x + sg * 0.37, wt + 0.08, BACK + 0.11);
+      const m = new THREE.Mesh(models.in_curtain.clone(), staticMat);
+      m.scale.x = sg;
+      piv.add(m);
+      root.add(piv);
+      curtains.push(piv);
+    }
+  } else {
+    const curtainMat = toon(0xffbccb);
     const g = new THREE.BoxGeometry(0.22, 0.78, 0.03, 12, 1, 1);
     const p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
@@ -364,7 +449,8 @@ export function buildInterior({ toon, outlined }) {
   }
 
   /* ---------- 沙发（窗下）+ 抱枕 + 毯子 */
-  {
+  if (models?.in_sofa) S.model(models.in_sofa, [WIN.x, 0, -0.95]);
+  else {
     const cx = WIN.x, cz = -0.95, G = 0xa9d8b8, G2 = 0xc4e8cf;
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) S.add(cyl(0.025, 0.02, 0.06, 6), 0x7a5a3e, [cx + sx * 0.42, 0.03, cz + sz * 0.18], null, null, 0.004);
     S.add(rbox(1.0, 0.18, 0.5, 0.06), G, [cx, 0.15, cz], null, null, 0.012);
@@ -382,9 +468,15 @@ export function buildInterior({ toon, outlined }) {
   /* ---------- 地毯 */
   {
     const rx = 0.3, rz = 0.22;
-    S.add(cyl(0.86, 0.86, 0.012, 40), 0xf6b3c0, [rx, 0.006, rz], null, [1, 1, 0.72], 0);
-    S.add(cyl(0.72, 0.72, 0.012, 40), 0xfff3e2, [rx, 0.009, rz], null, [1, 1, 0.72], 0);
-    S.add(cyl(0.6, 0.6, 0.012, 40), 0xf9c8d2, [rx, 0.012, rz], null, [1, 1, 0.72], 0);
+    if (models?.in_rug) {
+      S.frame([rx, 0, rz], null, [1, 1, 0.72]);
+      for (let i = 0; i < 24; i++) S.model(models.in_rug, [0, 0, 0], [0, i * Math.PI / 12, 0]);
+      S.frame();
+    } else {
+      S.add(cyl(0.86, 0.86, 0.012, 40), 0xf6b3c0, [rx, 0.006, rz], null, [1, 1, 0.72], 0);
+      S.add(cyl(0.72, 0.72, 0.012, 40), 0xfff3e2, [rx, 0.009, rz], null, [1, 1, 0.72], 0);
+      S.add(cyl(0.6, 0.6, 0.012, 40), 0xf9c8d2, [rx, 0.012, rz], null, [1, 1, 0.72], 0);
+    }
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
       S.add(cyl(0.035, 0.035, 0.012, 8), 0xfff3e2, [rx + Math.cos(a) * 0.48, 0.015, rz + Math.sin(a) * 0.48 * 0.72], null, null, 0);
@@ -394,7 +486,8 @@ export function buildInterior({ toon, outlined }) {
   /* ---------- 宠物小垫子（3 个）*/
   const petBeds = [];
   [[WIN.x + 0.19, 0.315, -0.92, C.lilac], [0.3, 0.012, 0.12, C.peach], [0.36, 0.012, 0.7, 0xaee6cf]].forEach(([x, y, z, col]) => {
-    S.add(tor(0.13, 0.055, 8, 20), col, [x, y + 0.04, z], [Math.PI / 2, 0, 0], [1, 1, 0.75], 0.008);
+    if (models?.in_bolster) S.model(models.in_bolster, [x, y, z], null, null, col);
+    else S.add(tor(0.13, 0.055, 8, 20), col, [x, y + 0.04, z], [Math.PI / 2, 0, 0], [1, 1, 0.75], 0.008);
     S.add(cyl(0.14, 0.14, 0.04, 20), 0xfff6ec, [x, y + 0.02, z], null, null, 0.006);
     const slot = new THREE.Object3D();
     slot.position.set(x, y + 0.04, z);
@@ -409,6 +502,8 @@ export function buildInterior({ toon, outlined }) {
   /* ---------- 盆栽 */
   {
     const plant = (x, z, s, big) => {
+      const model = big ? models?.in_plant : models?.in_cactus;
+      if (model) return S.model(model, [x, 0, z], null, s);
       S.add(cyl(0.11 * s, 0.085 * s, 0.18 * s, 12), C.pot, [x, 0.09 * s, z], null, null, 0.008);
       S.add(tor(0.105 * s, 0.018 * s, 6, 14), 0xc8714a, [x, 0.18 * s, z], [Math.PI / 2, 0, 0], null, 0.005);
       if (big) {
@@ -434,7 +529,7 @@ export function buildInterior({ toon, outlined }) {
   }
 
   /* ---------- 吊灯（屋脊上挂下来）+ 灯泡 + 光晕 */
-  const shadeMat = toon(0xffe6a8, { emissive: 0xffc870, emissiveIntensity: 0 });
+  const shadeMat = toon(models?.in_shade ? 0xffffff : 0xffe6a8, { vertexColors: !!models?.in_shade, emissive: 0xffc870, emissiveIntensity: 0 });
   const bulbMat = new THREE.MeshBasicMaterial({ color: 0xfff1c4 });
   const bulbGeos = [];
   const glows = {};
@@ -442,7 +537,8 @@ export function buildInterior({ toon, outlined }) {
   {
     const px = 0, py = 2.2, pz = -0.85;
     S.add(cyl(0.008, 0.008, APEX - 0.1 - py, 6), 0x5a4a3c, [px, (APEX - 0.1 + py) / 2, pz], null, null, 0);
-    const shade = outlined(new THREE.Mesh(cyl(0.06, 0.18, 0.14, 18).translate(px, py, pz), shadeMat), 0.01);
+    const shadeGeo = models?.in_shade?.clone() ?? cyl(0.06, 0.18, 0.14, 18);
+    const shade = outlined(new THREE.Mesh(shadeGeo.translate(px, py, pz), shadeMat), 0.01);
     root.add(shade);
     addBulb(px, py - 0.08, pz, 0.05);
     glows.pendant = glowSprite(0xffc870, 1.1);
@@ -506,20 +602,23 @@ export function buildInterior({ toon, outlined }) {
   const steamOrigin = new THREE.Vector3();
   {
     const b = stove.b, M = 0x8fd3c1, M2 = 0x74bca8, L1 = 0.012;
-    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(cyl(0.028, 0.022, 0.08, 8), 0x5d4b4b, [sx * 0.21, 0.04, sz * 0.14], null, null, 0.005);
-    b.add(rbox(0.56, 0.46, 0.42, 0.07), M, [0, 0.31, 0], null, null, L1);
-    b.add(rbox(0.6, 0.05, 0.46, 0.02), 0x5b4a4a, [0, 0.56, 0], null, null, L1);
-    b.add(rbox(0.38, 0.27, 0.03, 0.035), M2, [0, 0.28, 0.21], null, null, 0.006);
-    b.add(tor(0.075, 0.016, 8, 20), C.gold, [0, 0.27, 0.228], null, null, 0.005);
-    b.add(rbox(0.2, 0.022, 0.03, 0.01), C.gold, [0, 0.39, 0.235], null, null, 0.004);
-    for (const sx of [-1, 0, 1]) b.add(sph(0.022, 10, 6), C.gold, [sx * 0.13, 0.47, 0.215], null, null, 0.004);
-    // 汤锅
-    b.add(cyl(0.155, 0.135, 0.17, 18), 0xf28b6b, [0, 0.67, 0], null, null, L1);
-    b.add(tor(0.155, 0.018, 8, 22), 0xe0705a, [0, 0.755, 0], [Math.PI / 2, 0, 0], null, 0.004);
-    for (const sx of [-1, 1]) b.add(tor(0.035, 0.012, 6, 12), 0xe0705a, [sx * 0.17, 0.7, 0], [0, Math.PI / 2, 0], null, 0.004);
-    b.add(cyl(0.14, 0.14, 0.01, 18), 0xffc36b, [0, 0.735, 0], null, null, 0);
-    b.add(cyl(0.012, 0.012, 0.3, 6), 0xe0b07a, [0.06, 0.82, -0.02], [0, 0, -0.45], null, 0.004);
-    b.add(sph(0.022, 8, 6), 0xffffff, [0.1, 0.81, 0.06], null, null, 0.004); // 汤里的小丸子
+    if (models?.in_stove) b.model(models.in_stove);
+    else {
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(cyl(0.028, 0.022, 0.08, 8), 0x5d4b4b, [sx * 0.21, 0.04, sz * 0.14], null, null, 0.005);
+      b.add(rbox(0.56, 0.46, 0.42, 0.07), M, [0, 0.31, 0], null, null, L1);
+      b.add(rbox(0.6, 0.05, 0.46, 0.02), 0x5b4a4a, [0, 0.56, 0], null, null, L1);
+      b.add(rbox(0.38, 0.27, 0.03, 0.035), M2, [0, 0.28, 0.21], null, null, 0.006);
+      b.add(tor(0.075, 0.016, 8, 20), C.gold, [0, 0.27, 0.228], null, null, 0.005);
+      b.add(rbox(0.2, 0.022, 0.03, 0.01), C.gold, [0, 0.39, 0.235], null, null, 0.004);
+      for (const sx of [-1, 0, 1]) b.add(sph(0.022, 10, 6), C.gold, [sx * 0.13, 0.47, 0.215], null, null, 0.004);
+      // 汤锅
+      b.add(cyl(0.155, 0.135, 0.17, 18), 0xf28b6b, [0, 0.67, 0], null, null, L1);
+      b.add(tor(0.155, 0.018, 8, 22), 0xe0705a, [0, 0.755, 0], [Math.PI / 2, 0, 0], null, 0.004);
+      for (const sx of [-1, 1]) b.add(tor(0.035, 0.012, 6, 12), 0xe0705a, [sx * 0.17, 0.7, 0], [0, Math.PI / 2, 0], null, 0.004);
+      b.add(cyl(0.14, 0.14, 0.01, 18), 0xffc36b, [0, 0.735, 0], null, null, 0);
+      b.add(cyl(0.012, 0.012, 0.3, 6), 0xe0b07a, [0.06, 0.82, -0.02], [0, 0, -0.45], null, 0.004);
+      b.add(sph(0.022, 8, 6), 0xffffff, [0.1, 0.81, 0.06], null, null, 0.004); // 汤里的小丸子
+    }
     // 火（炉门圆窗里，一闪一闪）
     const fire = new THREE.Mesh(new THREE.CircleGeometry(0.064, 20), fireMat);
     fire.position.set(0, 0.27, 0.226);
@@ -549,32 +648,35 @@ export function buildInterior({ toon, outlined }) {
   const eggSlots = [];
   {
     const b = incubator.b;
-    for (let i = 0; i < 3; i++) {
-      const a = (i / 3) * Math.PI * 2 + 0.5;
-      b.add(cyl(0.022, 0.022, 0.29, 6), C.siding, [Math.cos(a) * 0.12, 0.145, Math.sin(a) * 0.12], [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12], null, 0.005);
+    if (models?.in_incubator) b.model(models.in_incubator);
+    else {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2 + 0.5;
+        b.add(cyl(0.022, 0.022, 0.29, 6), C.siding, [Math.cos(a) * 0.12, 0.145, Math.sin(a) * 0.12], [Math.sin(a) * 0.12, 0, -Math.cos(a) * 0.12], null, 0.005);
+      }
+      b.add(cyl(0.21, 0.2, 0.05, 20), C.cut, [0, 0.3, 0], null, null, 0.01);
+      b.add(cyl(0.215, 0.215, 0.02, 20), 0xffc2cf, [0, 0.33, 0], null, null, 0.006);
+      for (let i = 0; i < 8; i++) { // 毯子边上的小绒球
+        const a = (i / 8) * Math.PI * 2;
+        b.add(sph(0.018, 6, 4), 0xffffff, [Math.cos(a) * 0.215, 0.325, Math.sin(a) * 0.215], null, null, 0);
+      }
+      b.add(tor(0.15, 0.06, 8, 20), 0xe2b866, [0, 0.38, 0], [Math.PI / 2, 0, 0], [1, 1, 0.9], 0.01);
+      b.add(cyl(0.15, 0.15, 0.03, 18), 0xf2d58c, [0, 0.36, 0], null, null, 0);
+      const r = rng(5);
+      for (let i = 0; i < 10; i++) {
+        const a = r() * Math.PI * 2;
+        b.add(box(0.09, 0.01, 0.01), 0xd6a650, [Math.cos(a) * 0.17, 0.43 + r() * 0.02, Math.sin(a) * 0.17], [0, a + 1.2 + r(), (r() - 0.5) * 0.6], null, 0);
+      }
+      // 暖灯：底座 + 杆 + 横臂 + 粉色灯罩
+      const lx = 0.05, lz = -0.27;
+      b.add(cyl(0.09, 0.1, 0.03, 16), 0x9e8f86, [lx, 0.015, lz], null, null, 0.006);
+      b.add(cyl(0.018, 0.018, 0.86, 8), 0xb8aaa2, [lx, 0.44, lz], null, null, 0.005);
+      b.add(sph(0.03, 8, 6), 0xb8aaa2, [lx, 0.87, lz], null, null, 0.005);
+      b.add(cyl(0.016, 0.016, Math.hypot(0.27, 0.06), 8), 0xb8aaa2, [lx / 2, 0.87, lz / 2], [0, Math.atan2(lz, -lx), Math.PI / 2], null, 0.005);
+      b.add(cyl(0.016, 0.016, 0.06, 8), 0xb8aaa2, [0, 0.84, 0], null, null, 0.005);
+      b.add(new THREE.SphereGeometry(0.12, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0xff9fb0, [0, 0.72, 0], null, [1, 0.85, 1], 0.01);
+      b.add(tor(0.12, 0.012, 6, 20), 0xff8aa0, [0, 0.72, 0], [Math.PI / 2, 0, 0], null, 0.004);
     }
-    b.add(cyl(0.21, 0.2, 0.05, 20), C.cut, [0, 0.3, 0], null, null, 0.01);
-    b.add(cyl(0.215, 0.215, 0.02, 20), 0xffc2cf, [0, 0.33, 0], null, null, 0.006);
-    for (let i = 0; i < 8; i++) { // 毯子边上的小绒球
-      const a = (i / 8) * Math.PI * 2;
-      b.add(sph(0.018, 6, 4), 0xffffff, [Math.cos(a) * 0.215, 0.325, Math.sin(a) * 0.215], null, null, 0);
-    }
-    b.add(tor(0.15, 0.06, 8, 20), 0xe2b866, [0, 0.38, 0], [Math.PI / 2, 0, 0], [1, 1, 0.9], 0.01);
-    b.add(cyl(0.15, 0.15, 0.03, 18), 0xf2d58c, [0, 0.36, 0], null, null, 0);
-    const r = rng(5);
-    for (let i = 0; i < 10; i++) {
-      const a = r() * Math.PI * 2;
-      b.add(box(0.09, 0.01, 0.01), 0xd6a650, [Math.cos(a) * 0.17, 0.43 + r() * 0.02, Math.sin(a) * 0.17], [0, a + 1.2 + r(), (r() - 0.5) * 0.6], null, 0);
-    }
-    // 暖灯：底座 + 杆 + 横臂 + 粉色灯罩
-    const lx = 0.05, lz = -0.27;
-    b.add(cyl(0.09, 0.1, 0.03, 16), 0x9e8f86, [lx, 0.015, lz], null, null, 0.006);
-    b.add(cyl(0.018, 0.018, 0.86, 8), 0xb8aaa2, [lx, 0.44, lz], null, null, 0.005);
-    b.add(sph(0.03, 8, 6), 0xb8aaa2, [lx, 0.87, lz], null, null, 0.005);
-    b.add(cyl(0.016, 0.016, Math.hypot(0.27, 0.06), 8), 0xb8aaa2, [lx / 2, 0.87, lz / 2], [0, Math.atan2(lz, -lx), Math.PI / 2], null, 0.005);
-    b.add(cyl(0.016, 0.016, 0.06, 8), 0xb8aaa2, [0, 0.84, 0], null, null, 0.005);
-    b.add(new THREE.SphereGeometry(0.12, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0xff9fb0, [0, 0.72, 0], null, [1, 0.85, 1], 0.01);
-    b.add(tor(0.12, 0.012, 6, 20), 0xff8aa0, [0, 0.72, 0], [Math.PI / 2, 0, 0], null, 0.004);
     finish(incubator);
     const ip = incubator.g.position;
     addBulb(ip.x, 0.69, ip.z, 0.045);
@@ -607,7 +709,8 @@ export function buildInterior({ toon, outlined }) {
     phLand = placeholder(128, 100); phPortrait = placeholder(100, 128);
     own.tex.push(phLand, phPortrait);
     FR.forEach(([x, y, w, h, col, rz], i) => {
-      b.add(rbox(w + 0.07, h + 0.07, 0.035, 0.018), col, [x, y, BACK + 0.018], [0, 0, rz], null, 0.008);
+      if (models?.in_frame) b.model(models.in_frame, [x, y, BACK + 0.018], [0, 0, rz], [(w + 0.07) / 0.32, (h + 0.07) / 0.28, 1], col);
+      else b.add(rbox(w + 0.07, h + 0.07, 0.035, 0.018), col, [x, y, BACK + 0.018], [0, 0, rz], null, 0.008);
       b.add(sph(0.012, 6, 4), 0xff6b8b, [x - Math.sin(rz) * (h / 2 + 0.035), y + Math.cos(rz) * (h / 2 + 0.035), BACK + 0.04], null, null, 0); // 小图钉
       const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, map: w >= h ? phLand : phPortrait });
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
@@ -632,30 +735,33 @@ export function buildInterior({ toon, outlined }) {
   const recipes = mkHot("recipes", [POS.recipes[0], POS.recipes[1]], POS.recipes[2]);
   {
     const b = recipes.b;
-    b.add(cyl(0.13, 0.15, 0.03, 16), C.siding, [0, 0.015, 0], null, null, 0.006);
-    b.add(cyl(0.035, 0.035, 0.45, 8), C.siding, [0, 0.24, 0], null, null, 0.006);
-    b.add(cyl(0.22, 0.21, 0.04, 22), C.cut, [0, 0.48, 0], null, null, 0.01);
-    b.add(cyl(0.19, 0.19, 0.006, 22), 0xffffff, [0, 0.503, 0], null, null, 0);
-    // 书架子 + 书（往后倒一点，朝着镜头）
-    b.add(box(0.05, 0.12, 0.05), C.siding, [0, 0.56, -0.07], [-0.5, 0, 0], null, 0.004);
-    b.frame([0, 0.6, 0.0], [-0.95, 0, 0]);
-    b.add(rbox(0.44, 0.29, 0.025, 0.012), 0xd9645a, [0, 0, -0.012], null, null, 0.008);
-    for (const sg of [-1, 1]) {
-      b.add(box(0.2, 0.265, 0.014), 0xfff8ea, [sg * 0.103, 0, 0.006], [0, -sg * 0.14, 0], null, 0.005);
-      for (let j = 0; j < 5; j++) {
-        const lw = sg < 0 && j < 2 ? 0.06 : 0.13;
-        b.add(box(lw, 0.01, 0.004), 0xc9a98e, [sg * 0.103 + (sg < 0 && j < 2 ? 0.035 : 0), -0.085 + j * 0.035 - (j < 2 ? 0 : 0), 0.016 + sg * 0], [0, -sg * 0.14, 0], null, 0);
+    if (models?.in_recipes) b.model(models.in_recipes);
+    else {
+      b.add(cyl(0.13, 0.15, 0.03, 16), C.siding, [0, 0.015, 0], null, null, 0.006);
+      b.add(cyl(0.035, 0.035, 0.45, 8), C.siding, [0, 0.24, 0], null, null, 0.006);
+      b.add(cyl(0.22, 0.21, 0.04, 22), C.cut, [0, 0.48, 0], null, null, 0.01);
+      b.add(cyl(0.19, 0.19, 0.006, 22), 0xffffff, [0, 0.503, 0], null, null, 0);
+      // 书架子 + 书（往后倒一点，朝着镜头）
+      b.add(box(0.05, 0.12, 0.05), C.siding, [0, 0.56, -0.07], [-0.5, 0, 0], null, 0.004);
+      b.frame([0, 0.6, 0.0], [-0.95, 0, 0]);
+      b.add(rbox(0.44, 0.29, 0.025, 0.012), 0xd9645a, [0, 0, -0.012], null, null, 0.008);
+      for (const sg of [-1, 1]) {
+        b.add(box(0.2, 0.265, 0.014), 0xfff8ea, [sg * 0.103, 0, 0.006], [0, -sg * 0.14, 0], null, 0.005);
+        for (let j = 0; j < 5; j++) {
+          const lw = sg < 0 && j < 2 ? 0.06 : 0.13;
+          b.add(box(lw, 0.01, 0.004), 0xc9a98e, [sg * 0.103 + (sg < 0 && j < 2 ? 0.035 : 0), -0.085 + j * 0.035 - (j < 2 ? 0 : 0), 0.016 + sg * 0], [0, -sg * 0.14, 0], null, 0);
+        }
       }
+      // 左页画了一个小蛋糕
+      b.add(cyl(0.032, 0.032, 0.03, 12), 0xffb3c4, [-0.14, 0.075, 0.03], [Math.PI / 2, 0, 0], [1, 1, 0.3], 0);
+      b.add(sph(0.01, 6, 4), 0xff5b6b, [-0.14, 0.105, 0.032], null, null, 0);
+      b.add(box(0.016, 0.1, 0.004), 0xff5b6b, [0.0, -0.17, 0.012], null, null, 0); // 书签带
+      b.frame();
+      // 旁边一个小杯子插着木勺
+      b.add(cyl(0.04, 0.035, 0.08, 12), 0xa8e0cc, [0.15, 0.545, 0.08], null, null, 0.005);
+      b.add(cyl(0.008, 0.008, 0.14, 6), 0xe0b07a, [0.16, 0.6, 0.08], [0, 0, -0.2], null, 0.003);
+      b.add(sph(0.02, 8, 6), 0xe0b07a, [0.175, 0.67, 0.08], null, [1, 1.4, 0.6], 0.003);
     }
-    // 左页画了一个小蛋糕
-    b.add(cyl(0.032, 0.032, 0.03, 12), 0xffb3c4, [-0.14, 0.075, 0.03], [Math.PI / 2, 0, 0], [1, 1, 0.3], 0);
-    b.add(sph(0.01, 6, 4), 0xff5b6b, [-0.14, 0.105, 0.032], null, null, 0);
-    b.add(box(0.016, 0.1, 0.004), 0xff5b6b, [0.0, -0.17, 0.012], null, null, 0); // 书签带
-    b.frame();
-    // 旁边一个小杯子插着木勺
-    b.add(cyl(0.04, 0.035, 0.08, 12), 0xa8e0cc, [0.15, 0.545, 0.08], null, null, 0.005);
-    b.add(cyl(0.008, 0.008, 0.14, 6), 0xe0b07a, [0.16, 0.6, 0.08], [0, 0, -0.2], null, 0.003);
-    b.add(sph(0.02, 8, 6), 0xe0b07a, [0.175, 0.67, 0.08], null, [1, 1.4, 0.6], 0.003);
     finish(recipes);
   }
 
@@ -663,18 +769,21 @@ export function buildInterior({ toon, outlined }) {
   const door = mkHot("door", [POS.door[0], POS.door[1]], 0);
   {
     const b = door.b;
-    b.add(box(0.64, 0.86, 0.03), 0xe8c49a, [0, 0.43, 0.015], null, null, 0.008);
-    b.add(halfCyl(0.32, 0.03, 20), 0xe8c49a, [0, 0.86, 0.015], null, null, 0.008);
-    b.add(box(0.52, 0.86, 0.05), C.door, [0, 0.43, 0.04], null, null, 0.01);
-    b.add(halfCyl(0.26, 0.05, 20), C.door, [0, 0.86, 0.04], null, null, 0.01);
-    for (const sx of [-0.13, 0, 0.13]) b.add(box(0.012, 0.95, 0.006), 0x86593a, [sx, 0.52, 0.066], null, null, 0);
-    b.add(tor(0.085, 0.02, 8, 22), C.gold, [0, 0.9, 0.07], null, null, 0.006);
-    b.add(sph(0.032, 10, 8), C.gold, [0.18, 0.46, 0.08], null, null, 0.006);
-    b.add(rbox(0.08, 0.1, 0.012, 0.01), C.gold, [0.18, 0.46, 0.067], null, null, 0);
-    // 门口地垫（带小爱心）
-    b.add(rbox(0.6, 0.02, 0.32, 0.03), 0xe6a96b, [0, 0.012, 0.25], null, null, 0.006);
-    b.add(rbox(0.5, 0.006, 0.24, 0.02), 0xf2c48e, [0, 0.024, 0.25], null, null, 0);
-    b.add(heartGeo(1.2, 0.006), 0xff8fab, [0, 0.03, 0.26], [-Math.PI / 2, 0, 0], null, 0);
+    if (models?.in_door) b.model(models.in_door);
+    else {
+      b.add(box(0.64, 0.86, 0.03), 0xe8c49a, [0, 0.43, 0.015], null, null, 0.008);
+      b.add(halfCyl(0.32, 0.03, 20), 0xe8c49a, [0, 0.86, 0.015], null, null, 0.008);
+      b.add(box(0.52, 0.86, 0.05), C.door, [0, 0.43, 0.04], null, null, 0.01);
+      b.add(halfCyl(0.26, 0.05, 20), C.door, [0, 0.86, 0.04], null, null, 0.01);
+      for (const sx of [-0.13, 0, 0.13]) b.add(box(0.012, 0.95, 0.006), 0x86593a, [sx, 0.52, 0.066], null, null, 0);
+      b.add(tor(0.085, 0.02, 8, 22), C.gold, [0, 0.9, 0.07], null, null, 0.006);
+      b.add(sph(0.032, 10, 8), C.gold, [0.18, 0.46, 0.08], null, null, 0.006);
+      b.add(rbox(0.08, 0.1, 0.012, 0.01), C.gold, [0.18, 0.46, 0.067], null, null, 0);
+      // 门口地垫（带小爱心）
+      b.add(rbox(0.6, 0.02, 0.32, 0.03), 0xe6a96b, [0, 0.012, 0.25], null, null, 0.006);
+      b.add(rbox(0.5, 0.006, 0.24, 0.02), 0xf2c48e, [0, 0.024, 0.25], null, null, 0);
+      b.add(heartGeo(1.2, 0.006), 0xff8fab, [0, 0.03, 0.26], [-Math.PI / 2, 0, 0], null, 0);
+    }
     finish(door);
   }
 
@@ -682,24 +791,27 @@ export function buildInterior({ toon, outlined }) {
   const mailbox = mkHot("mailbox", [POS.mailbox[0], POS.mailbox[1]], POS.mailbox[2]);
   {
     const b = mailbox.b, R = 0xf47c7c;
-    // 挂在右墙上（离地高一点，前排的东西挡不住）：木背板 + 小托架
-    b.add(rbox(0.32, 0.32, 0.03, 0.03), C.cut, [0, 0.95, -0.175], null, null, 0.008);
-    b.add(rbox(0.3, 0.03, 0.34, 0.012), C.siding, [0, 0.835, 0], null, null, 0.006);
-    for (const sx of [-0.1, 0.1]) b.add(box(0.025, 0.1, 0.12), C.siding, [sx, 0.78, -0.11], [-0.6, 0, 0], null, 0.004);
-    b.frame([0, 0.35, 0]);
-    b.add(rbox(0.24, 0.14, 0.32, 0.03), R, [0, 0.5, 0], null, null, 0.01);
-    b.add(halfCyl(0.12, 0.32, 18), R, [0, 0.57, 0], null, null, 0.01);
-    b.add(halfCyl(0.125, 0.02, 18), 0xffa3a3, [0, 0.57, 0.16], null, null, 0.005);
-    b.add(rbox(0.25, 0.14, 0.02, 0.02), 0xffa3a3, [0, 0.5, 0.16], null, null, 0.005);
-    b.add(box(0.13, 0.016, 0.01), 0x6b3f3f, [0, 0.6, 0.172], null, null, 0);
-    b.add(heartGeo(0.9, 0.01), 0xffffff, [0, 0.49, 0.17], null, null, 0);
-    // 小旗子（竖起来 = 有信）
-    b.add(box(0.015, 0.2, 0.015), 0xffd166, [0.135, 0.62, -0.06], null, null, 0.004);
-    b.add(box(0.012, 0.06, 0.09), 0xffd166, [0.135, 0.69, -0.01], null, null, 0.004);
-    // 插在投信口的信封 + 红色心形封蜡
-    b.add(box(0.15, 0.1, 0.008), 0xfffaf0, [0, 0.66, 0.15], [-0.25, 0, 0.08], null, 0.004);
-    b.add(cyl(0.018, 0.018, 0.008, 10), 0xff5b6b, [0.0, 0.67, 0.158], [Math.PI / 2 - 0.25, 0, 0], null, 0);
-    b.frame();
+    if (models?.in_mailbox) b.model(models.in_mailbox);
+    else {
+      // 挂在右墙上（离地高一点，前排的东西挡不住）：木背板 + 小托架
+      b.add(rbox(0.32, 0.32, 0.03, 0.03), C.cut, [0, 0.95, -0.175], null, null, 0.008);
+      b.add(rbox(0.3, 0.03, 0.34, 0.012), C.siding, [0, 0.835, 0], null, null, 0.006);
+      for (const sx of [-0.1, 0.1]) b.add(box(0.025, 0.1, 0.12), C.siding, [sx, 0.78, -0.11], [-0.6, 0, 0], null, 0.004);
+      b.frame([0, 0.35, 0]);
+      b.add(rbox(0.24, 0.14, 0.32, 0.03), R, [0, 0.5, 0], null, null, 0.01);
+      b.add(halfCyl(0.12, 0.32, 18), R, [0, 0.57, 0], null, null, 0.01);
+      b.add(halfCyl(0.125, 0.02, 18), 0xffa3a3, [0, 0.57, 0.16], null, null, 0.005);
+      b.add(rbox(0.25, 0.14, 0.02, 0.02), 0xffa3a3, [0, 0.5, 0.16], null, null, 0.005);
+      b.add(box(0.13, 0.016, 0.01), 0x6b3f3f, [0, 0.6, 0.172], null, null, 0);
+      b.add(heartGeo(0.9, 0.01), 0xffffff, [0, 0.49, 0.17], null, null, 0);
+      // 小旗子（竖起来 = 有信）
+      b.add(box(0.015, 0.2, 0.015), 0xffd166, [0.135, 0.62, -0.06], null, null, 0.004);
+      b.add(box(0.012, 0.06, 0.09), 0xffd166, [0.135, 0.69, -0.01], null, null, 0.004);
+      // 插在投信口的信封 + 红色心形封蜡
+      b.add(box(0.15, 0.1, 0.008), 0xfffaf0, [0, 0.66, 0.15], [-0.25, 0, 0.08], null, 0.004);
+      b.add(cyl(0.018, 0.018, 0.008, 10), 0xff5b6b, [0.0, 0.67, 0.158], [Math.PI / 2 - 0.25, 0, 0], null, 0);
+      b.frame();
+    }
     finish(mailbox);
   }
 
@@ -714,10 +826,13 @@ export function buildInterior({ toon, outlined }) {
   let aqBubbles;
   {
     const b = aquarium.b;
-    b.add(rbox(0.86, 0.42, 0.42, 0.04), C.cut, [0, 0.21, 0], null, null, 0.01);
-    for (const sx of [-1, 1]) {
-      b.add(rbox(0.38, 0.3, 0.02, 0.025), 0xe8c49a, [sx * 0.2, 0.21, 0.21], null, null, 0.005);
-      b.add(sph(0.018, 8, 6), C.gold, [sx * 0.04, 0.23, 0.225], null, null, 0.004);
+    if (models?.in_aquarium) b.model(models.in_aquarium);
+    else {
+      b.add(rbox(0.86, 0.42, 0.42, 0.04), C.cut, [0, 0.21, 0], null, null, 0.01);
+      for (const sx of [-1, 1]) {
+        b.add(rbox(0.38, 0.3, 0.02, 0.025), 0xe8c49a, [sx * 0.2, 0.21, 0.21], null, null, 0.005);
+        b.add(sph(0.018, 8, 6), C.gold, [sx * 0.04, 0.23, 0.225], null, null, 0.004);
+      }
     }
     finish(aquarium);
     // 缸
@@ -762,8 +877,11 @@ export function buildInterior({ toon, outlined }) {
     tankGroup.add(aqBubbles);
     // 解锁前：小盆栽 + 问号牌
     const lk = new Baker();
-    lk.add(cyl(0.08, 0.065, 0.12, 12), C.pot, [0.2, 0.48, 0], null, null, 0.006);
-    [[0, 0.6, 0, 0.08], [-0.06, 0.57, 0.02, 0.06], [0.06, 0.58, 0.01, 0.06]].forEach(([dx, yy, dz, rr], i) => lk.add(sph(rr, 10, 8), C.leaf[i % 3], [0.2 + dx, yy, dz], null, null, 0.006));
+    if (models?.in_plant) lk.model(models.in_plant, [0.2, 0.42, 0], [0, 0.6, 0], [0.68, 0.51, 0.68]);
+    else {
+      lk.add(cyl(0.08, 0.065, 0.12, 12), C.pot, [0.2, 0.48, 0], null, null, 0.006);
+      [[0, 0.6, 0, 0.08], [-0.06, 0.57, 0.02, 0.06], [0.06, 0.58, 0.01, 0.06]].forEach(([dx, yy, dz, rr], i) => lk.add(sph(rr, 10, 8), C.leaf[i % 3], [0.2 + dx, yy, dz], null, null, 0.006));
+    }
     lk.add(rbox(0.24, 0.22, 0.025, 0.03), 0xfff3e2, [-0.15, 0.57, 0.02], [-0.2, 0, 0], null, 0.008);
     lk.add(box(0.02, 0.18, 0.02), C.siding, [-0.15, 0.5, -0.03], [0.25, 0, 0], null, 0.004);
     lk.build(aquarium.mat, lockedGroup, outlined).forEach((m) => hot.aquarium.meshes.push(m));
@@ -783,41 +901,44 @@ export function buildInterior({ toon, outlined }) {
   const shelf = mkHot("shelf", [POS.shelf[0], POS.shelf[1]], POS.shelf[2]);
   {
     const b = shelf.b, Wd = 0xd6a774, H = 1.25;
-    for (const sx of [-1, 1]) b.add(box(0.04, H, 0.34), Wd, [sx * 0.36, H / 2, 0], null, null, 0.008);
-    b.add(rbox(0.8, 0.045, 0.38, 0.015), Wd, [0, H, 0], null, null, 0.008);
-    for (const y of [0.04, 0.45, 0.85]) b.add(box(0.7, 0.03, 0.32), Wd, [0, y, 0], null, null, 0.006);
-    b.add(box(0.72, H, 0.02), 0xc08a5a, [0, H / 2, -0.16], null, null, 0.006);
-    b.add(rbox(0.8, 0.05, 0.03, 0.015), C.roof, [0, H - 0.04, 0.18], null, null, 0.005);
-    // 下层：两只麻袋
-    [[-0.17, 0.12, 0xe2cfa8, 1], [0.16, 0.105, 0xd9c49e, 0.88]].forEach(([x, r, col, s]) => {
-      b.add(sph(r, 14, 10), col, [x, 0.055 + r * 1.05, 0.0], null, [1, 1.1, 0.9], 0.008);
-      b.add(cyl(0.04 * s, 0.06 * s, 0.07, 10), col, [x, 0.055 + r * 2.1 + 0.02, 0], null, null, 0.005);
-      b.add(tor(0.045 * s, 0.01, 6, 12), 0xa0704a, [x, 0.055 + r * 2.1, 0], [Math.PI / 2, 0, 0], null, 0);
-      b.add(cyl(0.035 * s, 0.035 * s, 0.005, 12), 0xffffff, [x, 0.055 + r * 1.1, r * 0.92], [Math.PI / 2, 0, 0], null, 0);
-    });
-    // 中层：苹果篮 + 面包篮
-    [[-0.17, 0xff6b6b, true], [0.17, 0xe8b070, false]].forEach(([x, col, apples]) => {
-      b.add(cyl(0.13, 0.1, 0.11, 14), 0xd9a35f, [x, 0.52, 0], null, null, 0.008);
-      b.add(tor(0.13, 0.014, 6, 16), 0xc08a4a, [x, 0.575, 0], [Math.PI / 2, 0, 0], null, 0);
-      b.add(tor(0.1, 0.01, 6, 14, Math.PI), 0xc08a4a, [x, 0.575, 0], null, null, 0.004);
-      if (apples) [[-0.05, 0.6, 0.03], [0.05, 0.6, 0.02], [0, 0.63, -0.04]].forEach(([dx, y, dz]) => {
-        b.add(sph(0.048, 10, 8), col, [x + dx, y, dz], null, null, 0.005);
-        b.add(box(0.008, 0.03, 0.008), 0x6b4a2a, [x + dx, y + 0.055, dz], null, null, 0);
+    if (models?.in_shelf) b.model(models.in_shelf);
+    else {
+      for (const sx of [-1, 1]) b.add(box(0.04, H, 0.34), Wd, [sx * 0.36, H / 2, 0], null, null, 0.008);
+      b.add(rbox(0.8, 0.045, 0.38, 0.015), Wd, [0, H, 0], null, null, 0.008);
+      for (const y of [0.04, 0.45, 0.85]) b.add(box(0.7, 0.03, 0.32), Wd, [0, y, 0], null, null, 0.006);
+      b.add(box(0.72, H, 0.02), 0xc08a5a, [0, H / 2, -0.16], null, null, 0.006);
+      b.add(rbox(0.8, 0.05, 0.03, 0.015), C.roof, [0, H - 0.04, 0.18], null, null, 0.005);
+      // 下层：两只麻袋
+      [[-0.17, 0.12, 0xe2cfa8, 1], [0.16, 0.105, 0xd9c49e, 0.88]].forEach(([x, r, col, s]) => {
+        b.add(sph(r, 14, 10), col, [x, 0.055 + r * 1.05, 0.0], null, [1, 1.1, 0.9], 0.008);
+        b.add(cyl(0.04 * s, 0.06 * s, 0.07, 10), col, [x, 0.055 + r * 2.1 + 0.02, 0], null, null, 0.005);
+        b.add(tor(0.045 * s, 0.01, 6, 12), 0xa0704a, [x, 0.055 + r * 2.1, 0], [Math.PI / 2, 0, 0], null, 0);
+        b.add(cyl(0.035 * s, 0.035 * s, 0.005, 12), 0xffffff, [x, 0.055 + r * 1.1, r * 0.92], [Math.PI / 2, 0, 0], null, 0);
       });
-      else [[-0.04, 0.03], [0.04, -0.03]].forEach(([dx, dz]) => b.add(new THREE.CapsuleGeometry(0.035, 0.08, 4, 8), col, [x + dx, 0.6, dz], [0, 0.5, Math.PI / 2], null, 0.005));
-    });
-    // 上层：三罐果酱 / 蜂蜜 / 薄荷糖
-    [[-0.22, 0xff8fab, 0.15], [0, 0xffc94d, 0.18], [0.22, 0x9be0c4, 0.14]].forEach(([x, col, hh]) => {
-      b.add(cyl(0.06, 0.06, hh, 14), col, [x, 0.865 + hh / 2, 0], null, null, 0.006);
-      b.add(cyl(0.062, 0.062, 0.045, 14), 0xfffaf0, [x, 0.865 + hh * 0.45, 0], null, null, 0);
-      b.add(cyl(0.066, 0.066, 0.035, 14), x < 0 ? 0xff6b6b : x > 0 ? 0x7fc8b5 : C.gold, [x, 0.865 + hh + 0.017, 0], null, null, 0.005);
-    });
-    // 顶上：小背包
-    b.add(rbox(0.28, 0.27, 0.16, 0.07), 0xffb26b, [0.02, H + 0.155, 0], null, null, 0.01);
-    b.add(rbox(0.29, 0.11, 0.17, 0.045), 0xff9a50, [0.02, H + 0.25, 0.008], null, null, 0.006);
-    b.add(rbox(0.16, 0.1, 0.04, 0.03), 0xff9a50, [0.02, H + 0.11, 0.085], null, null, 0.006);
-    b.add(rbox(0.04, 0.03, 0.01, 0.008), C.gold, [0.02, H + 0.2, 0.095], null, null, 0);
-    b.add(tor(0.04, 0.012, 6, 12, Math.PI), 0xd9773a, [0.02, H + 0.29, 0], null, null, 0.004);
+      // 中层：苹果篮 + 面包篮
+      [[-0.17, 0xff6b6b, true], [0.17, 0xe8b070, false]].forEach(([x, col, apples]) => {
+        b.add(cyl(0.13, 0.1, 0.11, 14), 0xd9a35f, [x, 0.52, 0], null, null, 0.008);
+        b.add(tor(0.13, 0.014, 6, 16), 0xc08a4a, [x, 0.575, 0], [Math.PI / 2, 0, 0], null, 0);
+        b.add(tor(0.1, 0.01, 6, 14, Math.PI), 0xc08a4a, [x, 0.575, 0], null, null, 0.004);
+        if (apples) [[-0.05, 0.6, 0.03], [0.05, 0.6, 0.02], [0, 0.63, -0.04]].forEach(([dx, y, dz]) => {
+          b.add(sph(0.048, 10, 8), col, [x + dx, y, dz], null, null, 0.005);
+          b.add(box(0.008, 0.03, 0.008), 0x6b4a2a, [x + dx, y + 0.055, dz], null, null, 0);
+        });
+        else [[-0.04, 0.03], [0.04, -0.03]].forEach(([dx, dz]) => b.add(new THREE.CapsuleGeometry(0.035, 0.08, 4, 8), col, [x + dx, 0.6, dz], [0, 0.5, Math.PI / 2], null, 0.005));
+      });
+      // 上层：三罐果酱 / 蜂蜜 / 薄荷糖
+      [[-0.22, 0xff8fab, 0.15], [0, 0xffc94d, 0.18], [0.22, 0x9be0c4, 0.14]].forEach(([x, col, hh]) => {
+        b.add(cyl(0.06, 0.06, hh, 14), col, [x, 0.865 + hh / 2, 0], null, null, 0.006);
+        b.add(cyl(0.062, 0.062, 0.045, 14), 0xfffaf0, [x, 0.865 + hh * 0.45, 0], null, null, 0);
+        b.add(cyl(0.066, 0.066, 0.035, 14), x < 0 ? 0xff6b6b : x > 0 ? 0x7fc8b5 : C.gold, [x, 0.865 + hh + 0.017, 0], null, null, 0.005);
+      });
+      // 顶上：小背包
+      b.add(rbox(0.28, 0.27, 0.16, 0.07), 0xffb26b, [0.02, H + 0.155, 0], null, null, 0.01);
+      b.add(rbox(0.29, 0.11, 0.17, 0.045), 0xff9a50, [0.02, H + 0.25, 0.008], null, null, 0.006);
+      b.add(rbox(0.16, 0.1, 0.04, 0.03), 0xff9a50, [0.02, H + 0.11, 0.085], null, null, 0.006);
+      b.add(rbox(0.04, 0.03, 0.01, 0.008), C.gold, [0.02, H + 0.2, 0.095], null, null, 0);
+      b.add(tor(0.04, 0.012, 6, 12, Math.PI), 0xd9773a, [0.02, H + 0.29, 0], null, null, 0.004);
+    }
     finish(shelf);
   }
 

@@ -37,8 +37,8 @@ export function buildNav(o) {
   }
   function ladderY(x, z) {
     const L = o.ladder;
-    if (L && Math.abs(x - L.x) < 0.2 && z < L.zBot + 0.25 && z > L.zTop - 0.1) {
-      const k = Math.max(0, Math.min(1, (L.zBot + 0.25 - z) / (L.zBot + 0.25 - (L.zTop - 0.1))));
+    if (L && Math.abs(x - L.x) < L.half && z < L.zBot && z > L.zTop) {
+      const k = (L.zBot - z) / (L.zBot - L.zTop);
       return { y: k * L.top, ladder: true };
     }
     return null;

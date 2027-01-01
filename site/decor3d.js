@@ -1,14 +1,15 @@
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=78";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=75";
+import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=78";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
   cabin: [-0.2, -2.05, 0.2], windmill: [2.35, 0.55, -1.2], sakura: [-2.15, 1.35, 0], pond: [-0.75, 1.85, 0],
   swing: [0.95, -2.15, 0.3], tent: [1.75, -2.75, -0.3], balloon: [2.5, -2.3, 0], campfire: [-0.85, 0.45, 0],
-  telescope: [2.45, -0.4, -1.6], snowman: [2.0, 2.05, -0.6], bench: [1.0, -0.95, 0.2], lamppost: [-0.3, -2.8, 0],
-  mailbox: [2.75, 1.0, -1.3], gifts: [1.55, -0.65, 0.4], fence: [0.2, -2.85, 0], mushrooms: [-1.45, 2.4, 0],
+  telescope: [2.45, -0.4, -1.6], snowman: [2.0, 2.05, -0.6], bench: [1.0, -0.95, 0.2], lamppost: [0.63, -2.8, 0],
+  mailbox: [2.75, 1.0, -1.3], gifts: [1.55, -0.65, 0.4], fence: [1.28, -2.85, 0], mushrooms: [-1.45, 2.4, 0],
   flowers_bed: [-2.65, 0.85, 1.2], lights: [0, 0, 0],
 };
 
@@ -216,13 +217,42 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     return root;
   }
 
+  // Editor: |height| <= 0.02 and radius <= 4.2 * V26. Older or imported
+  // coordinates can fall on the plateau. Change only their rendered position.
+  function placeSaved(g, n) {
+    const { x, z, rot } = n == null ? { ...g.position, rot: g.rotation.y } : decodePos(n);
+    g.rotation.y = rot;
+    g.position.set(x, heightAt(x, z), z);
+    g.userData.savedAnchor = null;
+    if (nearHome(x, z, g.userData.radius)) {
+      g.userData.savedAnchor = { x, z };
+      // Use the flat meadow beside the stair, clear of the pool and the bed.
+      g.position.x = Math.max(0.65, Math.min(x, 2.1));
+      g.position.z = -3.75;
+      g.position.y = heightAt(g.position.x, g.position.z);
+    } else if (waterAt(x, z) || Math.abs(g.position.y) > 0.02) {
+      // Quantized saves and imported layouts may land in a channel.
+      // Keep the encoded anchor when rotating, and draw on the near bank.
+      g.userData.savedAnchor = { x, z };
+      const r = Math.hypot(x, z), clearance = Math.min(0.7, g.userData.radius);
+      for (let d = Math.min(r, 5.2); d > 0; d -= 0.08) {
+        const px = x * d / r, pz = z * d / r;
+        const y = heightAt(px, pz);
+        if (Math.abs(y) > 0.002 || waterAt(px, pz)) continue;
+        const outer = (d + clearance) / r;
+        if (Math.abs(heightAt(x * outer, z * outer)) > 0.02) continue;
+        g.position.set(px, y, pz);
+        break;
+      }
+    }
+  }
+
   async function build(id) {
     const g = new THREE.Group();
     g.userData.item = id;
     const spot = SPOTS[id] || GACHA_SPOTS[id] || [0, 0, 0];
-    g.position.set(spot[0] * K, 0, spot[1] * K);
+    g.position.set(spot[0] * K, heightAt(spot[0] * K, spot[1] * K), spot[1] * K);
     g.rotation.y = spot[2];
-    if (posOverride[id] != null) { const q = decodePos(posOverride[id]); g.position.set(q.x, 0, q.z); g.rotation.y = q.rot; }
     const c = catalog[id];
     if (extra && extra.has(id) && !P[id] && !c) {
       try { const r = await extra.build(id); g.add(r.root); g.userData.anim = r.root.userData.anim; } catch (e) { console.warn("decor", id, e); }
@@ -242,6 +272,12 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
         if (id === "balloon") { m.position.y += 0.9; g.userData.float = true; }
       } catch { if (P[id]) P[id](g); }
     } else if (P[id]) P[id](g);
+    const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+    const furniture = ["bench", "swing", "hammock", "palm_hammock", "cat_tower", "carousel"];
+    g.userData.modelScale = id === "lights" ? TREE : furniture.includes(id) ? ACTOR
+      : id === "lamppost" && size.y > 0 ? LAMP_HEIGHT / size.y : 1;
+    g.userData.radius = Math.hypot(size.x, size.z) * g.userData.modelScale / 2;
+    if (posOverride[id] != null || waterAt(g.position.x, g.position.z)) placeSaved(g, posOverride[id]);
     if (id === "lights") g.position.copy(tree.position);
     tag(g, "decor");
     g.traverse((o) => { o.userData.item = id; });
@@ -318,7 +354,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     for (const g of Object.values(built)) {
       if (g === true) continue;
       if (g.userData.anim) g.userData.anim(t);
-      if (g.userData.grow < 1) { g.userData.grow = Math.min(1, g.userData.grow + dt * 1.8); const k = g.userData.grow; g.scale.setScalar(Math.max(0.001, 1 + Math.sin(k * Math.PI) * 0.15 * (1 - k) - (1 - k))); }
+      if (g.userData.grow < 1) { g.userData.grow = Math.min(1, g.userData.grow + dt * 1.8); const k = g.userData.grow; g.scale.setScalar(g.userData.modelScale * Math.max(0.001, 1 + Math.sin(k * Math.PI) * 0.15 * (1 - k) - (1 - k))); }
       g.traverse((o) => {
         if (o.userData.spin) o.rotation.z = t * 1.2;
         if (o.userData.swing) o.rotation.x = Math.sin(t * 1.6) * 0.35;
@@ -351,7 +387,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
     posOverride = map || {};
     for (const [id, g] of Object.entries(built)) {
       if (g === true || g.userData.editing) continue;
-      if (posOverride[id] != null) { const q = decodePos(posOverride[id]); g.position.set(q.x, 0, q.z); g.rotation.y = q.rot; }
+      if (posOverride[id] != null) placeSaved(g, posOverride[id]);
     }
   }
   const group = (id) => (built[id] && built[id] !== true ? built[id] : null);
