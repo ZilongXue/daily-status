@@ -43,8 +43,8 @@ export const LOOKS = {
     tail: { shape: "round", s: 0.22 }, pec: { s: 0.11, shape: "fan" }, eye: { ring: 0xff9a3a },
   }),
   puffer: { // 红鳍东方鲀
-    body: { H: 0.27, D: 0.3, W: 0.27, tp: 0.4, ped: 0.25, head: 0.5, nose: 0.15 },
-    col: { side: 0xe8dcae, back: 0x7a6c48, belly: 0xffffff, at: 0.0, pat: [["spots", 0x4a3e28, { f: 20, r: 0.2, sy: [0.05, 1.1] }], ["dots", 0x1e1a14, { at: [[0.36, -0.15, 0.07]], asp: 3 }]] },
+    body: { H: 0.27, D: 0.3, W: 0.27, tp: 0.4, ped: 0.25, head: 0.35, nose: 0.15, snout: 0.42 },
+    col: { side: 0xe8dcae, back: 0x7a6c48, belly: 0xffffff, at: 0.0, pat: [["spots", 0x4a3e28, { f: 13, r: 0.24, sy: [0.2, 1.1], t: [0.16, 0.99] }], ["dots", 0x1e1a14, { at: [[0.36, -0.15, 0.07]], asp: 3 }]] },
     eye: { r: 0.072, sy: 0.4, t: 0.15, ring: 0x6fb06a }, mouth: { y: -0.05, len: 0.03 },
     fin: fin(0xd8c890, 0xf6ecc8, 0xb8a46a, 8), dorsal: [{ t: [0.78, 0.88], shape: "round", h: 0.08 }], anal: [{ t: [0.78, 0.88], shape: "round", h: 0.08 }],
     tail: { shape: "trunc", s: 0.2 }, pec: { s: 0.1, shape: "fan" }, gill: false,
@@ -99,7 +99,7 @@ export const LOOKS = {
   }),
   koi: mk(CARP, { // 红白锦鲤
     body: { H: 0.235, D: 0.19, W: 0.16, ped: 0.32, head: 0.55 },
-    col: { side: 0xfffcf6, back: 0xfff8ef, belly: 0xffffff, pat: [["blotch", 0xe9472f, { f: 6, r: 0.42, sy: [-0.15, 1.2], t: [0.03, 0.9], seed: 2 }]] },
+    col: { side: 0xfffcf6, back: 0xfff8ef, belly: 0xffffff, pat: [["dots", 0xe8492f, { at: [[0.13, 0.95, 0.075], [0.36, 0.8, 0.095], [0.6, 0.95, 0.085], [0.64, 0.25, 0.05], [0.86, 0.75, 0.05]], asp: 7, wob: 0.16 }]] },
     gillCol: 0xc98d78, mouth: { col: 0xd98c7e },
     fin: fin(0xfff1e8, 0xffd2c0, 0xf0a88c, 12), tail: { shape: "fork", s: 0.34 },
     extras: [["barbels", { list: [[0.03, -0.35, 0.05, 0.9]], col: 0xf6c3ae }]],
@@ -250,7 +250,7 @@ export const LOOKS = {
   },
   boxfish: { // 粒突箱鲀（黄色）
     body: { H: 0.24, D: 0.23, W: 0.2, tp: 0.4, ped: 0.25, head: 0.35, p: 4.2, nose: 0.12 },
-    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0x1e1e28, { f: 24, r: 0.13, t: [0.08, 0.92] }], ["ring", 0xffffff, { f: 24, r: 0.13, k: 0.6 }]] },
+    col: { side: 0xffd83a, back: 0xffcc20, belly: 0xffe680, pat: [["spots", 0xfff6d0, { f: 9.5, r: 0.25, t: [0.3, 0.92] }], ["spots", 0x1e1e28, { f: 9.5, r: 0.16, t: [0.3, 0.92] }]] },
     eye: { r: 0.075, sy: 0.4, t: 0.18, ring: 0x3a3a4a }, mouth: false, extras: [["lips", { y: -0.1, col: 0xffb030, r: 0.025 }]],
     fin: fin(0xffd83a, 0xfff0a0, 0xe0b020, 6), dorsal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }], anal: [{ t: [0.8, 0.9], shape: "round", h: 0.07 }],
     tail: { shape: "round", s: 0.2 }, pec: { s: 0.08, shape: "fan" }, gill: false,
@@ -278,7 +278,7 @@ export const LOOKS = {
     col: { side: 0xffe02a, back: 0xffd810, belly: 0xffea60, pat: [["dots", 0xffffff, { at: [[0.86, 0.0, 0.02]], asp: 3 }]] },
     fin: fin(0xffe02a, 0xfff080, 0xf0c010, 12), tail: { shape: "trunc", s: 0.22 }, eye: { t: 0.2, sy: 0.35, ring: 0x3a3a3a }, mouth: { len: 0.03, y: 0.0 },
   }),
-  skate: { a: "ray", span: 0.6, thick: 0.07, sweep: 0.15, head: 0.7, tailLen: 0.7, tailR: 0.03, tailFins: true, col: { side: 0xb89a70, back: 0x9a7e58, pat: [["spots", 0x6a5236, { f: 12, r: 0.12 }], ["dots", 0x3a4a6a, { at: [[0.42, 0.9, 0.05]], asp: 6 }]] }, under: 0xfaf6ee, eye: { r: 0.04, ring: 0xd0a860 } },
+  skate: { a: "ray", span: 0.6, thick: 0.07, sweep: 0.15, head: 0.7, tailLen: 0.7, tailR: 0.03, tailFins: true, col: { side: 0xb89a70, back: 0x9a7e58, pat: [["spots", 0x6a5236, { f: 12, r: 0.12 }], ["dots", 0x3a4a6a, { at: [[0.46, 0.5, 0.075]], asp: 1.6 }]] }, under: 0xfaf6ee, eye: { r: 0.04, ring: 0xd0a860 } },
   moray: mk(EEL, { // 海鳗（灰海鳗）
     body: { H: 0.07, D: 0.065, W: 0.06 },
     col: { side: 0xb8a88a, back: 0x7a6a50, belly: 0xf2eadc, at: 0.1 }, fin: fin(0x8a7a5e, 0x5a4a38, 0x6a5a44, 30),
@@ -446,7 +446,7 @@ export const LOOKS = {
   arcticcod: mk(CARP, { body: { H: 0.15, D: 0.13, W: 0.11, ped: 0.15, head: 0.7 }, col: { side: 0xc8c0b0, back: 0x7a7060, belly: 0xf4f0e8, pat: [["spots", 0x5a5040, { f: 34, r: 0.12, sy: [0.1, 1.1] }]] }, fin: fin(0x9a9080, 0xc8c0b0, 0x7a7060, 8), dorsal: [{ t: [0.3, 0.45], shape: "round", h: 0.07 }, { t: [0.5, 0.66], shape: "round", h: 0.06 }, { t: [0.7, 0.86], shape: "round", h: 0.05 }], anal: [{ t: [0.5, 0.66], shape: "round", h: 0.05 }, { t: [0.7, 0.86], shape: "round", h: 0.04 }], tail: { shape: "notch", s: 0.24 }, extras: [["chin", {}]] }), // 北极鳕
   burbot: mk(CAT, { body: { H: 0.13, D: 0.11, W: 0.11 }, col: { side: 0xb8a878, back: 0x5a5030, belly: 0xece4c8, pat: [["net", 0x3a3420, { f: 14, w: 0.12 }]] }, fin: fin(0x7a6a44, 0xa89870, 0x4a4028, 20), dorsal: [{ t: [0.35, 0.45], shape: "round", h: 0.05 }, { t: [0.5, 0.95], shape: "long", h: 0.05 }], extras: [["chin", { col: 0x8a7a54 }]] }), // 江鳕
   grayling: mk(SALMON, { col: { side: 0xb8bcc8, back: 0x5a6070, belly: 0xf0f0f4, pat: [["spots", 0x2a2e38, { f: 30, r: 0.12, t: [0.1, 0.5] }]] }, fin: fin(0x6a6a90, 0xd87ab0, 0x4a4a70, 14, { spots: [0x4ad0c0, 60] }), dorsal: [{ t: [0.3, 0.62], shape: "sail", h: 0.2 }, { t: [0.76, 0.81], shape: "adipose", h: 0.03 }] }), // 北极茴鱼
-  sockeye: mk(SALMON, { body: { H: 0.2, D: 0.15, W: 0.11 }, col: { side: 0xe0403a, back: 0xd03030, belly: 0xf06a5a, at: 0.2, pat: [["region", 0x5a8a5a, { t: [0.0, 0.2], sy: [-1.2, 1.2], soft: 0.03 }]] }, fin: fin(0xc83a34, 0xe86a60, 0xa02a24, 8), extras: [["hump", { t: 0.3, r: 0.06, col: 0xd03030 }]], eye: { ring: 0xf0c060 } }), // 红鲑
+  sockeye: mk(SALMON, { body: { H: 0.225, D: 0.15, W: 0.11 }, col: { side: 0xe0403a, back: 0xd03030, belly: 0xf06a5a, at: 0.2, pat: [["region", 0x5a8a5a, { t: [0.0, 0.2], sy: [-1.2, 1.2], soft: 0.03 }]] }, fin: fin(0xc83a34, 0xe86a60, 0xa02a24, 8), eye: { ring: 0xf0c060 } }), // 红鲑
   chinook: mk(SALMON, { body: { H: 0.19, D: 0.16, W: 0.12 }, col: { side: 0xd8dce0, back: 0x5a6a78, belly: 0xffffff, at: 0.3, pat: [["spots", 0x2a2e34, { f: 30, r: 0.14, sy: [0.2, 1.1] }]] }, fin: fin(0x8a96a2, 0xc0c8d0, 0x5a6672, 8, { spots: [0x2a2e34, 60] }), tail: { shape: "notch", s: 0.32 } }), // 帝王鲑
   lumpsucker: { // 圆鳍鱼
     body: { H: 0.28, D: 0.26, W: 0.24, tp: 0.4, ped: 0.3, head: 0.45, nose: 0.17, p: 2.4 },
@@ -492,7 +492,7 @@ export const LOOKS = {
   betta: mk(MINNOW, { body: { H: 0.15, D: 0.13, W: 0.1, ped: 0.5 }, col: { side: 0x3a5ad8, back: 0x2a3a9a, belly: 0x5a7af0, pat: [["scales", 0x6a9aff, { f: 26, k: 1.5 }]] }, fin: fin(0x3a4ad8, 0xe83a5a, 0x2a2a9a, 18, { wave: 0.05, waves: 4 }), dorsal: [{ t: [0.45, 0.85], shape: "trail", h: 0.2 }], anal: [{ t: [0.35, 0.92], shape: "trail", h: 0.22 }], tail: { shape: "veil", s: 0.55, wave: 0.06, waves: 3 }, tailAmp: 0.3, pelvic: { t: 0.35, shape: "trail", h: 0.15 } }), // 泰国斗鱼
   piranha: mk(BREAM, { body: { H: 0.28, D: 0.28, W: 0.13, head: 0.6 }, col: { side: 0xb8bcc0, back: 0x5a6068, belly: 0xff4a3a, at: 0.2, pat: [["spots", 0xe8eef2, { f: 30, r: 0.14, sy: [0, 1.1] }]] }, fin: fin(0x6a7078, 0xff5a4a, 0x4a5058, 8), dorsal: [{ t: [0.42, 0.56], shape: "round", h: 0.1 }, { t: [0.76, 0.81], shape: "adipose", h: 0.03 }], anal: [{ t: [0.62, 0.86], shape: "long", h: 0.07, base: 0xff4a3a }], mouth: { len: 0.07, y: -0.3, col: 0x2a2020 }, extras: [["teeth", { n: 4, y: -0.25, len: 0.025 }]], eye: { ring: 0xff5a3a } }), // 红腹食人鱼
   electriceel: mk(EEL, { body: { H: 0.07, D: 0.075, W: 0.07, ped: 0.05, pedB: 0.05, tailE: 0.6 }, col: { side: 0x5a5448, back: 0x3a3630, belly: 0xff9a4a, at: 0.0 }, fin: fin(0x7a6a50, 0xc8a878, 0x5a4a38, 40), dorsal: [], anal: [{ t: [0.2, 0.99], shape: "long", h: 0.05, sink: 0.9 }], tail: { shape: "point", s: 0.03, at: 0.99 } }), // 电鳗
-  stingray: { a: "ray", span: 0.5, thick: 0.08, sweep: 0.0, head: 0.4, wp: 0.45, tailLen: 0.6, tailR: 0.03, body: { tp: 0.45, head: 0.45, nose: 0.2 }, col: { side: 0x3a3028, back: 0x2e2620, pat: [["ring", 0xf0d8a0, { f: 16, r: 0.18 }], ["spots", 0xf4e4b8, { f: 16, r: 0.12 }]] }, under: 0xf8f0e8, eye: { r: 0.035, ring: 0xc8a060 } }, // 珍珠魟
+  stingray: { a: "ray", span: 0.5, thick: 0.08, sweep: 0.0, head: 0.4, wp: 0.45, tailLen: 0.6, tailR: 0.03, body: { tp: 0.45, head: 0.45, nose: 0.2 }, col: { side: 0x3a3028, back: 0x2e2620, pat: [["spots", 0xf4e4b8, { f: 11, r: 0.2 }]] }, under: 0xf8f0e8, eye: { r: 0.035, ring: 0xc8a060 } }, // 珍珠魟
   arapaima: mk(CARP, { body: { H: 0.14, D: 0.13, W: 0.12, tp: 0.5, ped: 0.6, head: 1.0, tailE: 0.6 }, col: { side: 0x8a9480, back: 0x4a5448, belly: 0xd8d8c8, pat: [["scales", 0xd84a3a, { f: 14, k: 1.6, t: [0.5, 0.98] }], ["grad", 0xc84a3a, { t: [0.65, 1.0], k: 0.5 }]] }, fin: fin(0x6a5048, 0xd84a3a, 0x4a3a34, 10), dorsal: [{ t: [0.72, 0.96], shape: "round", h: 0.07 }], anal: [{ t: [0.72, 0.96], shape: "round", h: 0.07 }], tail: { shape: "round", s: 0.24 }, eye: { sy: 0.45, r: 0.045 }, mouth: { y: 0.3 } }), // 巨骨舌鱼
 
   /* ======================== 其他：一角鲸（独角鱼改的） ======================== */
@@ -508,8 +508,10 @@ export const LOOKS = {
 // 蓝倒吊：蓝身体 + 黑色"调色盘"纹 + 黄尾（单独写成函数）
 LOOKS.watermelon.col = { side: 0x2f6ff0, back: 0x2a5ad8, belly: 0x5a9af8, pat: [["fn", null, { fn: (c, I) => {
   const dx = (I.t - 0.55) / 0.35, dy = (I.sy - 0.25) / 0.45;
-  const band = Math.abs(dy - 0.4 * Math.sin(dx * 2.2)) < 0.42 && Math.abs(dx) < 1 && !(dx > 0.2 && dx < 0.6 && dy < 0.1 && dy > -0.4);
-  return band ? c.lerp({ r: 0.012, g: 0.014, b: 0.03, isColor: true }, 0.92) : c;
+  const st = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const hole = st(0.15, 0.27, dx) * (1 - st(0.52, 0.64, dx)) * st(-0.5, -0.3, dy) * (1 - st(0, 0.2, dy));
+  const m = (1 - st(0.34, 0.5, Math.abs(dy - 0.4 * Math.sin(dx * 2.2)))) * (1 - st(0.93, 1.05, Math.abs(dx))) * (1 - hole);
+  return m > 0 ? c.lerp({ r: 0.012, g: 0.014, b: 0.03, isColor: true }, 0.92 * m) : c;
 } }], ["region", 0xffd23a, { t: [0.9, 1.0], sy: [-1.2, 1.2] }]] };
 
 /* ---------------------------------------------------------------- 眼睛：按真鱼细分（样式说明见 fishv2.js 的 EYE_STYLES） */
