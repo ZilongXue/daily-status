@@ -427,6 +427,127 @@ function makeTerrain(SY) {
   return { coastSD, coastPoly, lava, lavaAt, pathLines, coneInfo, coneH, landH, heightAt, waterAt, springSD, springWob, pitSD };
 }
 
+// 火山外壳：沿等高线放样。每层有坚硬的岩帽、内缩的风化面，向下逐渐分岔成冲沟。
+function basaltCone(T) {
+  const pos = [], cols = [], idx = [];
+  const put = (x, y, z, c) => { pos.push(x, y, z); cols.push(c.r, c.g, c.b); };
+  const quad = (a, b, c, d) => idx.push(a, b, c, c, b, d);
+  const N = 128, tau = Math.PI * 2;
+  // 半径、高度、径向台阶、岩色。山脚接回原地形。
+  const profile = [
+    [0.48, 2.73, 0, 0xff631c], [0.66, 2.93, 0, 0xe7491c], [0.72, 3.06, 0, 0x9f3f36],
+    [0.77, 3.29, 0, 0x583b4c], [0.82, 3.44, 0, 0x635062], [0.88, 3.47, 0, 0x857080],
+    [0.99, 3.45, 0, 0x796777], [1.03, 3.39, 0, 0x52485f], [1.07, 3.19, 0, 0x50455d],
+    [1.10, 3.11, -0.03, 0x493c4d], [1.14, 3.07, 0.024, 0x865453],
+    [1.18, 2.99, 0.036, 0xae624d], [1.22, 2.93, 0.038, 0xa15343], [1.26, 2.86, 0, 0x764452],
+    [1.32, 2.72, 0, 0x63536b], [1.47, 2.38, 0.014, 0x6b607e],
+    [1.56, 2.21, -0.024, 0x554b65], [1.58, 2.17, -0.022, 0x51475f],
+    [1.62, 2.12, 0.064, 0x877586], [1.66, 2.065, 0.077, 0x74647a],
+    [1.72, 1.93, 0.044, 0x625770], [1.81, 1.70, -0.02, 0x584b60],
+    [1.86, 1.64, -0.015, 0x834b46], [1.89, 1.59, 0.046, 0xb26852], [1.93, 1.52, 0.047, 0x985041],
+    [1.99, 1.43, 0.008, 0x784a53], [2.08, 1.22, 0, 0x645772],
+    [2.18, 1.03, -0.024, 0x534861], [2.25, 0.94, 0.048, 0x80758a], [2.31, 0.87, 0.056, 0x706580],
+    [2.43, 0.67, 0.04, 0x635872], [2.53, 0.53, 0, 0x655771], [2.64, 0.4, 0, 0x735767],
+    [2.73, 0.32, 0, 0x895451], [2.86, 0.17, 0, 0x835649]
+  ];
+  for (let i = 0; i < N; i++) {
+    const a = tau * i / N, dx = Math.cos(a), dz = Math.sin(a);
+    const k = T.coneInfo(VO.x + dx, VO.z + dz).k;
+    const rim = 0.13 * Math.sin(5 * a - 0.3) + 0.09 * Math.sin(9 * a) + 0.043 * Math.cos(21 * a + 3) + 0.067 * vnoise(dx * 17, dz * 17);
+    for (let j = 0; j < profile.length; j++) {
+      const [r, h, step, color] = profile[j];
+      const t = smooth(1, 2.6, r), fade = smooth(2.69, 2.28, r);
+      const warp = a + 0.055 * Math.sin(4 * a + r * 1.6) + 0.021 * Math.sin(9 * a - r * 2);
+      const fold = Math.cos(16 * warp + 0.7 * Math.sin(7 * a));
+      const flute = Math.cos(32 * warp + Math.sin(11 * a + r * 3));
+      const groove = smooth(0.5, -0.92, fold);
+      const fissure = smooth(-0.59, -1, flute);
+      const gully = groove * 0.64 + fissure * 0.36;
+      const strata = Math.sin(a * 4 + r * 3) * 0.104 + 0.066 * Math.sin(8 * a - 3 * r) + 0.033 * Math.sin(17 * a + r * 4)
+        + 0.09 * vnoise(dx * 9 + r, dz * 9 - r * 2) + 0.038 * vnoise(dx * 18 - r, dz * 18);
+      const relief = (0.58 - gully) * (0.2 + 0.23 * t) + step * (0.72 + 0.58 * Math.sin(5 * a - r * 4) - 0.46 * groove);
+      const rad = r * k + relief * fade * smooth(0.5, 1, r);
+      const x = VO.x + dx * rad, z = VO.z + dz * rad;
+      const { d, s } = T.lava(x, z), la = T.lavaAt(s);
+      const w = lerp(0.3, 0.2, la.kc) + 0.06 * Math.sin(s * 3.1);
+      const bank = smooth(w - 0.055, w + 0.16, d);
+      let y = h + (rim * smooth(1.47, 0.9, r) + strata * smooth(0.94, 1.46, r)) * smooth(0.65, 0.85, r);
+      if (fade < 1) y = lerp(T.heightAt(x, z), y, fade) + 0.065 * smooth(2.4, 2.6, r) - 0.24 * smooth(2.68, 2.86, r);
+      if (bank < 1 && r > 0.65) y = lerp(la.y - 0.09, y, bank);
+      const tone = 1 - 0.39 * gully - 0.06 * fissure;
+      const c = new THREE.Color(color).multiply(new THREE.Color(tone + 0.04, tone, tone));
+      if (j > 8 && j < 28) {
+        const oxide = smooth(0.08, 0.8, groove + 0.42 * Math.cos(7 * a + r * 2));
+        if ((j >= 10 && j <= 13) || (j >= 22 && j <= 25)) c.lerp(new THREE.Color(0x51465c), oxide * 0.72);
+      }
+      if (j >= 32) c.lerp(new THREE.Color(0x845a55), 0.55);
+      if (bank < 1) c.lerp(new THREE.Color(0xc24524), (1 - bank) ** 2);
+      put(x, y, z, c);
+      const v = i * profile.length + j, next = ((i + 1) % N) * profile.length + j;
+      if (j) quad(v - 1, next - 1, v, next);
+    }
+  }
+  const slopeEnd = idx.length;
+  // 熔岩两岸：凝固的深色熔壳，断口露出赤红色的内壁。
+  for (const side of [-1, 1]) {
+    const random = mulberry(572 + side);
+    for (let s = 0; s < 6.35;) {
+      const len = 0.115 + random() * 0.23, size = 0.078 + random() * 0.109;
+      for (const u of [0, 0.16, 0.79, 1]) {
+        const at = s + len * u, p = T.lava.at(at), { y, kc } = T.lavaAt(at);
+        const w = lerp(0.3, 0.2, kc) + 0.06 * Math.sin(at * 3.1);
+        const lip = w - 0.058 + 0.057 * random(), b = u === 0 || u === 1 ? 0.39 : 1;
+        const row = [[lip, -0.16, 0xc84022], [lip, 0.029, 0x9a3825], [lip + 0.046, size * b, 0x4d3542],
+          [w + 0.107, size * b + 0.028, 0x6b5560], [w + 0.15, -0.13, 0x3d3341]];
+        for (let j = 0; j < row.length; j++) {
+          const [off, dy, color] = row[j], v = pos.length / 3, n = row.length;
+          put(p.x - p.tz * off * side, y + dy, p.z + p.tx * off * side, new THREE.Color(color).multiplyScalar(0.5 + b * 0.52));
+          if (u && j) {
+            if (side > 0) quad(v - n - 1, v - n, v - 1, v);
+            else quad(v - n - 1, v - 1, v - n, v);
+          }
+        }
+      }
+      s += len * 0.96;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  // 保留小部分断面的棱角
+  const cut = geo.toNonIndexed(), soft = cut.attributes.normal.clone();
+  cut.computeVertexNormals();
+  const { normal: normals, color } = cut.attributes;
+  // 硬岩与铁锈夹层的交界处切出分层
+  for (let i = 0; i < slopeEnd; i += 6) {
+    const j = (i / 6) % (profile.length - 1);
+    const hard = [6, 9, 10, 12, 13, 17, 19, 21, 22, 24, 25, 27, 28].includes(j);
+    const f = hard ? 0.82 : 0.34;
+    const variance = 1 + 0.087 * Math.sin(1.78 * Math.floor(i / (6 * (profile.length - 1))) + 0.25 * j);
+    const tint = new THREE.Color(0, 0, 0);
+    for (const k of [0, 1, 2, 5]) tint.add(_c.fromBufferAttribute(color, i + k));
+    tint.multiplyScalar(variance / 4);
+    for (let k = i; k < i + 6; k++) {
+      _c.fromBufferAttribute(color, k).lerp(tint, f);
+      color.setXYZ(k, _c.r, _c.g, _c.b);
+    }
+  }
+  for (let i = 0; i < normals.count; i++) {
+    _v.fromBufferAttribute(normals, i).lerp(_p.fromBufferAttribute(soft, i), 0.62).normalize();
+    normals.setXYZ(i, _v.x, _v.y, _v.z);
+  }
+  // 河岸归入普通岩石，避免扩大火山的点击范围
+  const slope = new THREE.BufferGeometry(), banks = new THREE.BufferGeometry();
+  for (const [key, attr] of Object.entries(cut.attributes)) {
+    const end = slopeEnd * attr.itemSize;
+    slope.setAttribute(key, new THREE.BufferAttribute(attr.array.subarray(0, end), attr.itemSize));
+    banks.setAttribute(key, new THREE.BufferAttribute(attr.array.subarray(end), attr.itemSize));
+  }
+  return { slope, banks };
+}
+
 /* ================================================================ 颜色 */
 const COL = {
   grass: [0x7ec86a, 0x72bf61, 0x8ad075, 0x67b55c], grassEdge: 0x56a058, soil: 0xbb7f58, soilD: 0x9c6648,
@@ -925,7 +1046,18 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const steam = []; // 蒸汽发射点 { x, y, z, n, grp, h, spread, size, spd }
   const BK = {};
   const L = (name) => (BK[name] ||= []);
+  const sculpt = models?.vo2_columns;
   const G0 = at(0, 0, 0);
+  let contact;
+  const basalt = (list, x, y, z, radius, squash, i, fallback) => {
+    const rock = models?.["vo2_rock_" + "abc"[i % 3]];
+    if (!rock) return fallback();
+    contact(x, z, radius * 1.36);
+    const geo = G0(list, rock, "keep", [x, y, z], i * 2.4, [radius, radius * squash, radius]);
+    const color = geo.attributes.color;
+    const f = [0.8, 1, 0.69, 0.93][i % 4];
+    for (let j = 0; j < color.count; j++) color.setXYZ(j, color.getX(j) * f, color.getY(j) * f, color.getZ(j) * (f + 0.03));
+  };
   const rnd = mulberry(20261128);
   const V3 = (x, z, y) => new THREE.Vector3(x, y ?? heightAt(x, z), z);
 
@@ -942,6 +1074,11 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
       const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
       if (pos[a * 3 + 1] < low && pos[b * 3 + 1] < low && pos[c * 3 + 1] < low && pos[d * 3 + 1] < low) continue;
+      // 山腹改由等高线网格覆盖，保留池底与山脚
+      if (sculpt && pos[a * 3 + 2] < VO.z + 3 && Math.abs(pos[a * 3] - VO.x) < 3) {
+        const r = T.coneInfo(pos[a * 3] + STEP / 2, pos[a * 3 + 2] + STEP / 2).r;
+        if (r > 0.63 && r < 2.52) continue;
+      }
       if ((i + j) % 2) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
     }
     const geo = new THREE.BufferGeometry();
@@ -952,6 +1089,10 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     const nrm = geo.attributes.normal;
     for (let v = 0; v < nx * nz; v++) {
       const ny = nrm.getY(v);
+      if (sculpt && pos[v * 3 + 1] > 0.18) {
+        const r = T.coneInfo(pos[v * 3], pos[v * 3 + 2]).r;
+        if (r < 2.73 && r > 2.3) pos[v * 3 + 1] -= 0.17 * smooth(2.73, 2.54, r);
+      }
       if (ny > 0.62) continue;
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
       const n = vnoise(x * 3.1 + y * 2.3, z * 3.1 - y * 1.7) * 0.5 + vnoise(x * 7 + y * 5, z * 7) * 0.25;
@@ -984,6 +1125,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         // 火山：一层层的玄武岩（紫灰带蓝），夹几道锈红；低处冲沟里长出绿色
         const band = Math.floor((y + vnoise(x * 1.1, z * 1.1) * 0.18 + 0.05 * Math.sin(ci.a * 5)) / 0.36);
         c.setHex(CONE_BANDS[((band % CONE_BANDS.length) + CONE_BANDS.length) % CONE_BANDS.length]).multiplyScalar(0.96 + 0.06 * vnoise(x * 5, y * 6 + z * 3));
+        if (sculpt) c.setHex(0x695a6c).lerp(c2.setHex(0x8c5952), smooth(0.53, 0.22, y));
         if (y > 2.85) c.lerp(c2.setHex(COL.soot), 0.6);
         // 山脚的冲沟里长出一片片绿（只在低处）
         const green = vnoise(x * 1.5 + 4, z * 1.5) * 0.55 + vnoise(ci.a * 6, 1.7) * 0.45 - y * 0.9 + 0.2;
@@ -1025,6 +1167,22 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       glw[v] = g;
     }
+    // 接地处的暖色遮蔽，重叠取最大值
+    const shade = new Float32Array(nx * nz), tint = [0.81, 0.93, 1];
+    contact = (x, z, r) => {
+      const u = (x - X0) / STEP, v = (z - Z0) / STEP, n = r / STEP;
+      for (let j = Math.max(0, Math.floor(v - n)); j <= Math.min(v + n, nz - 1); j++) {
+        for (let i = Math.max(0, Math.floor(u - n)); i <= Math.min(u + n, nx - 1); i++) {
+          const a = j * nx + i, old = shade[a], k = 0.43 * smooth(n, 0.23 * n, Math.hypot(i - u, j - v));
+          if (k <= old) continue;
+          for (let ch = 0; ch < 3; ch++) {
+            const t = tint[ch];
+            col[3 * a + ch] *= (1 - k * t) / (1 - old * t);
+          }
+          shade[a] = k;
+        }
+      }
+    };
     geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
     geo.setAttribute("glow", new THREE.BufferAttribute(glw, 1));
     const mesh = new THREE.Mesh(geo, glowToon(toon, U, {}, true));
@@ -1185,20 +1343,25 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const archY = (u) => BR.y0 + BR.arch * (1 - (u / BR.half) ** 2);
   {
     const P = at(BR.x, 0, BR.z, BR.rot), list = L("ground"), S = L("big");
-    const NPL = 11;
-    for (let i = 0; i < NPL; i++) {
-      const u = -BR.half + ((i + 0.5) / NPL) * BR.half * 2, slope = Math.atan((-2 * BR.arch * u) / (BR.half * BR.half));
-      P(list, new THREE.BoxGeometry(0.17, 0.06, 0.58 - (i % 2) * 0.04), [0x7d748c, 0x8a8299, 0x6f6780][i % 3], [u, archY(u) - 0.03, 0], [0, 0, slope]);
-    }
-    for (const sz of [-1, 1]) {
-      // 两侧的石墙：上沿顺着拱，下面是拱洞（熔岩从底下流过去）
-      const sh = new THREE.Shape(), n = 16, ext = BR.half + 0.12;
-      for (let i = 0; i <= n; i++) { const u = -ext + (2 * ext * i) / n; const y = archY(Math.max(-BR.half, Math.min(BR.half, u))) + 0.12; i ? sh.lineTo(u, y) : sh.moveTo(u, y); }
-      for (let i = n; i >= 0; i--) { const u = -ext + (2 * ext * i) / n, k = Math.abs(u) / 0.62; sh.lineTo(u, k < 1 ? -0.32 + 0.36 * Math.sqrt(1 - k * k) : -0.32); }
-      const g = new THREE.ExtrudeGeometry(sh, { depth: 0.09, bevelEnabled: false });
-      P(S, g, { face: (x, y, z, nx, ny) => (ny > 0.5 ? 0x8f86a0 : Math.abs(nx) > 0.6 || Math.abs(ny) < 0.5 ? 0x6a6280 : 0x5a5370) }, [0, 0, sz * 0.32 - 0.045]);
-      // 墙头一块块的压顶石
-      for (let i = 0; i < 7; i++) { const u = -BR.half * 0.95 + (i / 6) * BR.half * 1.9; P(S, new THREE.BoxGeometry(0.22, 0.07, 0.13), i % 2 ? 0x9a92aa : 0x857d96, [u, archY(u) + 0.155, sz * 0.32], [0, 0, Math.atan((-2 * BR.arch * u) / (BR.half * BR.half))]); }
+    if (models?.vo2_deck && models.vo2_bridge) {
+      P(list, models.vo2_deck, "keep", [0, BR.y0, 0]);
+      P(S, models.vo2_bridge, "keep", [0, BR.y0, 0]);
+    } else {
+      const NPL = 11;
+      for (let i = 0; i < NPL; i++) {
+        const u = -BR.half + ((i + 0.5) / NPL) * BR.half * 2, slope = Math.atan((-2 * BR.arch * u) / (BR.half * BR.half));
+        P(list, new THREE.BoxGeometry(0.17, 0.06, 0.58 - (i % 2) * 0.04), [0x7d748c, 0x8a8299, 0x6f6780][i % 3], [u, archY(u) - 0.03, 0], [0, 0, slope]);
+      }
+      for (const sz of [-1, 1]) {
+        // 两侧的石墙：上沿顺着拱，下面是拱洞（熔岩从底下流过去）
+        const sh = new THREE.Shape(), n = 16, ext = BR.half + 0.12;
+        for (let i = 0; i <= n; i++) { const u = -ext + (2 * ext * i) / n; const y = archY(Math.max(-BR.half, Math.min(BR.half, u))) + 0.12; i ? sh.lineTo(u, y) : sh.moveTo(u, y); }
+        for (let i = n; i >= 0; i--) { const u = -ext + (2 * ext * i) / n, k = Math.abs(u) / 0.62; sh.lineTo(u, k < 1 ? -0.32 + 0.36 * Math.sqrt(1 - k * k) : -0.32); }
+        const g = new THREE.ExtrudeGeometry(sh, { depth: 0.09, bevelEnabled: false });
+        P(S, g, { face: (x, y, z, nx, ny) => (ny > 0.5 ? 0x8f86a0 : Math.abs(nx) > 0.6 || Math.abs(ny) < 0.5 ? 0x6a6280 : 0x5a5370) }, [0, 0, sz * 0.32 - 0.045]);
+        // 墙头一块块的压顶石
+        for (let i = 0; i < 7; i++) { const u = -BR.half * 0.95 + (i / 6) * BR.half * 1.9; P(S, new THREE.BoxGeometry(0.22, 0.07, 0.13), i % 2 ? 0x9a92aa : 0x857d96, [u, archY(u) + 0.155, sz * 0.32], [0, 0, Math.atan((-2 * BR.arch * u) / (BR.half * BR.half))]); }
+      }
     }
     // 南头两支火把
     for (const sz of [-1, 1]) { const w = P.to(BR.half + 0.12, 0, sz * 0.5); torch(w.x, w.z, 0.85); }
@@ -1217,20 +1380,31 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 火山上的大石头 + 火山口边一圈尖石（能点：vo:volcano） */
   {
     const C = L("cone");
-    for (let i = 0; i < 18; i++) {
-      const a = (i / 18) * Math.PI * 2 + 0.13;
-      if (angDist(a, LAVA_A) < 0.32) continue;
-      const k = 1 + 0.05 * Math.sin(a * 7 + 0.6) + 0.03 * Math.sin(a * 12 + 2.1) + 0.05 * vnoise(Math.cos(a) * 2.3 + 7, Math.sin(a) * 2.3 + 3);
-      const r = VO.rim * k * 1.02, x = VO.x + Math.cos(a) * r, z = VO.z + Math.sin(a) * r, s = 0.13 + ((i * 7) % 5) * 0.03;
-      G0(C, lavaRock(s, i + 11, 1.25), [0x4f4760, 0x5c536e, 0x463f56][i % 3], [x, heightAt(x, z) + s * 0.25, z], i * 1.3);
+    if (sculpt) {
+      const { slope, banks } = basaltCone(T);
+      G0(C, slope, "keep");
+      G0(L("big"), banks, "keep");
+      for (const [a, r, size] of [[1.89, 2.29, 0.69], [2.42, 1.79, 0.54], [2.79, 2.27, 0.68],
+        [1.3, 1.68, 0.42], [0.34, 2.24, 0.66], [-0.35, 2.12, 0.52]]) {
+        const x = VO.x + Math.cos(a) * r, z = VO.z + Math.sin(a) * r;
+        G0(C, models.vo2_columns, "keep", [x, heightAt(x, z) - size * 0.12, z], Math.PI / 2 - a, size);
+      }
+    } else {
+      for (let i = 0; i < 18; i++) {
+        const a = (i / 18) * Math.PI * 2 + 0.13;
+        if (angDist(a, LAVA_A) < 0.32) continue;
+        const k = 1 + 0.05 * Math.sin(a * 7 + 0.6) + 0.03 * Math.sin(a * 12 + 2.1) + 0.05 * vnoise(Math.cos(a) * 2.3 + 7, Math.sin(a) * 2.3 + 3);
+        const r = VO.rim * k * 1.02, x = VO.x + Math.cos(a) * r, z = VO.z + Math.sin(a) * r, s = 0.13 + ((i * 7) % 5) * 0.03;
+        G0(C, lavaRock(s, i + 11, 1.25), [0x4f4760, 0x5c536e, 0x463f56][i % 3], [x, heightAt(x, z) + s * 0.25, z], i * 1.3);
+      }
+      // 山坡上嵌着的岩块（前半边多一点，镜头看得见）
+      const outcrops = [[-0.6, 1.8, 0.28], [-1.2, 2.3, 0.24], [-1.9, 1.6, 0.3], [-2.5, 2.4, 0.26], [0.35, 2.2, 0.26], [1.35, 1.6, 0.22], [1.6, 2.5, 0.28], [2.5, 1.9, 0.26], [-2.9, 1.5, 0.22], [2.9, 2.6, 0.2], [0.2, 1.45, 0.2], [-0.95, 2.75, 0.22]];
+      outcrops.forEach(([a, r, s], i) => {
+        const x = VO.x + Math.cos(a + Math.PI / 2) * r, z = VO.z + Math.sin(a + Math.PI / 2) * r;
+        if (lavaF(x, z).d < 0.45) return;
+        G0(C, lavaRock(s, i + 21, 0.75), [COL.rust[i % 3], 0x5a5270, 0x625a76][i % 3], [x, heightAt(x, z) + s * 0.05, z], i * 2.1);
+      });
     }
-    // 山坡上嵌着的岩块（前半边多一点，镜头看得见）
-    const outcrops = [[-0.6, 1.8, 0.28], [-1.2, 2.3, 0.24], [-1.9, 1.6, 0.3], [-2.5, 2.4, 0.26], [0.35, 2.2, 0.26], [1.35, 1.6, 0.22], [1.6, 2.5, 0.28], [2.5, 1.9, 0.26], [-2.9, 1.5, 0.22], [2.9, 2.6, 0.2], [0.2, 1.45, 0.2], [-0.95, 2.75, 0.22]];
-    outcrops.forEach(([a, r, s], i) => {
-      const x = VO.x + Math.cos(a + Math.PI / 2) * r, z = VO.z + Math.sin(a + Math.PI / 2) * r;
-      if (lavaF(x, z).d < 0.45) return;
-      G0(C, lavaRock(s, i + 21, 0.75), [COL.rust[i % 3], 0x5a5270, 0x625a76][i % 3], [x, heightAt(x, z) + s * 0.05, z], i * 2.1);
-    });
   }
 
   /* ---------------- 温泉：乳白松石绿的水 + 一圈石头 + 后面半道竹篱笆 + 竹管引水 + 木桶 + 小木牌 */
@@ -1270,13 +1444,15 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       if (angDist(phi, frontPhi) < 0.3 || angDist(phi, capyPhi) < 0.22) continue;
       const back = Math.sin(phi) < -0.2, r = (back ? 0.13 : 0.085) + ((i * 7) % 5) * 0.02;
       const w = wpt(phi, 1, 0.08 + r * 0.4);
-      G0(M, softRock(r, i + 3, 0.72, 7), [0x6e6680, 0x5f5872, 0x7c7490, 0x686078][i % 4], [w.x, heightAt(w.x, w.z) + r * 0.3, w.z], i * 1.1);
+      basalt(M, w.x, heightAt(w.x, w.z) + r * 0.3, w.z, r, 0.8, i,
+        () => G0(M, softRock(r, i + 3, 0.72, 7), [0x6e6680, 0x5f5872, 0x7c7490, 0x686078][i % 4], [w.x, heightAt(w.x, w.z) + r * 0.3, w.z], i * 1.1));
     }
     // 后面几块大石头（像天然的岩壁）+ 竹管引水
     const bigRocks = [[-2.15, 0.32, 0.36], [-1.55, 0.36, 0.42], [-0.95, 0.3, 0.32], [-2.6, 0.22, 0.2]];
     bigRocks.forEach(([phi, r, extra], i) => {
       const w = wpt(phi, 1, extra);
-      G0(M, softRock(r, i + 51, 0.85), [0x5f5872, 0x6e6680, 0x575068, 0x6a6280][i], [w.x, heightAt(w.x, w.z) + r * 0.35, w.z], i * 2);
+      basalt(M, w.x, heightAt(w.x, w.z) + r * 0.35, w.z, r, 0.99, i + 3,
+        () => G0(M, softRock(r, i + 51, 0.85), [0x5f5872, 0x6e6680, 0x575068, 0x6a6280][i], [w.x, heightAt(w.x, w.z) + r * 0.35, w.z], i * 2));
       block(w.x, w.z, r * 0.95);
     });
     {
@@ -1293,7 +1469,15 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       const arc = [];
       for (let k = 0; k <= 4; k++) arc.push(wpt(-2.4 + k * 0.36, 1, 0.72));
       for (let k = 0; k < 4; k++) {
-        screenParts(M, arc[k].x, arc[k].z, arc[k + 1].x, arc[k + 1].z, heightAt, 0.82);
+        if (models?.vo2_screen) {
+          const a = arc[k], b = arc[k + 1], dx = b.x - a.x, dz = b.z - a.z;
+          const panel = models.vo2_screen.clone(), p = panel.attributes.position;
+          for (let v = 0; v < p.count; v++) {
+            const t = p.getX(v) / 0.544 + 0.5;
+            p.setY(v, p.getY(v) + heightAt(a.x + dx * t, a.z + dz * t));
+          }
+          G0(M, panel, "keep", [a.x + dx / 2, 0, a.z + dz / 2], Math.atan2(-dz, dx), [a.distanceTo(b) / 0.544, 1, 1]);
+        } else screenParts(M, arc[k].x, arc[k].z, arc[k + 1].x, arc[k + 1].z, heightAt, 0.82);
         const n = Math.ceil(arc[k].distanceTo(arc[k + 1]) / 0.2);
         for (let i = 0; i <= n; i++) { const x = lerp(arc[k].x, arc[k + 1].x, i / n), z = lerp(arc[k].z, arc[k + 1].z, i / n); block(x, z, 0.12); }
       }
@@ -1358,12 +1542,19 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const grillSpots = {};
   {
     const y0 = heightAt(GRILL.x, GRILL.z), P = at(GRILL.x, y0, GRILL.z, GRILL.rot), M = L("grill"), F = L("grillFine");
-    for (const [x, z, r] of [[-0.4, -0.2, 0.19], [0.42, -0.22, 0.18], [-0.4, 0.22, 0.17], [0.42, 0.2, 0.19], [0, 0.26, 0.15], [0, -0.26, 0.16]]) P(M, lavaRock(r, x * 10 + z * 7 + 5, 0.9), COL.basaltRock[Math.abs(Math.round(x * 10 + z * 10)) % 4], [x, r * 0.55, z], x + z);
-    // 石板：顶面一块块黑壳 + 发光的裂缝
-    const crack = (x, z) => Math.abs(vnoise(x * 6.5 + 3, z * 6.5)) < 0.13 || Math.abs(vnoise(x * 9 + 11, z * 9 - 4)) < 0.07;
-    P(M, new THREE.BoxGeometry(1.08, 0.13, 0.7), 0x4a4152, [0, 0.42, 0], 0.02);
-    const top = new THREE.PlaneGeometry(1.08, 0.7, 24, 15); top.rotateX(-Math.PI / 2);
-    P(M, top, { face: (x, y, z) => (crack(x, z) ? 0xff8a2a : vnoise(x * 3, z * 3) > 0 ? 0x433a48 : 0x3a3240), glow: (x, y, z) => (crack(x, z) ? 3.1 : 0) }, [0, 0.4855, 0], 0.02);
+    if (models?.vo2_grill) {
+      for (const dx of [-0.28, 0, 0.28]) contact(GRILL.x + dx, GRILL.z, 0.51);
+      const slab = P(M, models.vo2_grill, "keep");
+      const { color, glow } = slab.attributes;
+      for (let i = 0; i < color.count; i++) if (color.getX(i) > 0.6) glow.setX(i, 3.1);
+    } else {
+      for (const [x, z, r] of [[-0.4, -0.2, 0.19], [0.42, -0.22, 0.18], [-0.4, 0.22, 0.17], [0.42, 0.2, 0.19], [0, 0.26, 0.15], [0, -0.26, 0.16]]) P(M, lavaRock(r, x * 10 + z * 7 + 5, 0.9), COL.basaltRock[Math.abs(Math.round(x * 10 + z * 10)) % 4], [x, r * 0.55, z], x + z);
+      // 石板：顶面一块块黑壳 + 发光的裂缝
+      const crack = (x, z) => Math.abs(vnoise(x * 6.5 + 3, z * 6.5)) < 0.13 || Math.abs(vnoise(x * 9 + 11, z * 9 - 4)) < 0.07;
+      P(M, new THREE.BoxGeometry(1.08, 0.13, 0.7), 0x4a4152, [0, 0.42, 0], 0.02);
+      const top = new THREE.PlaneGeometry(1.08, 0.7, 24, 15); top.rotateX(-Math.PI / 2);
+      P(M, top, { face: (x, y, z) => (crack(x, z) ? 0xff8a2a : vnoise(x * 3, z * 3) > 0 ? 0x433a48 : 0x3a3240), glow: (x, y, z) => (crack(x, z) ? 3.1 : 0) }, [0, 0.4855, 0], 0.02);
+    }
     // 石板上：两串烤串（彩椒 / 菠萝 / 肉 / 洋葱）+ 两根香肠
     for (const [z, ry] of [[-0.12, 0.08], [0.1, -0.06]]) {
       P(F, new THREE.CylinderGeometry(0.007, 0.007, 0.62, 4), COL.woodL, [0, 0.52, z], [0, ry, Math.PI / 2]);
@@ -1386,11 +1577,20 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     // 原木凳（左前方）+ 一个树墩
     {
       const w = P.to(-0.98, 0, 0.42), R = at(w.x, heightAt(w.x, w.z), w.z, GRILL.rot + 0.55);
-      R(M, new THREE.CylinderGeometry(0.13, 0.14, 0.82, 10), { face: (x, y, z, nx, ny) => (Math.abs(ny) > 0.7 ? 0xe8c890 : 0x8a6244) }, [0, 0.13, 0], [0, 0, Math.PI / 2]);
-      for (const sx of [-1, 1]) R(F, new THREE.TorusGeometry(0.07, 0.008, 3, 12), 0xc49a6a, [sx * 0.413, 0.13, 0], [0, Math.PI / 2, 0]);
+      if (models?.vo2_log) {
+        R(M, models.vo2_log, "keep", [0, 0.13, 0], [0, 0, Math.PI / 2]);
+        for (const dx of [-0.28, 0, 0.28]) {
+          const p = R.to(dx, 0, 0);
+          contact(p.x, p.z, 0.25);
+        }
+      } else {
+        R(M, new THREE.CylinderGeometry(0.13, 0.14, 0.82, 10), { face: (x, y, z, nx, ny) => (Math.abs(ny) > 0.7 ? 0xe8c890 : 0x8a6244) }, [0, 0.13, 0], [0, 0, Math.PI / 2]);
+        for (const sx of [-1, 1]) R(F, new THREE.TorusGeometry(0.07, 0.008, 3, 12), 0xc49a6a, [sx * 0.413, 0.13, 0], [0, Math.PI / 2, 0]);
+      }
       for (const sx of [-0.25, 0.25]) { const b = R.to(sx, 0, 0); block(b.x, b.z, 0.2); }
       const st = P.to(-0.72, 0, -0.42);
-      G0(M, new THREE.CylinderGeometry(0.13, 0.15, 0.26, 10), { face: (x, y, z, nx, ny) => (ny > 0.7 ? 0xe8c890 : 0x8a6244) }, [st.x, heightAt(st.x, st.z) + 0.13, st.z]);
+      if (models?.vo2_log) G0(M, models.vo2_log, "keep", [st.x, heightAt(st.x, st.z) + 0.13, st.z], 0, [1, 0.316, 1]);
+      else G0(M, new THREE.CylinderGeometry(0.13, 0.15, 0.26, 10), { face: (x, y, z, nx, ny) => (ny > 0.7 ? 0xe8c890 : 0x8a6244) }, [st.x, heightAt(st.x, st.z) + 0.13, st.z]);
       block(st.x, st.z, 0.16);
     }
     for (const [x, z] of [[-0.3, 0], [0.3, 0]]) { const w = P.to(x, 0, z); block(w.x, w.z, 0.46); }
@@ -1479,14 +1679,18 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   }
 
   /* ---------------- 小化石馆：木台子 + 展台（骨架在上面，setSkeleton 重建）+ 铜栏杆红绳 + 恐龙脚印木牌 */
-  let skelGroup = null, skelY = 0;
+  let skelGroup = null, skelY = 0, museumFloor;
   const musSpots = {};
   {
     const y0 = heightAt(MUS.x, MUS.z), PY = Math.max(y0, heightAt(MUS.x + 0.8, MUS.z), heightAt(MUS.x - 0.8, MUS.z)) + 0.16;
     const P = at(MUS.x, 0, MUS.z, MUS.rot), M = L("museum"), F = L("museumFine");
     const w = MUS.w, d = MUS.d;
-    P(M, new THREE.BoxGeometry(w, 0.07, d, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 6.5) % 2 ? 0xc49a6b : 0xb3895c) }, [0, PY - 0.035, 0]);
-    P(M, new THREE.BoxGeometry(w + 0.04, 0.03, d + 0.04), 0x7a5236, [0, PY - 0.085, 0]);
+    museumFloor = PY;
+    if (models?.vo2_museum) P(M, models.vo2_museum, "keep", [0, PY, 0]);
+    else {
+      P(M, new THREE.BoxGeometry(w, 0.07, d, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 6.5) % 2 ? 0xc49a6b : 0xb3895c) }, [0, PY - 0.035, 0]);
+      P(M, new THREE.BoxGeometry(w + 0.04, 0.03, d + 0.04), 0x7a5236, [0, PY - 0.085, 0]);
+    }
     for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1], [0, -1]]) {
       const lx = x * (w / 2 - 0.08), lz = z * (d / 2 - 0.08), wp = P.to(lx, 0, lz), gy = heightAt(wp.x, wp.z) - 0.05;
       P(M, new THREE.BoxGeometry(0.08, PY - gy, 0.08), COL.woodD, [lx, (PY + gy) / 2 - 0.05, lz]);
@@ -1495,18 +1699,22 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     P(M, new THREE.BoxGeometry(0.5, 0.06, 0.16), COL.woodL, [-w / 2 + 0.45, PY - 0.1, d / 2 + 0.07]);
     // 展台：深色木底座 + 浅色沙面 + 铜边
     const PL = 0.22, pz = -0.08;
-    P(M, new THREE.BoxGeometry(1.62, PL, 0.56), 0x7a5236, [0, PY + PL / 2, pz]);
-    P(M, new THREE.BoxGeometry(1.66, 0.035, 0.6), 0x3f7480, [0, PY + PL + 0.017, pz]);
+    if (!models?.vo2_museum) {
+      P(M, new THREE.BoxGeometry(1.62, PL, 0.56), 0x7a5236, [0, PY + PL / 2, pz]);
+      P(M, new THREE.BoxGeometry(1.66, 0.035, 0.6), 0x3f7480, [0, PY + PL + 0.017, pz]);
+    }
     P(F, new THREE.BoxGeometry(1.64, 0.025, 0.012), 0xd8b04a, [0, PY + PL - 0.03, pz + 0.285]);
     skelY = PY + PL + 0.035;
     // 后面一块背板（青绿色布 + 木框 + 顶上一溜茅草），从镜头看骨架衬在上面很清楚
     {
       const bz = -d / 2 + 0.06;
-      for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.07, 1.2, 0.07), COL.woodD, [sx * 0.86, PY + 0.6, bz]);
-      P(M, new THREE.BoxGeometry(1.66, 0.74, 0.03), 0x2f6f78, [0, PY + 0.72, bz]);
-      P(M, new THREE.BoxGeometry(1.78, 0.06, 0.06), COL.woodD, [0, PY + 1.1, bz]);
-      P(M, new THREE.BoxGeometry(1.78, 0.05, 0.06), COL.woodD, [0, PY + 0.34, bz]);
-      P(M, thatchRoof(0.95, 0.12, 0.08, { n: 10, R: 2, jag: 0.05, skirt: 0.07 }), "keep", [0, PY + 1.16, bz]);
+      if (!models?.vo2_museum) {
+        for (const sx of [-1, 1]) P(M, new THREE.BoxGeometry(0.07, 1.2, 0.07), COL.woodD, [sx * 0.86, PY + 0.6, bz]);
+        P(M, new THREE.BoxGeometry(1.66, 0.74, 0.03), 0x2f6f78, [0, PY + 0.72, bz]);
+        P(M, new THREE.BoxGeometry(1.78, 0.06, 0.06), COL.woodD, [0, PY + 1.1, bz]);
+        P(M, new THREE.BoxGeometry(1.78, 0.05, 0.06), COL.woodD, [0, PY + 0.34, bz]);
+        P(M, thatchRoof(0.95, 0.12, 0.08, { n: 10, R: 2, jag: 0.05, skirt: 0.07 }), "keep", [0, PY + 1.16, bz]);
+      }
       // 背板上几颗小星星（金色）
       for (const [x, y] of [[-0.6, 0.95], [0.55, 0.9], [-0.1, 1.0], [0.7, 0.5], [-0.72, 0.52]]) P(F, starGeo(0.035, 0.01), 0xf2c84a, [x, PY + y, bz + 0.02], [Math.PI / 2, 0, 0]);
     }
@@ -1529,8 +1737,14 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     // 后面两个小盆栽
     for (const sx of [-1, 1]) {
       const R = at(...P.to(sx * (w / 2 - 0.15), PY, -d / 2 + 0.15).toArray(), sx);
-      R(M, new THREE.CylinderGeometry(0.1, 0.075, 0.16, 10), 0xc8704a, [0, 0.08, 0]);
-      fernParts(R, M, 0.55, 3 + sx);
+      if (models?.vo2_fern) {
+        // 盆沿露出展台，根部收在陶盆内
+        R(M, new THREE.CylinderGeometry(0.086, 0.072, 0.047, 10), 0xc8704a, [0, skelY - PY + 0.017, 0]);
+        R(M, models.vo2_fern, "keep", [0, skelY - PY + 0.036, 0], 0, [0.36, 0.34, 0.36]);
+      } else {
+        R(M, new THREE.CylinderGeometry(0.1, 0.075, 0.16, 10), 0xc8704a, [0, 0.08, 0]);
+        fernParts(R, M, 0.55, 3 + sx);
+      }
     }
     // 骨架挂在这个组下面（展台面中心，头朝 -x）
     skelGroup = new THREE.Group();
@@ -1549,21 +1763,24 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const perch = {};
   {
     const y0 = heightAt(SHOP.x, SHOP.z), SC = SHOP.s, P = at(SHOP.x, y0, SHOP.z, SHOP.rot, SC), M = L("shop"), F = L("shopFine");
-    // 木地台
-    P(M, new THREE.BoxGeometry(2.0, 0.08, 1.4, 10, 1, 1), { face: (x) => (Math.floor((x + 2) * 5) % 2 ? 0xc49a6b : 0xb38a5e) }, [0, 0.04, -0.1]);
-    // 柜台：前面一排竖竹子 + 浅色台面
-    for (let i = 0; i < 15; i++) { const x = -0.77 + i * 0.11; P(M, new THREE.CylinderGeometry(0.052, 0.054, 0.72, 6, 1, true), i % 3 ? COL.bamboo : 0xbfae66, [x, 0.44, 0.36]); P(M, new THREE.CylinderGeometry(0.058, 0.058, 0.02, 6, 1, true), COL.bambooD, [x, 0.5 + (i % 2) * 0.12, 0.36]); }
-    P(M, new THREE.BoxGeometry(1.74, 0.07, 0.42), COL.woodL, [0, 0.83, 0.3]);
-    P(M, new THREE.BoxGeometry(1.76, 0.03, 0.44), 0xb07a48, [0, 0.79, 0.3]);
-    // 四根柱子（椰树干那样一节节）
-    for (const [x, z] of [[-0.9, 0.5], [0.9, 0.5], [-0.9, -0.62], [0.9, -0.62]]) for (let k = 0; k < 5; k++) P(M, new THREE.CylinderGeometry(0.05, 0.065, 0.34, 6, 1, k > 0), k % 2 ? 0x9c7a56 : 0x8a6a4b, [x, 0.17 + k * 0.32, z]);
-    // 柜台后面：一面竹墙 + 架子上的瓶子
-    P(M, new THREE.BoxGeometry(1.72, 1.0, 0.05, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 7) % 2 ? 0xc6b46e : 0xb3a25e) }, [0, 0.58, -0.6]);
-    P(M, new THREE.BoxGeometry(1.5, 0.04, 0.16), COL.wood, [0, 1.0, -0.52]);
-    [0x4ab8a0, 0xf2a03a, 0xe8473a, 0x8ad04a, 0xf2d04a, 0x6a8ae8].forEach((c, i) => P(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16 + (i % 2) * 0.04, 7), c, [-0.6 + i * 0.24, 1.1 + (i % 2) * 0.02, -0.52]));
-    // 茅草顶（两层，参差的裙边）
-    P(M, thatchRoof(1.22, 0.94, 0.62, { n: 14, R: 5, jag: 0.09, skirt: 0.13 }), "keep", [0, 1.62, -0.06]);
-    P(M, thatchRoof(0.62, 0.44, 0.46, { n: 10, R: 4, jag: 0.07, skirt: 0.1, cols: [0xecca7c, 0xd6ad60, 0xae8444, 0x6a4a2a, 0xf6dc9a] }), "keep", [0, 2.02, -0.06]);
+    if (models?.vo2_bar) P(M, models.vo2_bar, "keep");
+    else {
+      // 木地台
+      P(M, new THREE.BoxGeometry(2.0, 0.08, 1.4, 10, 1, 1), { face: (x) => (Math.floor((x + 2) * 5) % 2 ? 0xc49a6b : 0xb38a5e) }, [0, 0.04, -0.1]);
+      // 柜台：前面一排竖竹子 + 浅色台面
+      for (let i = 0; i < 15; i++) { const x = -0.77 + i * 0.11; P(M, new THREE.CylinderGeometry(0.052, 0.054, 0.72, 6, 1, true), i % 3 ? COL.bamboo : 0xbfae66, [x, 0.44, 0.36]); P(M, new THREE.CylinderGeometry(0.058, 0.058, 0.02, 6, 1, true), COL.bambooD, [x, 0.5 + (i % 2) * 0.12, 0.36]); }
+      P(M, new THREE.BoxGeometry(1.74, 0.07, 0.42), COL.woodL, [0, 0.83, 0.3]);
+      P(M, new THREE.BoxGeometry(1.76, 0.03, 0.44), 0xb07a48, [0, 0.79, 0.3]);
+      // 四根柱子（椰树干那样一节节）
+      for (const [x, z] of [[-0.9, 0.5], [0.9, 0.5], [-0.9, -0.62], [0.9, -0.62]]) for (let k = 0; k < 5; k++) P(M, new THREE.CylinderGeometry(0.05, 0.065, 0.34, 6, 1, k > 0), k % 2 ? 0x9c7a56 : 0x8a6a4b, [x, 0.17 + k * 0.32, z]);
+      // 柜台后面：一面竹墙 + 架子上的瓶子
+      P(M, new THREE.BoxGeometry(1.72, 1.0, 0.05, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 7) % 2 ? 0xc6b46e : 0xb3a25e) }, [0, 0.58, -0.6]);
+      P(M, new THREE.BoxGeometry(1.5, 0.04, 0.16), COL.wood, [0, 1.0, -0.52]);
+      [0x4ab8a0, 0xf2a03a, 0xe8473a, 0x8ad04a, 0xf2d04a, 0x6a8ae8].forEach((c, i) => P(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16 + (i % 2) * 0.04, 7), c, [-0.6 + i * 0.24, 1.1 + (i % 2) * 0.02, -0.52]));
+      // 茅草顶（两层，参差的裙边）
+      P(M, thatchRoof(1.22, 0.94, 0.62, { n: 14, R: 5, jag: 0.09, skirt: 0.13 }), "keep", [0, 1.62, -0.06]);
+      P(M, thatchRoof(0.62, 0.44, 0.46, { n: 10, R: 4, jag: 0.07, skirt: 0.1, cols: [0xecca7c, 0xd6ad60, 0xae8444, 0x6a4a2a, 0xf6dc9a] }), "keep", [0, 2.02, -0.06]);
+    }
     // 屋顶尖上一根小提基柱 + 三片叶子
     P(M, new THREE.CylinderGeometry(0.04, 0.05, 0.2, 7), 0x8a6244, [0, 2.52, -0.06]);
     P(M, new THREE.SphereGeometry(0.05, 7, 5), 0xe8873a, [0, 2.64, -0.06]);
@@ -1572,10 +1789,12 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     P(M, new THREE.CapsuleGeometry(0.11, 0.6, 4, 10), 0x3fb8b0, [0, 1.47, 0.62], [0, 0, Math.PI / 2], [1, 1, 0.28]);
     P(F, new THREE.BoxGeometry(0.66, 0.025, 0.012), 0xfff4d8, [0, 1.47, 0.655]);
     hibiscusParts(P, F, -0.26, 1.47, 0.66, 0xf0465a, 1.1, Math.PI / 2 - 0.1, 0);
-    // 柱子上的提基面具
-    tikiFace(P, M, -0.9, 1.05, 0.56, 0.2, 0.27, 0x3fa7a0);
-    tikiFace(P, M, 0.9, 1.05, 0.56, 0.2, 0.27, 0xe8873a);
-    tikiFace(P, M, -0.9, 0.62, 0.56, 0.18, 0.22, 0xd8503f);
+    if (!models?.vo2_bar) {
+      // 柱子上的提基面具
+      tikiFace(P, M, -0.9, 1.05, 0.56, 0.2, 0.27, 0x3fa7a0);
+      tikiFace(P, M, 0.9, 1.05, 0.56, 0.2, 0.27, 0xe8873a);
+      tikiFace(P, M, -0.9, 0.62, 0.56, 0.18, 0.22, 0xd8503f);
+    }
     // 贝壳串 + 彩灯串（沿前檐垂下来）
     const sag = (x, y0, k) => y0 - k * (1 - (x / 0.9) ** 2);
     {
@@ -1687,7 +1906,20 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const canopyList = [];
   function palm(x, z, s, seed, lean = 0.28, leanA = 0) {
     const y = heightAt(x, z), P = at(x, y, z, 0, s);
-    const top = palmParts(P, L("big"), L("canopy"), { h: 2.1, lean, leanA, seed, nf: 7, fl: 1.0 });
+    let top;
+    if (models?.vo2_palm && models.vo2_crown) {
+      contact(x, z, 0.28 * s);
+      const trunk = models.vo2_palm.clone(), p = trunk.attributes.position;
+      const dx = lean * 2.1 * Math.sin(leanA), dz = lean * 2.1 * Math.cos(leanA);
+      for (let i = 0; i < p.count; i++) {
+        const t = (p.getY(i) / 2.1) ** 2;
+        p.setXYZ(i, p.getX(i) + dx * t, p.getY(i), p.getZ(i) + dz * t);
+      }
+      trunk.computeVertexNormals();
+      P(L("big"), trunk, "keep");
+      top = [dx, 2.1, dz];
+      P(L("canopy"), models.vo2_crown, "keep", top, seed * 2.39);
+    } else top = palmParts(P, L("big"), L("canopy"), { h: 2.1, lean, leanA, seed, nf: 7, fl: 1.0 });
     const tw = P.to(top[0], top[1], top[2]);
     canopyList.push({ x: tw.x, z: tw.z, r: 1.15 * s, y0: tw.y - 0.5 * s });
     block(x, z, 0.15 * s);
@@ -1700,24 +1932,43 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   // 龟背竹
   for (const [x, z, s, seed] of [[-5.55, -0.35, 0.9, 1], [-2.55, -2.65, 0.95, 2], [0.95, -1.75, 0.85, 3], [5.6, 0.75, 0.8, 4], [-5.35, 0.55, 0.9, 5], [-1.35, -1.85, 0.8, 7], [4.35, -3.35, 0.75, 8]]) {
     const P = at(x, heightAt(x, z), z, seed, s);
-    monsteraParts(P, L("big"), 1, seed);
+    if (models?.vo2_monstera) {
+      contact(x, z, 0.36 * s);
+      // 展台下的龟背竹贴地生长
+      const below = Math.abs(x - MUS.x) < MUS.w / 2 && Math.abs(z - MUS.z) < MUS.d / 2;
+      const sy = below ? clamp01((museumFloor - 0.09 - heightAt(x, z)) / (0.56 * s)) : 1;
+      P(L("big"), models.vo2_monstera, "keep", [0, 0, 0], 0, [1, sy, 1]);
+    } else monsteraParts(P, L("big"), 1, seed);
     block(x, z, 0.3 * s);
   }
   // 蕨
   for (const [x, z, s, seed] of [[-1.85, 2.85, 0.9, 1], [-3.6, 1.6, 0.85, 2], [-0.75, 3.35, 0.8, 3], [-0.6, -1.6, 0.8, 4], [5.1, 2.85, 0.8, 6], [4.8, -4.05, 0.75, 8], [0.4, -1.55, 0.7, 9], [-3.2, -2.6, 0.8, 10]]) {
     const P = at(x, heightAt(x, z), z, seed * 1.7, s);
-    fernParts(P, L("big"), 1, seed);
+    if (models?.vo2_fern) {
+      contact(x, z, 0.35 * s);
+      P(L("big"), models.vo2_fern, "keep");
+    } else fernParts(P, L("big"), 1, seed);
     block(x, z, 0.22 * s);
   }
   // 扶桑花丛
   for (const [x, z, s, seed] of [[-1.25, 2.6, 0.9, 0], [-4.25, 0.25, 0.95, 2], [-0.95, -1.35, 0.85, 1], [5.55, 2.9, 0.8, 2], [-4.85, 2.65, 0.9, 3], [-2.6, 0.4, 0.75, 0], [2.6, 4.15, 0.75, 1]]) {
     const P = at(x, heightAt(x, z), z, seed * 2.1, s);
-    hibiscusBushParts(P, L("big"), 1, seed);
+    if (models?.vo2_hibiscus) {
+      contact(x, z, 0.49 * s);
+      const bush = P(L("big"), models.vo2_hibiscus, "keep");
+      const color = bush.attributes.color, petals = new THREE.Color(COL.hib[seed % 4]);
+      for (let i = 0; i < color.count; i++) {
+        const r = color.getX(i);
+        if (r > color.getY(i) * 2) color.setXYZ(i, r * petals.r, r * petals.g, r * petals.b);
+      }
+    } else hibiscusBushParts(P, L("big"), 1, seed);
     block(x, z, 0.32 * s);
   }
   // 火山石（沙滩上、草地边、火山脚）
   for (const [x, z, r, i] of [[1.85, 4.65, 0.2, 1], [-0.75, 4.75, 0.16, 2], [4.4, 3.3, 0.22, 3], [-5.35, 1.0, 0.2, 4], [-3.0, -2.95, 0.26, 5], [2.95, -2.95, 0.22, 6], [-1.6, 3.65, 0.15, 7], [3.05, 1.3, 0.14, 8], [-5.65, -1.5, 0.24, 9], [5.85, -0.6, 0.2, 10], [1.4, 4.95, 0.13, 11], [-2.0, 4.6, 0.18, 12], [4.95, 3.8, 0.17, 13], [-1.6, -2.75, 0.24, 14]]) {
-    G0(L("big"), lavaRock(r, i * 5, 0.72), COL.basaltRock[i % 4], [x, heightAt(x, z) + r * 0.2, z], i);
+    const inset = smooth(2.9, 2.45, T.coneInfo(x, z).r);
+    basalt(L("big"), x, heightAt(x, z) + r * (0.2 - 0.54 * inset), z, r, 0.82, i,
+      () => G0(L("big"), lavaRock(r, i * 5, 0.72), COL.basaltRock[i % 4], [x, heightAt(x, z) + r * 0.2, z], i));
     block(x, z, r + 0.05);
   }
   // 黑沙滩上的小东西：海星、贝壳、一根漂流木

@@ -1,12 +1,12 @@
 // 岛上的"演员"：她的小猫 + 小马（她的角色），两只角色之间的互动编排，钓鱼，和海里游的鱼（图鉴里钓到过的）。
 // scene3d.js 创建它并每帧调用 update；对外的接口挂在 window.NEST3D 上（见 scene3d.js 底部）。
 import * as THREE from "three";
-import { buildFish, disposeBuilt } from "./fishgen3d.js?v=74";
-import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=74";
-import { FISH } from "./fishdata.js?v=74";
-import { POOL, ISLE_K as K } from "./island3d.js?v=74";
-import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=74";
-import { buildCatch, animateCatch as swim, buildRod, buildBobber, buildSchoolFish, schoolTick } from "./fish3d.js?v=74";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=75";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=75";
+import { FISH } from "./fishdata.js?v=75";
+import { POOL, ISLE_K as K } from "./island3d.js?v=75";
+import { buildKitten, buildPony, ponyWalk, ponyIdle, setRiding } from "./her3d.js?v=75";
+import { buildCatch, animateCatch as swim, buildRod, buildBobber, buildSchoolFish, schoolTick } from "./fish3d.js?v=75";
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RARITY_COL = { common: 0xffffff, rare: 0x6fc3ff, epic: 0xc28bff, legend: 0xffcf3f };

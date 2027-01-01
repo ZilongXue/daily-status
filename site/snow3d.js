@@ -688,6 +688,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const blockers = [], casters = [];
   // 碰撞圈；sh = 地上烤多深的接触阴影（0 = 不要，看不见的填充圈用）
   const block = (x, z, r, sh = 1) => { blockers.push({ x: +x.toFixed(3), z: +z.toFixed(3), r }); if (sh > 0) casters.push({ x, z, r, k: sh }); };
+  const ledges = [[0.3, -2.72, 0.3, 21], [1.2, -2.82, 0.24, 22], [-0.5, -2.5, 0.2, 23], [1.85, -2.95, 0.18, 24], [-1.95, -3.95, 0.22, 25]];
   let paintTerrain = null;
   const halos = []; // 夜里的灯晕 { x, y, z, size, color }
   const halo = (v, size = 0.9, color = 0xffc870) => halos.push({ x: v.x, y: v.y, z: v.z, size, color });
@@ -716,19 +717,30 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       if (ya < low && yb < low && yc < low && yd < low) continue;
       if ((i + j) % 2) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
     }
+    const count = nx * nz;
+    const level = (x, z, sea) => (sea ? SY * 0.48 : 1.075) + 0.088 * vnoise(x * 1.25, z * 1.25) + 0.033 * Math.sin(6 * x - 3 * z);
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    // 陡坡上的顶点往外鼓一点，岩壁有起伏
+    // 只动陡坡外皮：雪檐向外卷，冰层往里收；留出坡道、滑道与栈桥
     const nrm = geo.attributes.normal;
-    for (let v = 0; v < nx * nz; v++) {
+    const drift = new Float32Array(count), layer = new Float32Array(count);
+    for (let v = 0; v < count; v++) {
       const ny = nrm.getY(v);
-      if (ny > 0.62) continue;
+      if (ny > 0.92) continue;
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2];
-      const n = vnoise(x * 3.1 + y * 2.3, z * 3.1 - y * 1.7) * 0.5 + vnoise(x * 7 + y * 5, z * 7) * 0.25;
-      const s = (0.62 - ny) * 0.11 * n;
-      pos[v * 3] += nrm.getX(v) * s; pos[v * 3 + 2] += nrm.getZ(v) * s;
+      const coast = y < -0.12 && T.coastSD(x, z) > -1.2;
+      const k = coast ? smooth(SY + 0.02, SY + 0.26, y) * smooth(-0.12, -0.3, y) * smooth(0.35, 0.75, Math.abs(x - PIER.x))
+        : smooth(0.04, 0.37, y) * smooth(0.46, 0.79, T.ramp(x, z).d) * smooth(0.52, 0.82, T.run(x, z).d);
+      if (k <= 0) continue;
+      const d = (y - level(x, z, coast)) / (coast ? -SY : HILL_H);
+      const amount = k * smooth(0.92, 0.64, ny);
+      const bulge = Math.exp(-(((d - 0.085) / 0.218) ** 2));
+      const dx = (coast ? 0.078 : 0.168) * amount * (bulge - 0.17);
+      pos[v * 3] += nrm.getX(v) * dx; pos[v * 3 + 2] += nrm.getZ(v) * dx;
+      drift[v] = amount;
+      layer[v] = d;
     }
     geo.computeVertexNormals();
     const mesh = new THREE.Mesh(geo, snMat);
@@ -736,8 +748,9 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     mesh.name = "sn-terrain";
     root.add(mesh);
     paintTerrain = () => {
-    const col = new Float32Array(nx * nz * 3), c = new THREE.Color(), c2 = new THREE.Color();
+    const col = new Float32Array(count * 3), c = new THREE.Color(), c2 = new THREE.Color();
     const sunDir = new THREE.Vector3(5, 8, 6).normalize();
+    const contacts = ledges.map(([x, z, r]) => [x, gy(x, z), z, r]);
     // 东西脚下一圈淡淡的蓝紫影子（太阳在右前方，影子往左后偏一点）
     const cs = casters.map((b) => ({ x: b.x - 0.12 * b.r, z: b.z - 0.1 * b.r, r0: b.r * 0.5, r1: b.r * 1.2 + 0.06, k: b.k }));
     const shade = (x, z) => {
@@ -745,23 +758,13 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       for (const b of cs) { const dx = x - b.x, dz = z - b.z; if (dx > b.r1 || dx < -b.r1 || dz > b.r1 || dz < -b.r1) continue; const d = Math.hypot(dx, dz); if (d < b.r1) k = Math.max(k, (1 - smooth(b.r0, b.r1, d)) * b.k); }
       return k;
     };
-    for (let v = 0; v < nx * nz; v++) {
+    for (let v = 0; v < count; v++) {
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], ny = nrm.getY(v);
       const lit = nrm.getX(v) * sunDir.x + ny * sunDir.y + nrm.getZ(v) * sunDir.z;
       const p = fbm(x * 0.55 + 11, z * 0.55);
       if (y < SY - 0.02) c.setHex(COL.wet).lerp(c2.setHex(0x7fa9c4), clamp01((SY - y) / 0.5));
-      else if (ny < 0.62) {
-        // 陡坡：大部分盖着雪（背光的一面淡紫），只露出几道灰蓝的岩石
-        c.setHex(lit > 0.62 ? COL.snow : lit > 0.4 ? COL.snowB : lit > 0.2 ? COL.snowS : COL.snowD);
-        if (lit > 0.4) c.lerp(c2.setHex(COL.snowS), clamp01((0.62 - ny) / 0.4) * 0.5);
-        const band = Math.floor((y - SY) / 0.3 + vnoise(x * 1.7, z * 1.7) * 0.5);
-        let pk = 0;
-        for (const P of PEAKS) pk = Math.max(pk, 1 - Math.hypot(x - P.x, z - P.z) / P.r);
-        const sea = smooth(SY + 0.55, SY + 0.1, y) * (T.coastSD(x, z) > -0.9 ? 1 : 0); // 海边的矮崖也露石头
-        const rk = Math.max(smooth(0.0, 0.25, pk), sea) * smooth(0.6, 0.32, ny) * smooth(0.0, 0.4, vnoise(x * 2.3 + y * 1.6, z * 2.3 - y) * 0.7 + (0.52 - ny) * 1.2);
-        c.lerp(c2.setHex(COL.rock[((band % 4) + 4) % 4]).multiplyScalar(0.95 + 0.1 * vnoise(x * 6, y * 6 + z * 3)), rk * 0.92);
-      } else {
-        c.setHex(p > 0.18 ? COL.snow : p > -0.2 ? 0xe2e6f2 : COL.snowB);
+      else {
+        c.setHex(COL.snowB).lerp(c2.setHex(COL.snow), smooth(-0.32, 0.34, p));
         // 背光的坡、坑：淡淡的蓝紫
         c.lerp(c2.setHex(COL.snowS), clamp01((0.8 - lit) / 0.35) * 0.75 + clamp01((0.9 - ny) / 0.3) * 0.25);
         // 雪滩：靠海的一圈露出灰色碎石
@@ -791,11 +794,71 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
         const df = Math.hypot(x - FIRE.x, z - FIRE.z);
         if (df < 0.55) c.lerp(c2.setHex(0x9c8f8c), (1 - smooth(0.3, 0.55, df)) * 0.8);
       }
+      // 雪檐下露出蓝冰，背风处间断露出两层板岩
+      if (drift[v] > 0) {
+        const d = layer[v], k = drift[v], coast = y < 0;
+        const pocket = vnoise(x * 1.25 + 0.53, z * 1.25) + 0.25 * vnoise(3 * x, 3 * z);
+        const ledge = smooth(-0.065, 0.08, d) * smooth(0.28, 0.11, d);
+        c.lerp(c2.setHex(0xeaf1fa), ledge * k);
+        const ice = smooth(0.095, -0.045, d) * smooth(-0.57, -0.36, d);
+        c.lerp(c2.setHex(0x98c4dd), ice * k * (0.68 + 0.3 * pocket));
+        const rock = smooth(coast ? -0.08 : -0.71, 0.33, pocket) * smooth(-0.03, -0.115, d) * smooth(-0.52, -0.29, d);
+        c.lerp(c2.setHex(d > -0.22 ? 0x737f99 : 0x626e89), rock * k * (coast ? 0.78 : 0.86));
+      }
       if (y > SY + 0.1) { const sh = shade(x, z); if (sh > 0) c.lerp(c2.setHex(0xb7bde0), sh * 0.55); }
-      col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
+      if (models?.sn2_ledge && z > -4.4 && z < -1.95 && y > 0.03) {
+        for (const [cx, cy, cz, r] of contacts) {
+          const d = Math.hypot((x - cx) * 0.76, (y - cy + r * 0.35) * 0.65, (z - cz) * 0.51) / r;
+          if (d < 1.54) c.lerp(c2.setHex(0x626f8a), (1 - smooth(0.51, 1.54, d)) * 0.63);
+        }
+      }
+      c.toArray(col, 3 * v);
     }
-    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    geo.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(nx * nz), 1));
+
+    // 按雪檐等高线切开坡面，沿用原来的法线；檐口上下分别着色
+    const out = Array.from(pos), normals = Array.from(nrm.array), colors = Array.from(col);
+    const faces = [], cuts = new Map();
+    const split = (a, b, da, db) => {
+      const key = Math.min(a, b) * count + Math.max(a, b);
+      if (cuts.has(key)) return cuts.get(key);
+      const id = out.length / 3, t = da / (da - db);
+      const ice = pos[3 * a + 1] < 0 ? 0x84b9d2 : 0x718eae;
+      const k = lerp(drift[a], drift[b], t);
+      for (const tint of [ice, 0xd7e3f2]) {
+        const rgb = c2.setHex(tint).toArray();
+        for (let i = 0; i < 3; i++) {
+          const mix = (arr) => lerp(arr[3 * a + i], arr[3 * b + i], t);
+          out.push(mix(pos));
+          normals.push(mix(nrm.array));
+          colors.push(lerp(mix(col), rgb[i], k * 0.91));
+        }
+      }
+      cuts.set(key, id);
+      return id;
+    };
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i], b = idx[i + 1], c = idx[i + 2], y = pos[a * 3 + 1];
+      const sea = y < 0;
+      if (!(drift[a] || drift[b] || drift[c]) || (sea ? y > -0.08 : y < 0.6 || y > 1.5 || pos[a * 3 + 2] < -3.5)) {
+        faces.push(a, b, c);
+        continue;
+      }
+      const distance = (k) => pos[3 * k + 1] - level(pos[3 * k], pos[3 * k + 2], sea);
+      const da = distance(a), db = distance(b), dc = distance(c);
+      if ((da >= 0) === (db >= 0) && (da >= 0) === (dc >= 0)) {
+        faces.push(a, b, c);
+        continue;
+      }
+      const [u, v, w] = (db >= 0) === (dc >= 0) ? [a, b, c] : (dc >= 0) === (da >= 0) ? [b, c, a] : [c, a, b];
+      const du = distance(u), p = split(u, v, du, distance(v)), q = split(u, w, du, distance(w));
+      const top = du >= 0 ? 1 : 0, other = 1 - top;
+      faces.push(u, p + top, q + top, p + other, v, w, p + other, w, q + other);
+    }
+    geo.setIndex(faces);
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+    geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+    geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    geo.setAttribute("glow", new THREE.BufferAttribute(new Float32Array(out.length / 3), 1));
     };
   }
 
@@ -981,7 +1044,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       const p = T.ramp.at(s), y = T.rampY(s);
       const P = at(p.x, y, p.z, Math.atan2(p.tx, p.tz));
       P(L("ground"), new THREE.CylinderGeometry(0.045, 0.045, 0.82, 7), logCol, [0, -0.012, 0], [0, 0, Math.PI / 2]);
-      P(L("groundFine"), new THREE.BoxGeometry(0.7, 0.012, 0.05), COL.snow, [0.03, 0.03, -0.012]);
+      if (models?.sn2_step) P(L("groundFine"), models.sn2_step, "keep", [0, 0, 0], Math.floor(s * 3) % 2 * Math.PI);
+      else P(L("groundFine"), new THREE.BoxGeometry(0.7, 0.012, 0.05), COL.snow, [0.03, 0.03, -0.012]);
     }
     for (const side of [-1, 1]) {
       const tops = [];
@@ -1010,7 +1074,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     for (const [x, z] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) P(M, new THREE.BoxGeometry(0.06, WH, 0.06), COL.white, [x * W / 2, 0.06 + WH / 2, z * D / 2]);
     const gsh = new THREE.Shape(); gsh.moveTo(-half, 0); gsh.lineTo(half, 0); gsh.lineTo(0, Hr); gsh.closePath();
     for (const sx of [-1, 1]) P(M, new THREE.ExtrudeGeometry(gsh, { depth: 0.04, bevelEnabled: false }), 0xb8392f, [sx * (W / 2 - 0.02) - 0.02, 0.06 + WH, 0], [0, Math.PI / 2, 0]);
-    snowRoof(P, M, { y: 0.06 + WH - kk * 0.17, B, H: kk * B, L: W + 0.24, roof: 0x4a2f25, th: 0.06, snowTh: 0.09, lip: 0.06, lumps: [[0.15, 0.5, 0.1]], icicles: { list: L("small"), len: 0.08, seed: 3 } });
+    if (models?.sn2_roof_hut) P(M, models.sn2_roof_hut, "keep", [0, 0.06 + WH - kk * 0.17, 0]);
+    else snowRoof(P, M, { y: 0.06 + WH - kk * 0.17, B, H: kk * B, L: W + 0.24, roof: 0x4a2f25, th: 0.06, snowTh: 0.09, lip: 0.06, lumps: [[0.15, 0.5, 0.1]], icicles: { list: L("small"), len: 0.08, seed: 3 } });
     // 门（白框 + 深红门 + 小心形窗）+ 侧面一扇小窗
     P(M, new THREE.BoxGeometry(0.32, 0.5, 0.03), COL.white, [-0.18, 0.06 + 0.25, D / 2 + 0.01]);
     P(M, new THREE.BoxGeometry(0.25, 0.46, 0.035), 0x7a2a22, [-0.18, 0.06 + 0.23, D / 2 + 0.015]);
@@ -1100,12 +1165,15 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     P(M, new THREE.BoxGeometry(W + 0.12, 0.16, D + 0.12), { face: (x, y, z) => (Math.floor(x * 4 + 9) + Math.floor(z * 4 + 9)) % 2 ? COL.stoneD : COL.stone }, [0, 0.04, 0]);
     P(M, new THREE.BoxGeometry(W - 0.04, WH, D - 0.04), 0x6b4530, [0, 0.12 + WH / 2, 0]); // 墙里面填实（木头之间不透光）
     // 原木：前后墙和两侧的木头一层一层错开，四个角伸出来一截（"十字角"）
-    const rows = 7, dy = (WH - 0.02) / rows;
-    for (let i = 0; i < rows; i++) {
-      const y = 0.12 + LR + i * dy;
-      const lc = (x, yy, z, ny) => (Math.abs(ny) > 0.9 ? COL.logEnd : i % 2 ? COL.log : COL.log2);
-      for (const sz of [-1, 1]) P(M, new THREE.CylinderGeometry(LR, LR, W + 0.26, 8), lc, [0, y, sz * (D / 2)], [0, 0, Math.PI / 2]);
-      for (const sx of [-1, 1]) P(M, new THREE.CylinderGeometry(LR, LR, D + 0.26, 8), lc, [sx * (W / 2), y + dy / 2, 0], [Math.PI / 2, 0, 0]);
+    if (models?.sn2_cabin) P(M, models.sn2_cabin, "keep", [0, 0, 0]);
+    else {
+      const rows = 7, dy = (WH - 0.02) / rows;
+      for (let i = 0; i < rows; i++) {
+        const y = 0.12 + LR + i * dy;
+        const lc = (x, yy, z, ny) => (Math.abs(ny) > 0.9 ? COL.logEnd : i % 2 ? COL.log : COL.log2);
+        for (const sz of [-1, 1]) P(M, new THREE.CylinderGeometry(LR, LR, W + 0.26, 8), lc, [0, y, sz * (D / 2)], [0, 0, Math.PI / 2]);
+        for (const sx of [-1, 1]) P(M, new THREE.CylinderGeometry(LR, LR, D + 0.26, 8), lc, [sx * (W / 2), y + dy / 2, 0], [Math.PI / 2, 0, 0]);
+      }
     }
     // 两侧山墙：红色竖木板 + 白边 + 一个小圆窗
     const top = 0.12 + WH, Hr = 0.7, half = D / 2 + LR, kk = Hr / half, B = half + 0.22, H = kk * B, ey = top - kk * 0.22, RH = top + Hr;
@@ -1114,24 +1182,30 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       P(M, new THREE.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false }), COL.red, [sx * (W / 2 + 0.03) - 0.025, top, 0], [0, Math.PI / 2, 0]);
       P(F, new THREE.CylinderGeometry(0.11, 0.11, 0.06, 14), COL.white, [sx * (W / 2 + 0.07), top + 0.24, 0], [0, 0, Math.PI / 2]);
       P(F, new THREE.CylinderGeometry(0.075, 0.075, 0.07, 14), COL.warm, [sx * (W / 2 + 0.075), top + 0.24, 0], [0, 0, Math.PI / 2], 1, 1);
-      for (const k of [-1, 1]) P(F, new THREE.BoxGeometry(0.03, 0.03, Math.hypot(half, Hr) + 0.02), COL.white, [sx * (W / 2 + 0.065), top + Hr / 2, (k * half) / 2], [k * -Math.atan2(Hr, half), 0, 0]);
+      for (const k of [-1, 1]) P(F, new THREE.BoxGeometry(0.03, 0.03, Math.hypot(half, Hr) + 0.02), COL.white, [sx * (W / 2 + 0.065), top + Hr / 2, (k * half) / 2], [k * (models?.sn2_roof_cabin ? 1 : -1) * Math.atan2(Hr, half), 0, 0]);
       halo(P.to(sx * (W / 2 + 0.12), top + 0.24, 0), 0.55);
     }
     // 屋顶：两坡深色木板 + 上面厚厚一层雪（檐口圆圆地鼓出来）+ 屋脊的雪 + 几坨雪包 + 冰溜子
     const RL = W + 0.5;
-    snowRoof(P, M, { y: ey, B, H, L: RL, roof: 0x5a3a2a, th: 0.08, snowTh: 0.12, lip: 0.08, lumps: [[-0.55, 0.45, 0.16], [0.2, 0.62, 0.12], [0.75, 0.38, 0.13]], icicles: { list: L("small"), len: 0.15, seed: 1 } });
+    if (models?.sn2_roof_cabin) P(M, models.sn2_roof_cabin, "keep", [0, ey, 0]);
+    else snowRoof(P, M, { y: ey, B, H, L: RL, roof: 0x5a3a2a, th: 0.08, snowTh: 0.12, lip: 0.08, lumps: [[-0.55, 0.45, 0.16], [0.2, 0.62, 0.12], [0.75, 0.38, 0.13]], icicles: { list: L("small"), len: 0.15, seed: 1 } });
     // 烟囱：石头砌的，顶上一顶雪帽
     const chx = 0.58, chz = -0.2, chy0 = top + Hr * (1 - Math.abs(chz) / half) - 0.1;
-    P(M, new THREE.BoxGeometry(0.28, 0.62, 0.28, 1, 4, 1), { face: (x, y) => (Math.floor((y + 1) * 6.5) % 2 ? COL.stone : COL.stoneD) }, [chx, chy0 + 0.31, chz]);
-    P(M, new THREE.BoxGeometry(0.34, 0.06, 0.34), COL.stoneD, [chx, chy0 + 0.64, chz]);
-    P(M, dome(10, 3), snowCol, [chx, chy0 + 0.66, chz], 0, [0.17, 0.08, 0.17]);
-    P(M, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), 0x2a2224, [chx, chy0 + 0.68, chz + 0.0]);
+    if (models?.sn2_chimney) P(M, models.sn2_chimney, "keep", [chx, chy0, chz]);
+    else {
+      P(M, new THREE.BoxGeometry(0.28, 0.62, 0.28, 1, 4, 1), { face: (x, y) => (Math.floor((y + 1) * 6.5) % 2 ? COL.stone : COL.stoneD) }, [chx, chy0 + 0.31, chz]);
+      P(M, new THREE.BoxGeometry(0.34, 0.06, 0.34), COL.stoneD, [chx, chy0 + 0.64, chz]);
+      P(M, dome(10, 3), snowCol, [chx, chy0 + 0.66, chz], 0, [0.17, 0.08, 0.17]);
+      P(M, new THREE.CylinderGeometry(0.07, 0.07, 0.04, 10), 0x2a2224, [chx, chy0 + 0.68, chz + 0.0]);
+    }
     chimneyTop = P.to(chx, chy0 + 0.72, chz);
     // 正面：红门（白框 + 圆窗 + 花环）、两扇暖黄的窗（白框 + 红百叶 + 窗台上的小雪堆）
     const fz = D / 2 + LR + 0.01;
-    P(M, new THREE.BoxGeometry(0.54, 0.86, 0.04), COL.white, [0, 0.12 + 0.43, fz]);
-    P(M, new THREE.BoxGeometry(0.44, 0.8, 0.05), COL.red, [0, 0.12 + 0.4, fz + 0.01]);
-    for (let k = -1; k <= 1; k += 2) P(F, new THREE.BoxGeometry(0.012, 0.66, 0.055), COL.redD, [k * 0.11, 0.12 + 0.36, fz + 0.012]);
+    if (!models?.sn2_cabin) {
+      P(M, new THREE.BoxGeometry(0.54, 0.86, 0.04), COL.white, [0, 0.12 + 0.43, fz]);
+      P(M, new THREE.BoxGeometry(0.44, 0.8, 0.05), COL.red, [0, 0.12 + 0.4, fz + 0.01]);
+      for (let k = -1; k <= 1; k += 2) P(F, new THREE.BoxGeometry(0.012, 0.66, 0.055), COL.redD, [k * 0.11, 0.12 + 0.36, fz + 0.012]);
+    }
     P(F, new THREE.CylinderGeometry(0.075, 0.075, 0.055, 14), COL.warm, [0, 0.12 + 0.62, fz + 0.015], [Math.PI / 2, 0, 0], 1, 1);
     P(F, new THREE.SphereGeometry(0.022, 6, 4), COL.gold, [0.15, 0.12 + 0.4, fz + 0.05]);
     P(M, new THREE.TorusGeometry(0.1, 0.035, 6, 16), 0x2f7a4c, [0, 0.12 + 0.62, fz + 0.06]);
@@ -1141,16 +1215,18 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     P(M, new THREE.CylinderGeometry(0.08, 0.08, 0.62, 8), logCol, [0, 0.07, fz + 0.16], [0, 0, Math.PI / 2], [1, 1, 1.6]);
     P(F, new THREE.BoxGeometry(0.46, 0.012, 0.26, 4, 1, 1), { face: (x) => (Math.floor((x + 1) * 12) % 2 ? COL.red : COL.white) }, [0, 0.006, fz + 0.42]);
     for (const wx of [-0.62, 0.62]) {
-      P(M, new THREE.BoxGeometry(0.42, 0.42, 0.04), COL.white, [wx, 0.12 + 0.55, fz]);
+      if (!models?.sn2_cabin) P(M, new THREE.BoxGeometry(0.42, 0.42, 0.04), COL.white, [wx, 0.12 + 0.55, fz]);
       P(M, new THREE.BoxGeometry(0.34, 0.34, 0.045), COL.warm, [wx, 0.12 + 0.55, fz + 0.004], 0, 1, 1);
       P(F, new THREE.BoxGeometry(0.03, 0.34, 0.05), COL.white, [wx, 0.12 + 0.55, fz + 0.008]);
       P(F, new THREE.BoxGeometry(0.34, 0.03, 0.05), COL.white, [wx, 0.12 + 0.55, fz + 0.008]);
-      for (const k of [-1, 1]) {
-        P(M, new THREE.BoxGeometry(0.15, 0.44, 0.03), COL.red, [wx + k * 0.3, 0.12 + 0.55, fz + 0.01]);
-        for (let j = 0; j < 4; j++) P(F, new THREE.BoxGeometry(0.11, 0.012, 0.035), COL.redD, [wx + k * 0.3, 0.12 + 0.4 + j * 0.1, fz + 0.012]);
+      if (!models?.sn2_cabin) {
+        for (const k of [-1, 1]) {
+          P(M, new THREE.BoxGeometry(0.15, 0.44, 0.03), COL.red, [wx + k * 0.3, 0.12 + 0.55, fz + 0.01]);
+          for (let j = 0; j < 4; j++) P(F, new THREE.BoxGeometry(0.11, 0.012, 0.035), COL.redD, [wx + k * 0.3, 0.12 + 0.4 + j * 0.1, fz + 0.012]);
+        }
+        P(M, new THREE.BoxGeometry(0.48, 0.06, 0.12), COL.white, [wx, 0.12 + 0.31, fz + 0.05]);
+        P(M, dome(10, 3), snowCol, [wx, 0.12 + 0.34, fz + 0.05], 0, [0.23, 0.05, 0.065]);
       }
-      P(M, new THREE.BoxGeometry(0.48, 0.06, 0.12), COL.white, [wx, 0.12 + 0.31, fz + 0.05]);
-      P(M, dome(10, 3), snowCol, [wx, 0.12 + 0.34, fz + 0.05], 0, [0.23, 0.05, 0.065]);
       for (const k of [-0.12, 0.05, 0.15]) P(F, new THREE.ConeGeometry(0.03, 0.08, 5), COL.fir, [wx + k, 0.12 + 0.38, fz + 0.06]);
       halo(P.to(wx, 0.12 + 0.55, fz + 0.1), 0.75);
     }
@@ -1175,7 +1251,12 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     for (const [x, z, s] of [[-0.95, 0.85, 0.3], [0.98, 0.82, 0.26], [1.05, -0.4, 0.3], [-0.6, -0.85, 0.32]]) P(L("big"), dome(10, 4), snowCol, [x, 0.0, z], x, [s * 1.3, s * 0.45, s]);
     for (const [x, z, r] of [[-0.52, 0, 0.98], [0.52, 0, 0.98], [-1.24, -0.25, 0.34]]) { const w = P.to(x, 0, z); block(w.x, w.z, r); }
     // 门左边窗下站着一个小精灵（tomte）
-    { const w = P.to(-1.02, 0, D / 2 + 0.42); tomteParts(at(w.x, gy(w.x, w.z), w.z, CABIN.rot + 0.25), M, 1.15); block(w.x, w.z, 0.16); }
+    {
+      const w = P.to(-1.02, 0, D / 2 + 0.42), TP = atG(w.x, w.z, CABIN.rot + 0.25);
+      if (models?.sn2_tomte) TP(M, models.sn2_tomte, "keep", [0, 0, 0], 0, 1.15);
+      else tomteParts(TP, M, 1.15);
+      block(w.x, w.z, 0.16);
+    }
     cabinSpots.door = P.to(0, 0, D / 2 + 0.95);
     cabinSpots.bear = P.to(1.5, 0, D / 2 + 0.5);
   }
@@ -1217,20 +1298,24 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const shopSpots = {};
   {
     const P = at(SHOP.x, gy(SHOP.x, SHOP.z), SHOP.z, SHOP.rot), M = L("shop"), F = L("shopFine");
-    P(M, new THREE.BoxGeometry(1.4, 0.78, 0.56, 12, 1, 1), { face: (x) => (Math.floor((x + 1) * 9) % 2 ? 0xb5794c : 0xa66d44) }, [0, 0.39, 0]);
+    if (models?.sn2_market) P(M, models.sn2_market, "keep", [0, 0, 0]);
+    else P(M, new THREE.BoxGeometry(1.4, 0.78, 0.56, 12, 1, 1), { face: (x) => (Math.floor((x + 1) * 9) % 2 ? 0xb5794c : 0xa66d44) }, [0, 0.39, 0]);
     P(M, new THREE.BoxGeometry(1.42, 0.12, 0.58), COL.red, [0, 0.62, 0]);
     for (let k = 0; k < 7; k++) P(F, new THREE.BoxGeometry(0.06, 0.06, 0.005), COL.white, [-0.6 + k * 0.2, 0.62, 0.293], [0, 0, Math.PI / 4]);
-    P(M, new THREE.BoxGeometry(1.52, 0.06, 0.72), COL.woodL, [0, 0.81, 0.03]);
-    // 后墙 + 两侧半墙 + 前柱
-    P(M, new THREE.BoxGeometry(1.42, 1.45, 0.06), { face: (x) => (Math.floor((x + 1) * 9) % 2 ? 0xc0875a : 0xb07a4e) }, [0, 0.72, -0.3]);
-    for (const sx of [-1, 1]) {
-      P(M, new THREE.BoxGeometry(0.06, 1.45, 0.62), 0xb07a4e, [sx * 0.71, 0.72, 0]);
-      P(M, new THREE.BoxGeometry(0.07, 0.72, 0.07), COL.woodD, [sx * 0.71, 1.2, 0.3]);
+    if (!models?.sn2_market) {
+      P(M, new THREE.BoxGeometry(1.52, 0.06, 0.72), COL.woodL, [0, 0.81, 0.03]);
+      // 后墙 + 两侧半墙 + 前柱
+      P(M, new THREE.BoxGeometry(1.42, 1.45, 0.06), { face: (x) => (Math.floor((x + 1) * 9) % 2 ? 0xc0875a : 0xb07a4e) }, [0, 0.72, -0.3]);
+      for (const sx of [-1, 1]) {
+        P(M, new THREE.BoxGeometry(0.06, 1.45, 0.62), 0xb07a4e, [sx * 0.71, 0.72, 0]);
+        P(M, new THREE.BoxGeometry(0.07, 0.72, 0.07), COL.woodD, [sx * 0.71, 1.2, 0.3]);
+      }
     }
     // 屋顶（前后两坡）+ 厚厚的雪
     const B = 0.6, H = 0.4, RL = 1.78, ry0 = 1.52;
     const RP = at(...P.to(0, 0, 0.03).toArray(), SHOP.rot);
-    snowRoof(RP, M, { y: ry0, B, H, L: RL, roof: 0x8a4e33, th: 0.06, snowTh: 0.09, lip: 0.06, lumps: [[-0.45, 0.5, 0.11], [0.5, 0.35, 0.09]], icicles: { list: L("small"), len: 0.09, seed: 5 } });
+    if (models?.sn2_roof_shop) RP(M, models.sn2_roof_shop, "keep", [0, ry0, 0]);
+    else snowRoof(RP, M, { y: ry0, B, H, L: RL, roof: 0x8a4e33, th: 0.06, snowTh: 0.09, lip: 0.06, lumps: [[-0.45, 0.5, 0.11], [0.5, 0.35, 0.09]], icicles: { list: L("small"), len: 0.09, seed: 5 } });
     for (const sx of [-1, 1]) {
       const g = new THREE.Shape(); g.moveTo(-B + 0.02, 0); g.lineTo(B - 0.02, 0); g.lineTo(0, H - 0.02); g.closePath();
       P(M, new THREE.ExtrudeGeometry(g, { depth: 0.04, bevelEnabled: false }), COL.cream, [sx * 0.73 - 0.02, ry0 - 0.02, 0.03], [0, Math.PI / 2, 0]);
@@ -1273,7 +1358,11 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     for (const [x, z] of [[-0.02, 0.0], [0.03, 0.02], [0.0, -0.03]]) P(F, new THREE.CylinderGeometry(0.008, 0.008, 0.18, 4), (xx, y) => (Math.floor((y + 1) * 30) % 2 ? COL.red : COL.white), [0.45 + x, 1.0, z]);
     // 右边：两个木箱（一个装着橘子）+ 一个箱子上的雪
     const crate = (x, y, z, s, ry, fill) => {
-      P(M, new THREE.BoxGeometry(s, s * 0.7, s, 3, 3, 3), { face: (xx, yy, zz, nx, ny) => (ny > 0.5 ? (fill ? 0x5a3a2a : COL.woodL) : (Math.floor((yy / s + 1) * 4.5) % 2 ? COL.woodL : 0xb98652)) }, [x, y + s * 0.35, z], ry);
+      if (models?.sn2_crate) {
+        P(M, models.sn2_crate, "keep", [x, y, z], ry, s);
+        const h = fill ? 0.63 : 0.69;
+        P(M, new THREE.BoxGeometry(0.84, h, 0.84), fill ? 0x5a3a2a : COL.woodL, [x, y + s * h / 2, z], ry, s);
+      } else P(M, new THREE.BoxGeometry(s, s * 0.7, s, 3, 3, 3), { face: (xx, yy, zz, nx, ny) => (ny > 0.5 ? (fill ? 0x5a3a2a : COL.woodL) : (Math.floor((yy / s + 1) * 4.5) % 2 ? COL.woodL : 0xb98652)) }, [x, y + s * 0.35, z], ry);
       if (fill) for (let k = 0; k < 6; k++) P(M, new THREE.SphereGeometry(0.055, 8, 6), 0xf39a2c, [x - 0.12 + (k % 3) * 0.12, y + s * 0.7, z - 0.06 + Math.floor(k / 3) * 0.12]);
       else P(M, dome(8, 3), COL.snow, [x, y + s * 0.7, z], ry, [s * 0.45, 0.05, s * 0.45]);
     };
@@ -1288,7 +1377,13 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   /* ---------------- 冰屋 + 插在雪里的一对滑雪板 */
   {
     const P = at(IGLOO.x, gy(IGLOO.x, IGLOO.z), IGLOO.z, IGLOO.rot), M = L("big");
-    const { glowAt } = iglooParts(P, M, 0.78);
+    let glowAt;
+    if (models?.sn2_igloo) {
+      const r = 0.78;
+      P(M, models.sn2_igloo, "keep", [0, 0, 0], 0, r);
+      P(M, new THREE.CircleGeometry(r * 0.345, 18, 0, Math.PI), 0xd89650, [0, 0, r * 1.02], 0, 1, 1.1);
+      glowAt = [0, r * 0.42 * 0.45, r * 1.1];
+    } else ({ glowAt } = iglooParts(P, M, 0.78));
     halo(P.to(...glowAt), 1.0, 0xffb060);
     for (const [k, c] of [[-1, COL.red], [1, 0x3f6fa8]]) P(M, new THREE.BoxGeometry(0.07, 1.05, 0.02), c, [0.95 + k * 0.05, 0.45, 0.3], [0, 0.3, k * 0.14]);
     block(IGLOO.x, IGLOO.z, 0.86);
@@ -1321,7 +1416,9 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const canopyList = [];
   const fir = (x, z, h, seed, tiers = 4) => {
     const y = gy(x, z);
-    firParts(atG(x, z, seed * 0.9), L("canopy"), h, tiers, seed);
+    const tree = models?.["sn2_fir_" + (tiers === 3 ? 2 : seed % 2)];
+    if (tree) atG(x, z, seed * 0.9)(L("canopy"), tree, "keep", [0, 0, 0], 0, h);
+    else firParts(atG(x, z, seed * 0.9), L("canopy"), h, tiers, seed);
     canopyList.push({ x, z, r: h * 0.36 + 0.15, y0: y + h * 0.2 });
     block(x, z, Math.max(0.18, h * 0.1), 0);
     casters.push({ x, z, r: h * 0.3, k: 0.9 });
@@ -1349,12 +1446,14 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   }
   // 积雪的石头
   for (const [x, z, r, i] of [[2.15, 4.5, 0.2, 1], [-0.6, 4.6, 0.16, 2], [5.1, 1.6, 0.22, 3], [-5.4, -0.2, 0.2, 4], [-1.65, -3.0, 0.22, 5], [3.0, -1.0, 0.18, 6], [-3.35, 3.95, 0.2, 7], [2.4, -5.8, 0.24, 8], [-2.95, -4.8, 0.2, 9]]) {
-    G0(L("big"), softRock(r, i * 5, 0.75), (x2, y2, z2, ny) => (ny > 0.42 ? COL.snow : COL.rock[i % 4]), [x, gy(x, z) + r * 0.25, z], i);
+    if (models?.sn2_rock) G0(L("big"), models.sn2_rock, "keep", [x, gy(x, z) + r * 0.25, z], i, r);
+    else G0(L("big"), softRock(r, i * 5, 0.75), (x2, y2, z2, ny) => (ny > 0.42 ? COL.snow : COL.rock[i % 4]), [x, gy(x, z) + r * 0.25, z], i);
     block(x, z, r + 0.05);
   }
   // 后山坡上露出来的几块大石头（顶上压着雪）
-  for (const [x, z, r, i] of [[0.3, -2.72, 0.3, 21], [1.2, -2.82, 0.24, 22], [-0.5, -2.5, 0.2, 23], [1.85, -2.95, 0.18, 24], [-1.95, -3.95, 0.22, 25]]) {
-    G0(L("big"), softRock(r, i * 3, 0.7), (x2, y2, z2, ny) => (ny > 0.55 ? COL.snow : ny > 0.1 ? 0x8f97ad : 0x7a8298), [x, gy(x, z) + r * 0.12, z], i, [1.3, 1, 1]);
+  for (const [x, z, r, i] of ledges) {
+    if (models?.sn2_ledge) G0(L("big"), models.sn2_ledge, "keep", [x, gy(x, z) + r * 0.12, z], 0.23 * Math.sin(i * 4), [r * 1.3, r, r]);
+    else G0(L("big"), softRock(r, i * 3, 0.7), (x2, y2, z2, ny) => (ny > 0.55 ? COL.snow : ny > 0.1 ? 0x8f97ad : 0x7a8298), [x, gy(x, z) + r * 0.12, z], i, [1.3, 1, 1]);
     block(x, z, r * 1.2);
   }
   // 海上漂着的浮冰（白顶 + 冰蓝的边）
@@ -1382,7 +1481,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       DP(L("big"), new THREE.BoxGeometry(0.62, 0.16, 0.3), COL.woodL, [0, 0.08, 0]);
       DP(L("big"), new THREE.BoxGeometry(0.66, 0.05, 0.34), COL.woodD, [0, 0.165, 0]);
       DP(L("big"), dome(10, 4), snowCol, [-0.2, 0.19, 0.03], 0, [0.16, 0.06, 0.13]);
-      dalaParts(at(...DP.to(0.02, 0.19, 0).toArray(), -0.55), L("big"), 1.45);
+      if (models?.sn2_dala) DP(L("big"), models.sn2_dala, "keep", [0.02, 0.19, 0], 0, 1.45);
+      else dalaParts(at(...DP.to(0.02, 0.19, 0).toArray(), -0.55), L("big"), 1.45);
       block(x, z, 0.36);
     }
     // 路牌：一根柱子 + 三块指向不同方向的彩色箭头板
