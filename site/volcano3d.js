@@ -321,8 +321,38 @@ function makeLine(poly, far = 2.5) {
 const VO = { x: 0.1, z: -4.65, H: 4.06, rim: 0.95, cr: 0.6, rb: 3.35 };
 const POOL_Y = VO.H - 0.44; // 火山口里熔岩池的高度
 // 海岸线：前面是宽宽的黑沙滩（码头在 x≈0.35），右后方熔岩入海的地方鼓出一块新生的熔岩三角洲
-const COAST = [[0.4, 5.2], [2.2, 5.05], [3.9, 4.5], [5.2, 3.3], [5.95, 1.6], [6.25, -0.2], [6.3, -1.9], [6.5, -3.1], [5.95, -4.3], [5.0, -5.4], [3.6, -6.4], [1.9, -7.0],
-  [0.0, -7.15], [-2.0, -6.95], [-3.8, -6.2], [-5.1, -4.9], [-5.9, -3.2], [-6.25, -1.3], [-6.15, 0.7], [-5.7, 2.5], [-4.75, 3.9], [-3.2, 4.75], [-1.4, 5.1]];
+const COAST = [
+  [0.4, 5.2],
+  [1.97, 5.08],
+  [3.07, 4.47],
+  [4.23, 4.57],
+  [4.86, 4.06],
+  [5.08, 3.35],
+  [5.85, 2.38],
+  [5.92, 1.36],
+  [6.52, 0.22],
+  [6.2, -1.19],
+  [6.5, -3.1],
+  [5.95, -4.3],
+  [5, -5.4],
+  [3.6, -6.4],
+  [1.9, -7],
+  [0, -7.15],
+  [-2, -6.95],
+  [-3.8, -6.2],
+  [-5.1, -4.9],
+  [-5.9, -3.2],
+  [-6.25, -1.3],
+  [-5.98, 0.55],
+  [-6.04, 1.97],
+  [-5.46, 2.92],
+  [-4.62, 4.32],
+  [-4.1, 4.71],
+  [-3.36, 4.47],
+  [-2.58, 4.42],
+  [-1.21, 5.17],
+];
+const cove = (x, z) => smooth(-4.94, -3.97, x) * smooth(-0.68, -1.88, x) * smooth(1.44, 3.18, z);
 // 熔岩河：从火山口右前方的缺口流出来，顺着山坡冲下来，到山脚往右拐，弯弯曲曲流进右后方的海里
 const LAVA = [[0.22, -4.07], [0.42, -3.56], [0.58, -2.96], [1.1, -2.28], [1.93, -2.06], [2.7, -2.24], [3.45, -2.4], [4.15, -2.72], [4.85, -3.0], [5.6, -3.15], [6.35, -3.25], [7.1, -3.35]];
 // Shared by the terrain cut, molten surface, crust and navigation.
@@ -370,12 +400,17 @@ function makeTerrain(SY) {
     if (r > VO.rim) h += 0.07 * fbm(x * 1.4 + 3, z * 1.4) * smooth(VO.rb, VO.rb - 0.8, r) * smooth(VO.rim, VO.rim + 0.5, r);
     return h;
   }
-  // 平地 + 沙滩
+  // A continuous apron from the foot of the cone down to the tide line.
   function baseH(x, z, dC) {
-    const bw = .58 + .88 * smooth(1.6,.6,Math.abs(x-.35))*smooth(3,4,z); // 前面沙滩宽，两边窄
     if (dC > 0) return SY - Math.min(1.4, 0.45 * dC + 0.35 * dC * dC);
-    const rise = .37*smooth(-1.05,-2.7,z)*smooth(-2,-.2,x) + .42*smooth(-3.22,-4.22,z);
-    return SY + (rise - SY) * smooth(0, bw, -dC) + 0.035 * fbm(x * 0.6 + 2, z * 0.6) * smooth(bw * 0.5, bw + 0.6, -dC);
+    const bay = cove(x, z);
+    const width = 0.78 + 0.75 * smooth(1.7, 0.6, Math.abs(x - 0.35)) * smooth(3, 4, z);
+    const rise = 0.41 * smooth(3.6, -2.82, z) * smooth(-3.1, -0.5, x) + 0.42 * smooth(-3.22, -4.22, z);
+    const slope = rise - 0.12 * smooth(1.4, 4.9, z);
+    const land = lerp(SY, slope + 0.035 * fbm(x * 0.6 + 2, z * 0.6), smooth(0, width, -dC));
+    // The beach has a long, shallow intertidal slope and a rounded berm.
+    const beach = SY + 0.84 * (1 - (1 - clamp01(-dC / 3)) ** 1.48);
+    return lerp(land, beach, bay);
   }
   function landH(x, z) {
     const dC = coastSD(x, z);
@@ -412,10 +447,13 @@ function makeTerrain(SY) {
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     return (Math.hypot(lx / SPRING.a, lz / SPRING.b) - 1 - springWob(Math.atan2(lz, lx))) * Math.min(SPRING.a, SPRING.b);
   };
+  // A level excavation floor keeps the partially exposed bones at the surface.
+  const digLevel = landH(DIG.x, DIG.z);
   function carve(x, z, h) {
     const dS = springSD(x, z);
     if (dS < 0.14) h = Math.min(h, -0.4 + (h + 0.4) * smooth(-0.3, 0.14, dS));
     const dP = pitSD(x, z);
+    if (dP < 0.38) h = lerp(digLevel, h, smooth(0, 0.38, dP));
     if (dP < 0.04) h -= (0.3 + 0.03 * vnoise(x * 6, z * 6)) * (1 - smooth(-0.1, 0.04, dP));
     const L = lava(x, z);
     if (L.d < 0.85) {
@@ -431,7 +469,7 @@ function makeTerrain(SY) {
     const { d, s } = lava(x, z);
     return springSD(x, z) < 0.12 || d < flowWidth(s, lavaAt(s).kc) + .08 || coneInfo(x, z).r < VO.rim + 0.1;
   };
-  return { coastSD, coastPoly, lava, lavaAt, pathLines, coneInfo, coneH, landH, heightAt, waterAt, springSD, springWob, pitSD };
+  return { coastSD, coastPoly, lava, lavaAt, pathLines, coneInfo, coneH, landH, heightAt, waterAt, springSD, springWob, pitSD, digLevel };
 }
 
 // 火山外壳：沿等高线放样。每层有坚硬的岩帽、内缩的风化面，向下逐渐分岔成冲沟。
@@ -1102,6 +1140,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     }
     geo.computeVertexNormals();
     const col = new Float32Array(nx * nz * 3), glw = new Float32Array(nx * nz), c = new THREE.Color(), c2 = new THREE.Color();
+    const wetSand = new THREE.Color(0x383347);
     const CONE_BANDS = [COL.basalt[0], COL.basalt[1], COL.rust[0], COL.basalt[2], COL.basalt[1], COL.basalt[3], COL.rust[1], COL.basalt[0], COL.basalt[2], COL.rust[2]];
     for (let v = 0; v < nx * nz; v++) {
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], ny = nrm.getY(v);
@@ -1117,8 +1156,8 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         const k = 1 - smooth(0.18, 0.36, ld);
         c.setHex(COL.crust).lerp(c2.setHex(COL.hotRock), k);
         g = k * 0.85;
-      } else if (dP < 0.03 && y < -0.02) { // 挖掘坑：坑壁一层层的地层，坑底是松土
-        const band = Math.floor((y + 0.4) / 0.065 + vnoise(x * 4, z * 4) * 0.4);
+      } else if (dP < 0.03 && y < T.digLevel - 0.02) { // 挖掘坑：坑壁一层层的地层，坑底是松土
+        const band = Math.floor((y - T.digLevel + 0.4) / 0.065 + vnoise(x * 4, z * 4) * 0.4);
         c.setHex(ny > 0.75 ? 0xc49563 : COL.strata[((band % 4) + 4) % 4]);
         if (ny > 0.75) c.lerp(c2.setHex(0xb08050), clamp01(vnoise(x * 9, z * 9) * 0.8 + 0.3) * 0.5);
       } else if (dS < 0.02) c.setHex(COL.springBed).lerp(c2.setHex(0x5fb8b0), smooth(0.02, -0.3, dS));
@@ -1165,6 +1204,14 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         const dl = Math.hypot(x - LOOK.x, z - LOOK.z);
         if (dl < 0.95) c.lerp(c2.setHex(0xd8c9a8), (1 - smooth(0.7, 0.95, dl + vnoise(x * 6, z * 6) * 0.06)) * 0.85);
       }
+      const bay = cove(x, z);
+      if (bay > 0) {
+        const grain = fbm(x * 12, z * 12);
+        c2.setHex(0x77717c)
+          .multiplyScalar(1 + 0.28 * grain)
+          .lerp(wetSand, smooth(SY + 0.23, SY + 0.09, y));
+        c.lerp(c2, smooth(0.26, 0.93, bay + 0.21 * grain));
+      }
       if(z>3.55 && Math.abs(x-.35)<1.7) c.lerp(c2.setHex(0xffda95),smooth(1.7,.88,Math.abs(x-.35)+.14*fbm(x*5,z*4))*smooth(3.55,4.36,z));
       col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       glw[v] = g;
@@ -1194,8 +1241,12 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   }
 
   // Eroded basalt columns, with a separate sunlit bevel and overhanging moss lip.
-  const rand = mulberry(871);
-  function crag(x, z, r, base, top, moss = false) {
+  // Separate random streams keep the volcano, spray and palm shapes stable
+  // as the number of shoreline formations changes.
+  const coastRandom = mulberry(871);
+  const mountRandom = mulberry(1711847269);
+  const palmRandom = mulberry(848149069);
+  function crag(x, z, r, base, top, moss, rand = coastRandom) {
     const n = 7,
       pts = [],
       colors = [],
@@ -1236,29 +1287,69 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     G0(L("big"), g, "keep");
   }
   const gardens = [];
-  for (let i = 0; i < 240;) {
-    const [x, z] = T.coastPoly[i],
-      r = 0.24 + rand() * 0.46;
-    i += Math.ceil(r * 6);
-    if ((z > 3 && Math.abs(x - 0.35) < 1.62) || T.lava(x, z).d < 0.69) continue;
-    const moss = rand() < 0.57,
-      top = -0.36 + rand() * 0.41 + 0.19 * Math.cos(3 * x + z);
-    crag(x, z, r, SY - 0.3, top, moss);
-    block(x, z, r * 0.88);
-    // Fragments of the foot of each stack break up the waterline.
-    if (i % 3) {
-      const angle = Math.atan2(z + 1, x) + 0.38 * Math.sin(i);
-      const X = x + Math.cos(angle) * r * 1.47,
-        Z = z + Math.sin(angle) * r * 1.47;
-      basalt(L("big"), X, SY - 0.045, Z, r * 0.46, 0.71, i, () => G0(L("big"), lavaRock(r * 0.4, i), 0x504657, [X, SY, Z]));
-    }
-    if (moss) gardens.push([x, top, z, r]);
-    const a = Math.atan2(z + 1, x);
-    for (let j = 0; j < 2; j++) {
-      const b = a + rand() * 2 - 1;
-      crag(x + r * Math.cos(b), z + r * Math.sin(b), r * (0.32 + rand() * 0.47), SY - 0.26, SY + 0.05 + rand() * 0.39);
-    }
+  // The cliff line breaks at the beaches. Heights are measured from sea level.
+  const shoreGardens = [],
+    tideRocks = [];
+  function shelf(x, z, r, h, planted = false) {
+    crag(x, z, r, SY - 0.29, SY + h, planted);
+    if (h < 0.31 || z > 4.3) tideRocks.push([x, z, r]);
+    if (planted) shoreGardens.push([x, SY + h, z, r * 0.82]);
+    if (h > 0.14) block(x, z, r * 0.93);
   }
+  // Low tongues of lava fan out from the east. Leave open sand between them.
+  for (const [x, z, r, h, green] of [
+    [1.68, 5.08, 0.43, 0.36, true],
+    [1.73, 5.46, 0.29, 0.08],
+    [2.13, 4.97, 0.57, 0.63, true],
+    [2.47, 5.24, 0.41, 0.29],
+    [2.78, 5.39, 0.28, 0.085],
+    [3.85, 4.49, 0.57, 0.58, true],
+    [4.36, 4.32, 0.71, 1.05, true],
+    [4.87, 4.06, 0.46, 0.81],
+    [4.57, 4.79, 0.69, 0.39],
+    [5.07, 4.56, 0.36, 0.19],
+    [4.81, 5.16, 0.48, 0.1],
+    [5.46, 2.5, 0.44, 0.61, true],
+    [5.89, 2.31, 0.68, 0.83],
+    [6.27, 2.55, 0.56, 0.43],
+    [6.51, 2.95, 0.41, 0.1],
+    [6.38, 2.03, 0.42, 0.25],
+    [6.29, 0.28, 0.69, 1.3, true],
+    [6.64, 0.66, 0.46, 0.66],
+    [6.87, 0.37, 0.6, 0.45],
+    [7.15, 0.66, 0.35, 0.08],
+    [6.43, -0.28, 0.44, 0.92, true],
+    [6.72, -0.46, 0.44, 0.52],
+    [6.95, -0.68, 0.3, 0.21],
+    [6.22, -2.2, 0.53, 0.6],
+    [6.6, -2.42, 0.41, 0.27],
+    [6.97, -2.34, 0.31, 0.07],
+    [5.95, -4.17, 0.52, 0.91, true],
+    [5.35, -4.99, 0.59, 0.57],
+    [4.13, -6.02, 0.86, 1.18, true],
+    [3.47, -6.53, 0.62, 0.68],
+    [3.89, -6.67, 0.49, 0.27],
+    [-2.21, -6.94, 0.69, 1.14],
+    [-2.84, -6.9, 0.6, 0.51],
+    [-3.17, -7.13, 0.44, 0.17],
+    [-5.25, -4.88, 0.72, 0.72, true],
+    [-6, -2.33, 0.59, 0.63, true],
+    [-6.37, -1.96, 0.44, 0.22],
+    [-6.2, 0.01, 0.52, 0.37],
+    [-5.94, 1.56, 0.61, 0.95, true],
+    [-6.31, 1.6, 0.45, 0.53],
+    [-6.77, 1.22, 0.36, 0.16],
+    [-5.44, 2.48, 0.7, 1.14, true],
+    [-5.98, 2.24, 0.51, 0.45],
+    [-4.91, 3.32, 0.45, 0.86, true],
+    [-4.59, 3.91, 0.43, 0.46],
+    [-3.84, 4.72, 0.33, 0.37],
+    [-4.03, 4.22, 0.42, 0.74, true],
+    [-0.93, 4.93, 0.45, 0.58, true],
+    [-1.26, 4.92, 0.29, 0.26],
+    [-1.32, 5.17, 0.19, 0.09],
+  ])
+    shelf(x, z, r, h, green);
   for (const [x, z, h, r] of [
     [-2, -3.6, 2.42, 0.69],
     [-1.34, -3.14, 2.18, 0.61],
@@ -1277,7 +1368,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     [6.93, -1.45, 0.68, 0.54],
     [7.33, -1.82, 0.12, 0.36],
   ]) {
-    crag(x, z, r, SY - 0.26, h, true);
+    crag(x, z, r, SY - 0.26, h, true, mountRandom);
     gardens.push([x, h, z, r]);
     block(x, z, r * 0.94);
     for (let j = 0; j < 6; j++) {
@@ -1285,46 +1376,47 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         X = x + Math.cos(a) * r * 0.86,
         Z = z + Math.sin(a) * r * 0.86;
       if (T.lava(X, Z).d < 0.58) continue;
-      const Y = h * (0.42 + rand() * 0.47);
-      const width = r * (0.33 + rand() * 0.39);
-      crag(X, Z, width, SY - 0.13, Y, j % 3 !== 0);
+      const Y = h * (0.42 + mountRandom() * 0.47);
+      const width = r * (0.33 + mountRandom() * 0.39);
+      crag(X, Z, width, SY - 0.13, Y, j % 3 !== 0, mountRandom);
       if (Y > heightAt(X, Z) + 0.12) block(X, Z, width * 0.88);
       if (j % 3) gardens.push([X, Y, Z, r * 0.47]);
     }
   }
 
-  // A wave-cut arch beyond the western shore, with small stacks around its feet.
-  for (let i = 0; i <= 10; i++) {
-    const a = (i * Math.PI) / 10,
-      x = -7.06 + 0.62 * Math.cos(a),
-      z = 0.45 + 1.26 * Math.cos(a);
-    const h = 0.05 + 1.39 * Math.sin(a);
-    crag(x, z, 0.41, i === 0 || i === 10 ? SY - 0.15 : h - 0.54, h + 0.13 * rand(), i > 1 && i < 9);
-    if (i % 2) gardens.push([x, h, z, 0.38]);
+  // The arch runs out to sea from the western point, across the view from the pier.
+  for (let i = 0; i <= 12; i++) {
+    const a = (i * Math.PI) / 12,
+      x = -4.65 + 0.76 * Math.cos(a),
+      z = 4.81 - 0.29 * Math.cos(a);
+    const h = SY + 0.74 + 1.03 * Math.sin(a);
+    crag(x, z, 0.278, i === 0 || i === 12 ? SY - 0.2 : h - 0.43, h + coastRandom() * 0.11, i > 3 && i < 10);
+    if (i === 5 || i === 8) shoreGardens.push([x, h, z, 0.32]);
   }
-  for (const [x, z] of [
-    [-7.58, -0.83],
-    [-6.62, 1.72],
-    [-6.7, 1.98],
-    [-7.2, -0.99],
-    [-7.99, -0.57],
-  ]) {
-    crag(x, z, 0.28 + rand() * 0.17, SY - 0.13, SY + 0.13 + rand() * 0.67);
-  }
+  for (const [x, z, r, h] of [
+    [-5.43, 5.08, 0.34, 1.04],
+    [-5.62, 5.36, 0.28, 0.43],
+    [-5.27, 5.37, 0.22, 0.17],
+    [-5.13, 6.03, 0.26, 0.58],
+    [-4.85, 5.94, 0.17, 0.25],
+    [-6.56, 4.18, 0.38, 1.3],
+  ])
+    shelf(x, z, r, h);
+  const paving = mulberry(750899902);
   // Irregular pavers sit just above the terrain and follow its slope.
   for (const line of T.pathLines)
-    for (let s = 0.18; s < line.L; s += 0.29 + rand() * 0.15) {
+    for (let s = 0.18; s < line.L; s += 0.29 + paving() * 0.15) {
       const p = line.at(s),
-        x = p.x + rand() * 0.12 - 0.06,
-        z = p.z + rand() * 0.12 - 0.06;
+        x = p.x + paving() * 0.12 - 0.06,
+        z = p.z + paving() * 0.12 - 0.06;
       if (heightAt(x, z) < -0.13 || T.lava(x, z).d < 0.65) continue;
-      const r = 0.14 + rand() * 0.07;
+      const r = 0.14 + paving() * 0.07;
       const stone = G0(
         L("ground"),
         new THREE.CylinderGeometry(0.9, 1, 0.048, 7, 1, false, 0),
-        [0xdebd8a, 0xeccc98, 0xcab28d, 0xe8c091][Math.floor(rand() * 4)],
+        [0xdebd8a, 0xeccc98, 0xcab28d, 0xe8c091][Math.floor(paving() * 4)],
         [x, 0, z],
-        Math.atan2(-p.tz, p.tx) + rand() * 0.45,
+        Math.atan2(-p.tz, p.tx) + paving() * 0.45,
         [r * 0.84, 1, r * 1.34],
       );
       const v = stone.attributes.position;
@@ -1342,10 +1434,22 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; if (landH(C0[0] + ca * m, C0[1] + sa * m) > SY) lo = m; else hi = m; }
       shore.push([C0[0] + ca * lo, C0[1] + sa * lo, ca, sa]);
     }
-    const band = (w0, w1, a0, a1, y, rgb) => {
+    const band = (w0, w1, a0, a1, y, rgb, rocks = []) => {
       const pos = [], col = [], idx = [];
       shore.forEach(([x, z, nx, nz]) => { pos.push(x + nx * w0, y, z + nz * w0, x + nx * w1, y, z + nz * w1); col.push(...rgb, a0, ...rgb, a1); });
       for (let i = 0; i < N; i++) { const a = i * 2, b = ((i + 1) % N) * 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      // Broken crests against exposed shelves share the shoreline draw call.
+      for (const [x, z, r] of rocks) {
+        for (let i = 0; i <= 18; i++) {
+          const a = (Math.PI * i) / 9,
+            k = pos.length / 3;
+          for (const offset of [0.75, 1.32 + 0.1 * Math.sin(a * 5 + x)]) {
+            pos.push(x + r * offset * Math.cos(a), y, z + r * offset * Math.sin(a));
+            col.push(...rgb, offset < 1 ? 0.62 + 0.32 * Math.sin(a * 3 + z) : 0);
+          }
+          if (i) idx.push(k - 2, k, k - 1, k, k + 1, k - 1);
+        }
+      }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
@@ -1357,7 +1461,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     };
     const shallow = band(-0.1, 1.6, 0.7, 0, SY + 0.004, [0.5, 0.84, 0.82]);
     shallow.renderOrder = 1;
-    const foam = band(-0.06, 0.16, 0.85, 0, SY + 0.012, [1, 1, 1]);
+    const foam = band(-0.04, 0.21, 0.74, 0, SY + 0.012, [1, 1, 1], tideRocks);
     foam.renderOrder = 2;
     updaters.push((t) => { foam.material.opacity = 0.75 + Math.sin(t * 1.3) * 0.2; foam.scale.setScalar(1 + Math.sin(t * 1.3) * 0.004); });
     nightFns.push((k) => { shallow.material.color.setRGB(1, 1, 1).lerp(_c.setHex(0x40508a), k); foam.material.color.setRGB(1, 1, 1).lerp(_c.setHex(0x8e9ccc), k); });
@@ -1602,6 +1706,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     for (let i = 0; i < NS; i++) idx.push(0, 1 + ((i + 1) % NS), 1 + i);
     for (let r = 1; r < rings.length - 1; r++) { const a0 = 1 + (r - 1) * NS, b0 = 1 + r * NS; for (let i = 0; i < NS; i++) { const i1 = (i + 1) % NS; idx.push(a0 + i, a0 + i1, b0 + i, a0 + i1, b0 + i1, b0 + i); } }
     const M = L("spring"), F = L("springFine");
+    const rand = mulberry(1280912875);
     // Spring-fed shelves. Water sheets share the bath shader and its time uniform.
     for (const [x, y, z, rx, rz, drop, offset, width] of [
       [-3.32, 2.31, -3.91, 0.78, 0.56, 1.04, -0.24, 0.48],
@@ -1822,8 +1927,8 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 化石挖掘场：围绳 + 小旗 + 网格线 + 坑里露出来的骨头 + 土堆上的铲子 + 刷子、桶、筛子 */
   const digSpots = {};
   {
-    const y0 = 0, P = at(DIG.x, y0, DIG.z, DIG.rot), M = L("dig"), F = L("digFine");
-    const hw = DIG.hw, hd = DIG.hd, gy = (lx, lz) => { const w = P.to(lx, 0, lz); return heightAt(w.x, w.z); };
+    const y0 = T.digLevel, P = at(DIG.x, y0, DIG.z, DIG.rot), M = L("dig"), F = L("digFine");
+    const hw = DIG.hw, hd = DIG.hd, gy = (lx, lz) => { const w = P.to(lx, 0, lz); return heightAt(w.x, w.z) - y0; };
     // 木桩 + 围绳（垂下来的红白绳）+ 三角小旗
     const stakes = [[-hw - 0.12, -hd - 0.12], [0, -hd - 0.14], [hw + 0.12, -hd - 0.12], [hw + 0.14, 0], [hw + 0.12, hd + 0.12], [0, hd + 0.14], [-hw - 0.12, hd + 0.12], [-hw - 0.14, 0]];
     stakes.forEach(([x, z], i) => {
@@ -1998,6 +2103,8 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     contact(SHOP.x, SHOP.z, 1.6);
     const y0 = heightAt(SHOP.x, SHOP.z), SC = SHOP.s, P = at(SHOP.x, y0, SHOP.z, SHOP.rot, SC), M = L("shop"), F = L("shopFine");
     {
+      // Recessed timber skirt on the downhill side.
+      P(M, new THREE.BoxGeometry(1.94, .15, 1.34), 0x805036, [0, -.073, -.1]);
       // 木地台
       P(M, new THREE.BoxGeometry(2.0, 0.08, 1.4, 10, 1, 1), { face: (x) => (Math.floor((x + 2) * 5) % 2 ? 0xc49a6b : 0xb38a5e) }, [0, 0.04, -0.1]);
       // 柜台：前面一排竖竹子 + 浅色台面
@@ -2200,7 +2307,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 拍照框（沙滩左边）：竹框 + 上面一串扶桑花 + 角上一只海星 */
   {
     const y0 = heightAt(PHOTO.x, PHOTO.z), P = at(PHOTO.x, y0, PHOTO.z, 0.12), M = L("small");
-    for (const sx of [-1, 1]) { P(M, new THREE.CylinderGeometry(0.04, 0.045, 1.35, 7), COL.bamboo, [sx * 0.5, 0.675, 0]); for (const y of [0.4, 0.85]) P(M, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 7), COL.bambooD, [sx * 0.5, y, 0]); }
+    for (const sx of [-1, 1]) { P(M, new THREE.CylinderGeometry(0.04, 0.045, 1.56, 7), COL.bamboo, [sx * 0.5, 0.57, 0]); for (const y of [0.4, 0.85]) P(M, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 7), COL.bambooD, [sx * 0.5, y, 0]); }
     for (const y of [1.25, 0.32]) P(M, new THREE.CylinderGeometry(0.035, 0.035, 1.1, 7), COL.bamboo, [0, y, 0], [0, 0, Math.PI / 2]);
     for (let i = 0; i < 7; i++) { const x = -0.42 + i * 0.14; P(M, new THREE.SphereGeometry(0.045, 7, 5), 0x4c9a45, [x, 1.3, 0.02]); hibiscusParts(P, M, x, 1.32, 0.05, COL.hib[i % 4], 0.9, 1.1, 0); }
     P(M, starGeo(0.09, 0.025), 0xff8a5a, [0.5, 0.95, 0.05], [Math.PI / 2, 0, 0.3]);
@@ -2216,7 +2323,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const atlas = models?.vo3_fronds;
   const crown = [],
     thicket = [];
-  function fan(batch, x, y, z, size, phase, high) {
+  function fan(batch, x, y, z, size, phase, high, rand) {
     const pos = [],
       uv = [],
       col = [],
@@ -2266,21 +2373,21 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     return m;
   }
   if (atlas) {
+    const groundPlants = [], covePlants = [];
     for (const [x, z, s] of [
-      [-4.7, 3, 0.77],
+      [-4.43, 2.87, 0.51],
       [-5.23, 1.2, 0.79],
-      [-3.9, 4, 0.6],
-      [-2.35, 4.32, 0.66],
-      [-1.38, 3.96, 0.46],
-      [-1.35, 2.62, 0.63],
+      [-4.09, 3.55, 0.29],
+      [-1.06, 3.8, 0.31],
+      [-1.34, 2.56, 0.4],
       [-3.9, 1.3, 0.68],
       [-4.85, 0.3, 0.72],
       [-2.5, 0.48, 0.44],
       [-1.66, -1.2, 0.68],
       [0.28, -1.43, 0.52],
-      [2.7, -1.45, 0.51],
+      [2.57, -1.49, 0.36],
       [5.37, 2.72, 0.79],
-      [4.16, 3.48, 0.61],
+      [4.25, 3.38, 0.64],
       [3.18, 4.15, 0.54],
       [2.31, 4.4, 0.44],
       [3.52, 1.7, 0.63],
@@ -2291,45 +2398,49 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       for (let i = 0; i < 3; i++) {
         const X = x + 0.35 * Math.sin(i * 2),
           Z = z + 0.29 * Math.cos(i * 2);
-        gardens.push([X, heightAt(X, Z), Z, s * (1 - i * 0.18)]);
+        const bed = x < 0 && z > 0 ? covePlants : groundPlants;
+        bed.push([X, heightAt(X, Z), Z, s * (1 - i * 0.18)]);
       }
     }
-    for (const [x, y, z, r] of gardens) {
-      const phase = rand() * 6;
-      fan(thicket, x, y - 0.045, z, r * 1.15, phase, false);
-      contact(x, z, r * 1.34);
-      if (r > 0.33 && rand() < 0.65) {
-        const c = [0xff3450, 0xff7030, 0xffca25, 0xff6280][Math.floor(rand() * 4)];
-        for (let j = 0; j < 4; j++) {
-          const a = phase + j * 2.4,
-            b = r * (0.14 + rand() * 0.55);
-          const X = x + Math.cos(a) * b,
-            Z = z + Math.sin(a) * b,
-            Y = y + r * (0.88 + rand() * 0.28) - 0.23 * b;
-          rod(G0, L("small"), [x, y - 0.04, z], [X, Y, Z], 0.012, 0.008, 0x53943d, 4, 0, true);
-          const size = Math.min(0.145, r * 0.215);
-          if (phase > 4.95) {
-            for (let k = 0; k < 4; k++) {
-              const angle = a + k * 0.41,
-                reach = size * (2 - k * 0.49);
-              const tip = [X + reach * Math.cos(angle), Y + size * (0.55 + k * 0.51), Z + reach * Math.sin(angle)];
-              const [mid, rot, len] = stick([X, Y, Z], tip);
-              G0(L("small"), new THREE.ConeGeometry(size * 0.39, len, 5), [0xe04120, 0xff6721, 0xffad16, 0xffdb29][k], mid, rot);
+    for (const [beds, seed] of [[gardens, 1911833839], [groundPlants, 954217269], [covePlants, 412], [shoreGardens, 814]]) {
+      const rand = mulberry(seed);
+      for (const [x, y, z, r] of beds) {
+        const phase = rand() * 6;
+        fan(thicket, x, y - 0.045, z, r * 1.15, phase, false, rand);
+        contact(x, z, r * 1.34);
+        if (r > 0.33 && rand() < 0.65) {
+          const c = [0xff3450, 0xff7030, 0xffca25, 0xff6280][Math.floor(rand() * 4)];
+          for (let j = 0; j < 4; j++) {
+            const a = phase + j * 2.4,
+              b = r * (0.14 + rand() * 0.55);
+            const X = x + Math.cos(a) * b,
+              Z = z + Math.sin(a) * b,
+              Y = y + r * (0.88 + rand() * 0.28) - 0.23 * b;
+            rod(G0, L("small"), [x, y - 0.04, z], [X, Y, Z], 0.012, 0.008, 0x53943d, 4, 0, true);
+            const size = Math.min(0.145, r * 0.215);
+            if (phase > 4.95) {
+              for (let k = 0; k < 4; k++) {
+                const angle = a + k * 0.41,
+                  reach = size * (2 - k * 0.49);
+                const tip = [X + reach * Math.cos(angle), Y + size * (0.55 + k * 0.51), Z + reach * Math.sin(angle)];
+                const [mid, rot, len] = stick([X, Y, Z], tip);
+                G0(L("small"), new THREE.ConeGeometry(size * 0.39, len, 5), [0xe04120, 0xff6721, 0xffad16, 0xffdb29][k], mid, rot);
+              }
+            } else {
+              const flower = at(X, Y, Z, a, size);
+              for (let k = 0; k < 5; k++) {
+                const t = k * Math.PI * 0.4;
+                flower(
+                  L("small"),
+                  new THREE.IcosahedronGeometry(0.51, 0),
+                  c,
+                  [0.57 * Math.sin(t), 0.16 + 0.24 * Math.cos(t), 0.57 * Math.cos(t)],
+                  [0, t, 0],
+                  [1, 0.56, 1.23],
+                );
+              }
+              flower(L("small"), new THREE.IcosahedronGeometry(0.31, 0), 0xffda43, [0, 0.41, 0.12]);
             }
-          } else {
-            const flower = at(X, Y, Z, a, size);
-            for (let k = 0; k < 5; k++) {
-              const t = k * Math.PI * 0.4;
-              flower(
-                L("small"),
-                new THREE.IcosahedronGeometry(0.51, 0),
-                c,
-                [0.57 * Math.sin(t), 0.16 + 0.24 * Math.cos(t), 0.57 * Math.cos(t)],
-                [0, t, 0],
-                [1, 0.56, 1.23],
-              );
-            }
-            flower(L("small"), new THREE.IcosahedronGeometry(0.31, 0), 0xffda43, [0, 0.41, 0.12]);
           }
         }
       }
@@ -2351,16 +2462,16 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       trunk.computeVertexNormals();
       P(L("big"), trunk, "keep");
       top = [dx, 2.1, dz];
-      fan(crown,...P.to(...top).toArray(),1.07*s,seed*2.39,true);
+      fan(crown, ...P.to(...top).toArray(), 1.07 * s, seed * 2.39, true, palmRandom);
     } else top = palmParts(P, L("big"), L("canopy"), { h: 2.1, lean, leanA, seed, nf: 7, fl: 1.0 });
     const tw = P.to(top[0], top[1], top[2]);
     canopyList.push({ x: tw.x, z: tw.z, r: 1.15 * s, y0: tw.y - 0.5 * s });
     block(x, z, 0.15 * s);
   }
   for (const [x, z, s, seed, lean, la] of [
-    [-5.15, 1.85, 1.27, 1, 0.3, -1.2], [-4.4, 3.5, 0.92, 2, 0.32, -0.6], [-5.35, -2.65, 1.47, 3, 0.25, -1.9], [-2.05, -4.75, 1.13, 4, .29, -1.4],
-    [5.52, 2.08, 1.35, 6, 0.46, 1.73], [5.45, -1.3, 1.29, 8, 0.28, 1.7],
-    [5.05, -4.55, 0.9, 9, 0.3, 2.2], [3.55, -5.05, 1.32, 10, 0.25, 3.0], [-4.55, -4.75, 1.32, 11, 0.34, -2.4], [-3.6, 4.09, 0.83, 12, 0.36, -0.2],
+    [-5.15, 1.85, 1.27, 1, 0.3, -1.2], [-4.53, 2.85, 1.11, 2, 0.27, -.8], [-5.35, -2.65, 1.47, 3, 0.25, -1.9], [-2.05, -4.75, 1.13, 4, .29, -1.4],
+    [5.41, 1.95, 1.35, 6, 0.46, 1.73], [5.45, -1.3, 1.29, 8, 0.28, 1.7],
+    [5.05, -4.55, 0.9, 9, 0.3, 2.2], [3.55, -5.05, 1.32, 10, 0.25, 3.0], [-4.55, -4.75, 1.32, 11, 0.34, -2.4],
   ]) palm(x, z, s, seed, lean, la);
   // 龟背竹
   for (const [x, z, s, seed] of [[-5.55, -0.35, 0.9, 1], [-2.55, -2.65, 0.95, 2], [0.95, -1.75, 0.85, 3], [5.6, 0.75, 0.8, 4], [-5.35, 0.55, 0.9, 5], [-1.35, -1.85, 0.8, 7], [4.35, -3.35, 0.75, 8]]) {
@@ -2398,18 +2509,28 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     block(x, z, 0.32 * s);
   }
   // 火山石（沙滩上、草地边、火山脚）
-  for (const [x, z, r, i] of [[1.85, 4.65, 0.2, 1], [-0.75, 4.75, 0.16, 2], [4.4, 3.3, 0.22, 3], [-5.35, 1.0, 0.2, 4], [-3.0, -2.95, 0.26, 5], [2.95, -2.95, 0.22, 6], [-1.6, 3.65, 0.15, 7], [3.05, 1.3, 0.14, 8], [-5.65, -1.5, 0.24, 9], [5.85, -0.6, 0.2, 10], [1.4, 4.95, 0.13, 11], [-2.0, 4.6, 0.18, 12], [4.95, 3.8, 0.17, 13], [-1.6, -2.75, 0.24, 14]]) {
+  for (const [x, z, r, i] of [[1.85, 4.65, 0.2, 1], [-0.75, 4.75, 0.16, 2], [4.4, 3.3, 0.22, 3], [-5.35, 1.0, 0.2, 4], [-3.0, -2.95, 0.26, 5], [2.95, -2.95, 0.22, 6], [-1.6, 3.65, 0.15, 7], [3.05, 1.3, 0.14, 8], [-5.65, -1.5, 0.24, 9], [5.85, -0.6, 0.2, 10], [1.4, 4.95, 0.13, 11], [-1.71, 4.39, 0.12, 12], [4.95, 3.8, 0.17, 13], [-1.6, -2.75, 0.24, 14]]) {
     const inset = smooth(2.9, 2.45, T.coneInfo(x, z).r);
     basalt(L("big"), x, heightAt(x, z) + r * (0.2 - 0.54 * inset), z, r, 0.82, i,
       () => G0(L("big"), lavaRock(r, i * 5, 0.72), COL.basaltRock[i % 4], [x, heightAt(x, z) + r * 0.2, z], i));
     block(x, z, r + 0.05);
   }
+  // At low tide the dark sand catches bands of pale shell fragments.
+  const flecks = mulberry(195);
+  for (let i = 0; i < 168; i++) {
+    const x = -4.05 + 2.68 * flecks(),
+      z = 3.39 + 1.59 * flecks();
+    const y = heightAt(x, z);
+    if (y < SY + 0.03 || y > SY + 0.39 || cove(x, z) < 0.56) continue;
+    const r = 0.012 + 0.046 * flecks() ** 3;
+    G0(L("small"), new THREE.IcosahedronGeometry(r, 0), [0x393343, 0x433e4b, 0xb79e86, 0x9f8e86][i % 4], [x, y + 0.003, z], i, [1, 0.48, 0.8]);
+  }
   // 黑沙滩上的小东西：海星、贝壳、一根漂流木
-  for (const [x, z, c, k] of [[-1.05, 4.55, 0xff8a5a, 0], [2.85, 4.4, 0xff6a8a, 1], [-3.85, 3.95, 0xffb04a, 2], [4.7, 2.9, 0xff8a5a, 3]]) G0(L("small"), starGeo(0.08, 0.025), c, [x, heightAt(x, z) + 0.01, z], k * 1.3);
-  for (const [x, z, k] of [[-0.35, 4.6, 0], [1.45, 4.5, 1], [-2.45, 4.35, 2], [3.6, 3.9, 3]]) G0(L("small"), new THREE.SphereGeometry(0.045, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), k % 2 ? 0xffe0e8 : 0xfff4e4, [x, heightAt(x, z), z], k, [1, 0.6, 1.2]);
+  for (const [x, z, c, k] of [[-1.05, 4.55, 0xff8a5a, 0], [2.85, 4.4, 0xff6a8a, 1], [-3.85, 3.63, 0xffb04a, 2], [4.7, 2.9, 0xff8a5a, 3]]) G0(L("small"), starGeo(0.08, 0.025), c, [x, heightAt(x, z) + 0.01, z], k * 1.3);
+  for (const [x, z, k] of [[-0.35, 4.6, 0], [1.45, 4.5, 1], [-2.63, 3.56, 2], [3.6, 3.9, 3]]) G0(L("small"), new THREE.SphereGeometry(0.045, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), k % 2 ? 0xffe0e8 : 0xfff4e4, [x, heightAt(x, z), z], k, [1, 0.6, 1.2]);
   {
-    const x = -1.95, z = 4.25, R = at(x, heightAt(x, z), z, 0.5);
-    R(L("big"), new THREE.CylinderGeometry(0.07, 0.09, 0.95, 8), COL.drift, [0, 0.06, 0], [0, 0, Math.PI / 2]);
+    const x = -2.12, z = 4.03, R = at(x, heightAt(x, z), z, -0.43);
+    R(L("big"), new THREE.CylinderGeometry(0.07, 0.09, 0.76, 8), COL.drift, [0, 0.06, 0], [0, 0, Math.PI / 2]);
     R(L("big"), new THREE.CylinderGeometry(0.03, 0.045, 0.32, 6), COL.drift, [0.25, 0.13, 0.08], [0.4, 0, 0.9]);
     block(x, z, 0.25);
   }
