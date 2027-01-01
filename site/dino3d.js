@@ -3,7 +3,7 @@
 // 外形：淡黄绿色的梨形一坨（头身一体），半睁的困困眼、白色毡布小尖牙、
 // 芥末黄的罗纹游泳圈、白肚皮、背上一串深绿色圆片背刺、小短手小短脚小短尾巴。
 import * as THREE from "three";
-import { hasChar, rigChar, charMap } from "./chars3d.js?v=72";
+import { hasChar, rigChar, charMap } from "./chars3d.js?v=73";
 
 const TAU = Math.PI * 2;
 const C = {

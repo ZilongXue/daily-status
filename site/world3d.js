@@ -2,12 +2,12 @@
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=72";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, MAP, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, FALL_TOP, V26, FARM, FARM2 } from "./island3d.js?v=73";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=72";
-import { cloudGeometry } from "./weather3d.js?v=72";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=72";
-import { CLASSIC, SURF_GLSL, bindSurf, surfReady } from "./look3d.js?v=72";
+import { buildHome, glowSprite, STONE_PATH, HOME, LADDER, season } from "./home3d.js?v=73";
+import { cloudGeometry } from "./weather3d.js?v=73";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=73";
+import { CLASSIC, SURF_GLSL, bindSurf, surfReady } from "./look3d.js?v=73";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -1120,7 +1120,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       if (!day) return;
       const a = t * 0.22 + g.userData.i * 3, R = (6 + g.userData.i * 1.5) * K;
       g.position.set(Math.cos(a) * R, 3.2 + g.userData.i * 0.6 + Math.sin(t * 0.7) * 0.2, Math.sin(a) * R);
-      g.rotation.set(0, -a, Math.sin(t) * 0.15);
+      g.rotation.set(0, -a - Math.PI / 2, Math.sin(t) * 0.15); // 嘴在 +x：-a 只是朝圈外，再转 90° 才是沿着圈往前飞（v73 以前是横着飞，半圈看着像倒飞）
       g.userData.wings.forEach((w, s) => { w.rotation.x = (s ? 1 : -1) * Math.sin(t * 6 + g.userData.i) * 0.5; });
     });
     perch.userData.wings.forEach((w, s) => { w.rotation.x = (s ? 1 : -1) * (Math.sin(t * 0.5) > 0.96 ? Math.sin(t * 20) * 0.6 : 0.1); });
