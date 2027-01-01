@@ -382,8 +382,7 @@ export function createIsle(kind, ctx) {
   const NEW = ctx.look || null;
   let bd = null;
   if (NEW) {
-    const shoreAt = (a) => { const wet = (r) => heightAt(Math.cos(a) * r, Math.sin(a) * r) < SEA_Y; let r = 11; while (r > 1 && wet(r)) r -= 0.1; let lo = r, hi = r + 0.1; for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (wet(m)) hi = m; else lo = m; } return lo; };
-    bd = NEW.backdrop(shoreAt);
+    bd = NEW.backdrop(heightAt);
     bd.sea.userData.what = "islesea"; sea.visible = false;
     root.add(bd.sea); scene.add(bd.sky);
     const moving = (o) => /^(islenpc|islepuppet|islenode)$/.test(o.userData.what || "");

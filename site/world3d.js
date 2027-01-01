@@ -545,7 +545,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const SUN_EL = { day: 0.42, dawn: 0.09, dusk: 0.08, night: 0.12 }; // 日月离海平线多高（弧度）
   let sunEl = 0.25, sunAz = Math.atan2(SUN_DIR.x, -SUN_DIR.z);
   const seaU = {
-    uT: { value: 0 }, uShore: { value: shoreTex },
+    uT: { value: 0 }, uShore: { value: shoreTex }, uMouth: { value: new THREE.Vector2(-6.29, -1.1) }, // 溪水入海口：这里不画白浪
     uShallow: { value: new THREE.Color(0x7ce6d8) }, uDeep: { value: new THREE.Color(0x3d9ee6) },
     uFoam: { value: new THREE.Color(0xffffff) }, uFar: { value: new THREE.Color(0xbfe8ff) },
     uSunDir: { value: SUN_DIR }, uSpec: { value: new THREE.Color(0xfff6d8) }, uSpecK: { value: 0.6 }, uGlint: { value: 0.7 },
@@ -564,7 +564,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     uniforms: seaU, transparent: true, depthWrite: false,
     vertexShader: `varying vec2 vP; varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xz; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
-      varying vec2 vP; varying vec3 vW; uniform float uT; uniform sampler2D uShore; uniform vec3 uShallow, uDeep, uFoam, uFar;
+      varying vec2 vP; varying vec3 vW; uniform float uT; uniform sampler2D uShore; uniform vec2 uMouth; uniform vec3 uShallow, uDeep, uFoam, uFar;
       uniform vec3 uSunDir, uSpec; uniform float uSpecK, uGlint, uCamAz, uNear;
       float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       // 一格里一道细细的横向短线（长度、位置随机，慢慢一闪一闪）；thr 越小线越多
@@ -584,7 +584,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         depth = mix(depth, (floor(depth*5.) + smoothstep(.22,.78,fract(depth*5.))) / 5., .58);             // 卡通色阶
         vec3 col = mix(uShallow, uDeep, depth);
         float edge = 0.18 + 0.07*sin(a*9.0 + uT*1.4) + 0.04*sin(a*23.0 - uT);
-        float mouth = smoothstep(.23,.83,length((vP-vec2(-6.29,-1.1))*vec2(.8,1.)));
+        float mouth = smoothstep(.23,.83,length((vP-uMouth)*vec2(.8,1.)));
         float foam = (1.0 - smoothstep(edge-aa,edge+aa,d)) * smoothstep(-.13,.02,d) * mouth * .91; // 贴着沙滩的白浪
         // 第二道浅浪线：离岸一点、跟着呼吸一进一退
         float ph = 0.5 + 0.5 * sin(uT * 0.8);
@@ -1475,12 +1475,29 @@ ${MOOD ? `
     if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
   }
   // 外岛用的远景：同一片天空和海的材质（天色、雾、海浪都跟着主岛走），海岸线换成那座岛自己的
-  function backdrop(shoreAt) {
-    const data = Float32Array.from({ length: SHORE_N }, (_, i) => shoreAt((i / SHORE_N) * Math.PI * 2 - Math.PI));
-    const tex = new THREE.DataTexture(data, SHORE_N, 1, THREE.RedFormat, THREE.FloatType); tex.needsUpdate = true;
+  // heightAt：那座岛的地面高度。先沿网格线插值出岸线上的点，再给每个像素算到岸线的带符号距离（陆地为负），和主岛同一种编码
+  function backdrop(heightAt) {
+    const R = 13, step = 0.2, n = Math.round(2 * R / step) + 1, H = new Float32Array(n * n), pts = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) H[j * n + i] = heightAt(i * step - R, j * step - R) - SEA_Y;
+    const cross = (a, b, x, z, dx, dz) => { if (a < 0 !== b < 0) { const k = a / (a - b) * step; pts.push(x + dx * k, z + dz * k); } };
+    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+      const x = i * step - R, z = j * step - R, h = H[j * n + i];
+      cross(h, H[j * n + i + 1], x, z, 1, 0); cross(h, H[(j + 1) * n + i], x, z, 0, 1);
+    }
+    const S = 192, data = new Uint8Array(S * S * 2);
+    for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+      const x = ((i + 0.5) / S - 0.5) * 36, z = ((j + 0.5) / S - 0.5) * 36;
+      let d2 = 64; // 8 米外都一样深
+      for (let k = 0; k < pts.length; k += 2) { const dx = pts[k] - x, dz = pts[k + 1] - z, q = dx * dx + dz * dz; if (q < d2) d2 = q; }
+      const dry = Math.abs(x) < R && Math.abs(z) < R && heightAt(x, z) > SEA_Y;
+      const v = Math.round(65535 * THREE.MathUtils.clamp((Math.sqrt(d2) * (dry ? -1 : 1) + 2) / 10, 0, 1)), o = (j * S + i) * 2;
+      data[o] = v >> 8; data[o + 1] = v & 255;
+    }
+    const tex = new THREE.DataTexture(data, S, S, THREE.RGFormat);
+    tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     const sky2 = new THREE.Mesh(skyDome.geometry, skyDome.material);
     sky2.renderOrder = -10; sky2.frustumCulled = false; sky2.raycast = () => {};
-    const m = sea.material.clone(); m.uniforms = { ...seaU, uShore: { value: tex } };
+    const m = sea.material.clone(); m.uniforms = { ...seaU, uShore: { value: tex }, uMouth: { value: new THREE.Vector2(99, 99) } };
     const sea2 = new THREE.Mesh(sea.geometry, m);
     sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = sea.renderOrder;
     return { sky: sky2, sea: sea2 };
