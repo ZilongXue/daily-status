@@ -1,10 +1,10 @@
-import { HOME } from "./scale3d.js?v=79";
+import { HOME } from "./scale3d.js?v=80";
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLASSIC, tagSurf, SURF } from "./look3d.js?v=79";
-import { ISLE_K as K } from "./island3d.js?v=79";
+import { CLASSIC, paint, surfMaterial, tagSurf, SURF } from "./look3d.js?v=80";
+import { ISLE_K as K } from "./island3d.js?v=80";
 
 export { HOME }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
@@ -107,6 +107,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   house.add(heart);
   // 窗户：白天是淡蓝玻璃，晚上亮暖黄灯（发光 + 光晕）
   const winMat = new THREE.MeshToonMaterial({ color: 0xffbf67, gradientMap: toon(0xffffff).gradientMap, emissive: 0xffc35a, emissiveIntensity: 0 });
+  paint?.glaze(winMat);
   const windows = [], winStatic = [], panes = [];
   const addWindow = (x, y, z, ry) => {
     const g = new THREE.Group();
@@ -159,11 +160,13 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     // The cabin classifier handles masonry and timbers. Mark the green
     // planter foliage separately, leaving the teal shutters and blooms plain.
     const { color, surf } = models.cabin.attributes;
-    if (surf) for (let i = 0; i < color.count; i++) {
+    if (surf && !models.cabin.userData.atlas) for (let i = 0; i < color.count; i++) {
       if (color.getY(i) > color.getX(i) * 1.15 && color.getY(i) > color.getZ(i) * 1.45) surf.setX(i, SURF.leaf);
     }
     const map = models.cabin.userData.atlas;
-    const m = new THREE.Mesh(models.cabin, toon(0xffffff, map ? { map } : { vertexColors: true }));
+    const mat = toon(0xffffff, map ? { map, vertexColors: !!surf } : { vertexColors: true });
+    if (map && surf) surfMaterial(mat);
+    const m = new THREE.Mesh(models.cabin, mat);
     m.name = map ? "mn_cabin_painted" : "mn_cabin";
     m.castShadow = m.receiveShadow = true;
     house.add(m);
@@ -193,7 +196,11 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
 
   // v71：门口真的有一盏灯，夜里把门、台阶和前面的草照暖
   const porch = CLASSIC ? null : new THREE.PointLight(0xff9a45, 0, 4.2, 1.5);
-  if (porch) { porch.position.set(-0.3, 0.75, D / 2 + 0.55); house.add(porch); }
+  if (porch) {
+    if (paint) porch.position.set(-0.42, 0.562, 0.837);
+    else porch.position.set(-0.3, 0.75, D / 2 + 0.55);
+    house.add(porch);
+  }
   house.position.set(HOME.x, y0 - 0.02, HOME.z);
   house.rotation.y = HOME.rotY;
   house.scale.setScalar(HOME.s);
@@ -218,16 +225,17 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   const ladder = new THREE.Group();
   ladder.position.set(LADDER.x, 0, zBot);
   const planks = [];
-  const timber = (w, h, d, x, y, z, color, tilt = 0) => {
+  const timber = (w, h, d, x, y, z, color, tilt = 0, tread = false) => {
     const g = new THREE.BoxGeometry(w, h, d);
     const c = new THREE.Color(color), col = new Float32Array(3 * g.attributes.position.count);
     for (let i = 0; i < col.length; i += 3) c.toArray(col, i);
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    paint?.board(g, planks.length, tread);
     planks.push(g.rotateX(tilt).translate(x, y, z));
   };
   for (let i = 0; i < steps; i++) {
     const z = -(i + 0.5) * run / steps, y = (i + 1) * topY / steps;
-    timber(0.98, 0.075, run / steps + 0.035, 0, y - 0.038, z, i % 2 ? 0xd69759 : 0xe0a76b);
+    timber(0.98, 0.075, run / steps + 0.035, 0, y - 0.038, z, i % 2 ? 0xd69759 : 0xe0a76b, 0, true);
     timber(0.82, topY / steps, 0.055, 0, y - topY / steps / 2 - 0.04, z + 0.045, 0x996042);
   }
   for (const x of [-0.47, 0.47]) {
@@ -241,7 +249,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
         x, topY / 2 + y, -run / 2, y ? 0xd88c51 : 0x85442b, Math.atan2(topY, run));
     }
   }
-  const stair = new THREE.Mesh(tagSurf("ladder_stair", mergeGeometries(planks)), toon(0xffffff, { vertexColors: true }));
+  const stair = new THREE.Mesh(paint ? mergeGeometries(planks) : tagSurf("ladder_stair", mergeGeometries(planks)), toon(0xffffff, { vertexColors: true }));
   stair.castShadow = stair.receiveShadow = true;
   ladder.add(stair);
   root.add(ladder);
@@ -280,6 +288,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     const c = new THREE.Color(tint), a = new Float32Array(g.attributes.position.count * 3);
     for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
     g.setAttribute("color", new THREE.BufferAttribute(a, 3));
+    paint?.garden(g, geo.type, garden.length);
     garden.push(g.translate(x, heightAt(x, z) + y, z));
   }
   for (const [x, z, count] of [[-3.92, -5.94, 7], [-2.048, -6.947, 2], [-0.534, -6.755, 4]]) {
@@ -319,11 +328,12 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
       s.material.opacity = Math.sin(p * Math.PI) * 0.55;
     });
     lit += (want - lit) * Math.min(1, dt * 2);
+    if (paint) paint.windowLight.value = lit;
     winMat.emissiveIntensity = lit * 1.2;
     winMat.color.setHex(lit > 0.5 ? 0xffe2a0 : 0xffbf67);
     for (const g of windows) g.material.opacity = lit * 0.75;
     lanternGlow.material.opacity = lit * 0.85;
-    if (porch) porch.intensity = lit * 2.55;
+    if (porch) porch.intensity = lit * (paint ? 1.195 : 2.55);
     lanternBulb.material.color.setHex(lit > 0.5 ? 0xffe08a : 0xf3eee0);
   }
   // 地图 / 走路要避开的范围

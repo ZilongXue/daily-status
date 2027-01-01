@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=79";
-import { TREE, nearHome } from "./scale3d.js?v=79";
+import { cullStrips } from "./static3d.js?v=80";
+import { TREE, nearHome } from "./scale3d.js?v=80";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=79";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=80";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=79";
-import { cloudGeometry } from "./weather3d.js?v=79";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=79";
-import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=79";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=80";
+import { cloudGeometry } from "./weather3d.js?v=80";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=80";
+import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=80";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -169,7 +169,7 @@ export function makeIsland({ R0, H = 0, seed = 1, cliff = () => 0, wob = 0.14, s
 // 改成在像素里按"世界高度"算水平的岩层：一层一层颜色交替，每层底下一道暗缝、顶上一道亮边，边界带一点噪声起伏。
 // v71：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
 const ROCK = [0x908175, 0xb2a08b, 0x968477, 0xb49c89, 0x837b78].map((h) => new THREE.Color(h));
-function terrainMaterial(toon, snowU) {
+function terrainMaterial(toon, snowU, library = null) {
   const m = toon(0xffffff, { vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = snowU;
@@ -187,7 +187,7 @@ vec3 surfBump = vec3( 0.0 );
 {
   float rockK = smoothstep(0.7, 0.56, normalize(vWN).y) * smoothstep(${(SEA_Y + 0.12).toFixed(2)}, ${(SEA_Y + 0.3).toFixed(2)}, vWPos.y);
   if (rockK > 0.001) {
-    float b = (vWPos.y - ${SEA_Y.toFixed(2)}) / 0.27 + tn(vWPos.xz * 1.6) * 0.55 + tn(vWPos.xz * 5.0) * 0.12;
+    float b = (vWPos.y - ${SEA_Y.toFixed(2)}) / 0.27 + ${library ? "tn(vWPos.xz * .85) * .39 + tn(vWPos.xz * 4.) * .063" : "tn(vWPos.xz * 1.6) * 0.55 + tn(vWPos.xz * 5.0) * 0.12"};
     float band = floor(b), f = fract(b);
     int bi = int(mod(band, 5.0));
     vec3 rc = uRock[0];
@@ -195,8 +195,11 @@ vec3 surfBump = vec3( 0.0 );
     rc *= 0.93 + 0.12 * tn(vec2(vWPos.x * 4.0 + vWPos.z * 3.0, vWPos.y * 7.0));
     rc *= mix(0.74, 1.0, smoothstep(0.0, 0.1, f));   // 每层底下的暗缝
     rc = mix(rc, rc * 1.12, smoothstep(0.86, 0.95, f)); // 每层顶上的亮边
+    ${library ? `rc *= mix(vec3(.94,.96,1.034),vec3(1.08,1.035,.97),smoothstep(.08,.88,f));
+    rc *= 1.0-.11*(1.-smoothstep(.0,.17,f));` : ""}
     diffuseColor.rgb = mix(diffuseColor.rgb, rc, rockK);
   }
+  ${library ? library.ground : `
   #ifdef SURF_ON
   float green = smoothstep(0.02, 0.2, diffuseColor.g - diffuseColor.r);   // 草地细节轻一点，露土的地方重一点
   if (rockK > 0.5) { vec4 sD = surfDetail(vWPos, normalize(vWN), 0.0, 0.62); diffuseColor.rgb *= sD.a; surfBump = sD.rgb * 1.5; }
@@ -207,8 +210,10 @@ vec3 surfBump = vec3( 0.0 );
     surfBump = vec3(t.g - 0.502, 0.0, t.b - 0.502) * mix(2.2, 1.0, green);
   }
   #endif
+`}
 }
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
+    library?.terrain(sh);
     if (MOOD) { // 湿地面：露土的小路积一点水洼，草地只是暗一些
       bindWet(sh);
       sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `{
@@ -219,7 +224,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`
 #include <opaque_fragment>`);
     }
   };
-  m.customProgramCacheKey = () => "terrain-strata-v71" + MOOD;
+  m.customProgramCacheKey = () => "terrain-strata-v71" + MOOD + (library ? "|paint" : "");
   return m;
 }
 
@@ -242,7 +247,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const top = { material: { color: GRASS0.clone() } };
   const snowU = { value: 0 };
   updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
-  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU) });
+  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU, paint) });
   const ground = isl.mesh;
   cullStrips(ground);
   env.add(tag(ground, "ground"));
@@ -795,6 +800,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const grassMat = toon(0xffffff, { side: THREE.DoubleSide });
   const windU = { value: 0 };
   grassMat.onBeforeCompile = (sh) => {
+    paint?.velvet(sh);
     sh.uniforms.uWind = windU;
     sh.uniforms.uSnow = snowU;
     sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal = normalize(vNormal); // 正反面都朝上受光").replace("#include <color_fragment>",

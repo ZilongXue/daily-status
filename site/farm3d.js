@@ -9,6 +9,7 @@
 // 枯萎：作物用 morph target 做“蔫了”的姿势（低头、叶子耷拉、往一边歪），颜色也变灰黄，
 //       所以 setWilted 不增加网格数，切换时可以平滑过渡（需要每帧调用 root.userData.anim(t)）。
 import * as THREE from "three";
+import { paint } from "./look3d.js?v=80";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 /* ---------------------------------------------------------------- catalog */
@@ -562,7 +563,13 @@ export function buildFarmPlot({ cols = 3, rows = 2, cell = 0.6, toon, outlined }
   const add = (geo, color, line = 0.015) => {
     const key = `${color}|${line}`;
     if (!parts.has(key)) parts.set(key, { color, line, list: [] });
-    parts.get(key).list.push(prep(geo));
+    const list = parts.get(key).list;
+    prep(geo);
+    if (paint) {
+      if (color === WOOD || color === WOOD_DK || color === CREAM) paint.board(geo, list.length);
+      else if (color === SOIL || color === SOIL_DK || color === CLOD) paint.assign("soil", geo);
+    }
+    list.push(geo);
   };
   const W = cols * cell, D = rows * cell, T = 0.07, H = 0.14, soilY = 0.075;
   // 底土
@@ -617,7 +624,9 @@ export function buildFarmPlot({ cols = 3, rows = 2, cell = 0.6, toon, outlined }
 
   const root = new THREE.Group();
   for (const p of parts.values()) {
-    let m = new THREE.Mesh(mergeAll(p.list), toon(p.color));
+    const g = mergeAll(p.list);
+    if (g.attributes.surf) g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+    let m = new THREE.Mesh(g, toon(p.color, g.attributes.surf ? { vertexColors: true } : {}));
     if (p.line > 0) m = outlined(m, p.line);
     root.add(m);
   }

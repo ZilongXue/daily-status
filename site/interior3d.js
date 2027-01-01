@@ -3,7 +3,7 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=79";
+import { glowSprite } from "./home3d.js?v=80";
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",

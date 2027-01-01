@@ -8,9 +8,9 @@
 // 原物件不删：材质换成一个"不画"的材质，点击检测（raycast）照常能点到，代码里对它的引用也不会坏。
 // 标了 userData.dynamic 的物件（和它的子孙）一律跳过。
 import * as THREE from "three";
-import { cullStrips, staticShadow } from "./static3d.js?v=79";
+import { cullStrips, staticShadow } from "./static3d.js?v=80";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SUN_POS, SURF_OBC, surfMaterial } from "./look3d.js?v=79";
+import { SUN_POS, paint, SURF_OBC, surfMaterial } from "./look3d.js?v=80";
 
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
@@ -126,6 +126,7 @@ function prepSolid(src, matrix, color) {
     col[i * 3] = color.r * k[0]; col[i * 3 + 1] = color.g * k[1]; col[i * 3 + 2] = color.b * k[2];
   }
   g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  paint?.copyUV(src, g);
   g.setAttribute("surf", src.attributes.surf ? src.attributes.surf.clone() : new THREE.BufferAttribute(new Float32Array(n), 1)); // v71 材质细节（0 = 没有）
   return g;
 }

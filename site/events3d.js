@@ -1,4 +1,4 @@
-import { TREE } from "./scale3d.js?v=79";
+import { TREE } from "./scale3d.js?v=80";
 // 小岛随机事件的画面层：台风 / 偷东西的鹦鹉 / 流星雨 / 大退潮 / 鲸鱼路过，外加航海发现的三座远岛（樱花岛 / 雪岛 / 火山岛）。
 // 这里只管"看得见的东西 + 点击目标"，游戏逻辑由集成方（scene3d.js / social.js）负责。全部程序生成，没有外部素材。
 //
@@ -8,8 +8,8 @@ import { TREE } from "./scale3d.js?v=79";
 //   没有事件时：所有东西都从场景里摘掉（0 次绘制），update() 直接返回。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { POOL, ISLE_K as K } from "./island3d.js?v=79";
-import { HOME, glowSprite } from "./home3d.js?v=79";
+import { POOL, ISLE_K as K } from "./island3d.js?v=80";
+import { HOME, glowSprite } from "./home3d.js?v=80";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ISLE_SEA_Y = -0.85;

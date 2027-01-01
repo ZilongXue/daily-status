@@ -1,4 +1,5 @@
-import { HOME } from "./scale3d.js?v=79";
+import { paint } from "./look3d.js?v=80";
+import { HOME } from "./scale3d.js?v=80";
 // The valley floor doubles as the level building area. Elevations in world units.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
@@ -556,6 +557,7 @@ export function buildWater({ toon, outlined, models = null }) {
   }
   for(const [dx,dz,r] of [[-.56,.35,.17],[-.47,.48,.14],[-.38,.57,.1],[.62,.22,.18],[.58,.37,.13],[.41,.54,.088],[-.66,-.15,.22]]) {
     const stone=new THREE.Mesh(softRock(r,dx*52,.78),toon(dx>0?0xb1a397:0x8c897d,{vertexColors:true}));
+    paint?.assign("wet",stone.geometry);
     stone.position.set(POOL.x+dx,-.088,POOL.z+dz);
     g.add(stone);
   }
