@@ -9,7 +9,7 @@ const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine"
 export const ISLE_EXTRA = {
   sakura: ["sk3_shrine", "rk_a", "rk_b", "rk_c", "sk_pine", "sk_toro", "sk2_komainu", "sk2_azalea", "sk3_tree"],
   snow: ["rk_a", "rk_b", "rk_c", "sn_bush", "sn2_cabin", "sn2_chimney", "sn2_crate", "sn2_dala", "sn2_fir_0", "sn2_fir_1", "sn2_fir_2", "sn2_igloo", "sn2_ledge", "sn2_market", "sn2_rock", "sn2_roof_cabin", "sn2_roof_hut", "sn2_roof_shop", "sn2_step", "sn2_tomte"],
-  volcano: ["rk_a", "rk_b", "rk_c", "lv_a", "lv_b", "lv_c", "vo_torch", "vo2_bar", "vo2_bridge", "vo2_columns", "vo2_crown", "vo2_deck", "vo2_fern", "vo2_grill", "vo2_hibiscus", "vo2_log", "vo2_monstera", "vo2_museum", "vo2_palm", "vo2_rock_a", "vo2_rock_b", "vo2_rock_c", "vo2_screen"],
+  volcano: ["rk_a", "rk_b", "rk_c", "lv_a", "lv_b", "lv_c", "vo_torch", "vo3_bar", "vo3_fronds", "vo2_bridge", "vo2_columns", "vo2_deck", "vo2_fern", "vo2_grill", "vo2_hibiscus", "vo2_log", "vo2_monstera", "vo2_museum", "vo2_palm", "vo2_rock_a", "vo2_rock_b", "vo2_rock_c"],
 };
 export function loadIsleModels(v = "") { return loadModels(NAMES, v); }
 // Keep UVs, the embedded atlas and the paper material separate from the color-only batches.
@@ -31,6 +31,15 @@ async function loadTexturedModel(loader, url) {
 export async function loadModels(names, v = "") {
   const L = new GLTFLoader(), out = {};
   await Promise.all(names.map(async (n) => {
+    if (n === "vo3_fronds" || n === "vo3_bar") {
+      try {
+        const map = await new THREE.TextureLoader().loadAsync(`models/${n}.webp${v}`);
+        map.colorSpace = THREE.SRGBColorSpace;
+        map.anisotropy = 4;
+        out[n] = map;
+      } catch { /* Volcano uses solid geometry when an atlas is unavailable. */ }
+      return;
+    }
     if (n === "sk3_shrine") {
       try { out[n] = await loadTexturedModel(L, `models/${n}.glb${v}`); }
       catch (e) { console.warn("Using procedural shrine", e); }
