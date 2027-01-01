@@ -340,6 +340,8 @@ const fishThumb = (ids, silhouette) => (thumbQ = thumbQ.then(async () => {
 /* ------------------------------------------------------------ 日记 / 对方的动作 */
 function line(e, w) {
   const V = L.VISITORS, P = L.PETS;
+  if (e.item === "king:box") return `${w}在码头捞起一只漂流瓶，里面有一只旧信匣 💌`;
+  if (e.item === "king:niannian") return `${w}钓到了溪流之王「年年」，拿到第一片信 🌸`;
   if (e.kind === "cook") { if (e.item === "dark") return `${w}做出了一锅黑暗料理 🌑`; const r = L.RECIPES[e.item]; return r ? `${w}做了一道${r.name} ${r.emoji}` : ""; }
   if (e.kind === "hatch") { const p = P[e.item]; return p ? `${w}孵出了一只${p.name} ${p.emoji}${e.n === 3 ? "（闪光的！✨）" : ""}` : ""; }
   if (e.kind === "visit") { const v = V[e.item]; return v ? `${w}满足了${v.name}的心愿${e.n ? "，它决定搬到岛上住啦 🏡" : " 💝"}` : ""; }

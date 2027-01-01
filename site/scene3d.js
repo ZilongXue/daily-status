@@ -1334,8 +1334,10 @@ function lerpAngle(a, b, k) {
   return a + d * k;
 }
 
+let takeover = null; // v82 鱼王对决：借用这个 renderer 画自己的场景，小岛先停着
 function loop(now) {
   requestAnimationFrame(loop);
+  if (takeover) { if (document.hidden || now < nextAt - 2) return; nextAt = Math.max(nextAt + 1000 / 60, now - 1000 / 60); const d = (now - last) / 1000; last = now; qGrace = now + 1500; lastT = clock.getElapsedTime(); takeover(Math.min(0.05, d)); return; }
   if (!visible || document.hidden) return;
   // v37：以前"最多 45fps"是隔帧跳——60Hz 手机上实际只有 30fps、120Hz 上 40fps 还忽快忽慢。
   // 现在按 60fps 的节拍取帧：60Hz 屏每帧都画，120Hz 隔一帧画一次，90Hz 三帧画两帧（平均 60）。
@@ -1357,6 +1359,7 @@ function loop(now) {
   const dt = Math.min(0.1, t - lastT);
   lastT = t;
   if (warming) return; // 正在后台编新着色器：这几帧先不画
+  if (window.NEST_KINGS) window.NEST_KINGS.tick(t, dt); // v82：漂流瓶、香气、锦鲤池里的搭档
   if (life3d && life3d.inside()) { if (CLASSIC) lookSet.set(true); life3d.renderInside(t, dt); adapt(gap, now); return; } // 在小木屋里：只画室内
   const c0 = performance.now();
   animate(REDUCED ? 0 : t, dt);
@@ -1953,8 +1956,9 @@ const tapEvt = (detail) => dispatchEvent(new CustomEvent("nest:tap", { detail: {
 const FARM_AT = new THREE.Vector3(FARM.x, 0, FARM.z);
 FARM_AT.y = W.heightAt(FARM_AT.x, FARM_AT.z);
 function hotspots() {
-  if (isleNow) return isleNow.hotspots();
-  const L = [
+  const extra = window.NEST_KINGS ? window.NEST_KINGS.spots(isleNow ? isleNow.kind : "home") : []; // v82 鱼王剧情的交互点
+  if (isleNow) return [...extra, ...isleNow.hotspots()];
+  const L = [...extra,
     { id: "dock", at: DOCK.tip.clone().addScaledVector(DOCK.dir, -0.8), r: 1.1, label: "🎣 钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("sea") },
     { id: "boat", at: DOCK.tip.clone().addScaledVector(DOCK.dir, -1.67), r: 0.65, label: "⛵ 出海", use: () => tapEvt({ what: "boat" }) },
     { id: "pool", at: new THREE.Vector3(POOL.x, 0, POOL.z), r: POOL.r + 0.95, label: "🎣 水潭钓鱼", use: () => window.NEST_SOCIAL && window.NEST_SOCIAL.goFish("pool") },
@@ -2149,6 +2153,7 @@ window.NEST3D = {
   setKing: (k) => cast && cast.setKing(k),
   setPresence: (p) => { const was = JSON.stringify(presence); presence = { ...presence, ...p }; if (!presence[otherWho()]) remoteAt[otherWho()] = null; if (JSON.stringify(presence) !== was) { syncAway(); syncIsleOther(); } },
   spots: () => hotspots().map((h) => ({ id: h.id, x: h.at.x, y: h.at.y || 0, z: h.at.z })), // 测试用
+  takeover: (f) => { takeover = f; last = performance.now(); }, kit: () => ({ renderer, toon, glowSprite, world, isle: isleNow, DOCK, SEA_Y, nav, heightAt: W.heightAt }), goSpot: (id) => goToSpot(id), // v82 鱼王
   // 远方小岛（v20）
   goIsle, goHome, isle: () => (isleNow ? isleNow.kind : null), setWhere, where: () => ({ ...where }),
   setGathered: (k, list, duo) => { if (isleCache[k]) { isleCache[k].setGathered(list || []); isleCache[k].setDuo(duo || {}); } },
