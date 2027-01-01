@@ -8,7 +8,7 @@ const NAMES = ["tree_a", "tree_b", "tree_c", "tree_peach", "peach_trunk", "pine"
 // rk_* / lv_* 是"石头形状"：顶点色只是烘焙的 AO，岛上代码照旧上色再乘 AO
 export const ISLE_EXTRA = {
   sakura: ["sk3_shrine", "rk_a", "rk_b", "rk_c", "sk_pine", "sk_toro", "sk2_komainu", "sk2_azalea", "sk3_tree"],
-  snow: ["rk_a", "rk_b", "rk_c", "sn_bush", "sn2_cabin", "sn2_chimney", "sn2_crate", "sn2_dala", "sn2_fir_0", "sn2_fir_1", "sn2_fir_2", "sn2_igloo", "sn2_ledge", "sn2_market", "sn2_rock", "sn2_roof_cabin", "sn2_roof_hut", "sn2_roof_shop", "sn2_step", "sn2_tomte"],
+  snow: ["rk_a", "rk_b", "rk_c", "sn_bush", "sn3_lodge", "sn2_crate", "sn2_dala", "sn3_fir", "sn2_igloo", "sn2_ledge", "sn2_market", "sn2_rock", "sn2_roof_hut", "sn2_roof_shop", "sn2_step", "sn2_tomte"],
   volcano: ["rk_a", "rk_b", "rk_c", "lv_a", "lv_b", "lv_c", "vo_torch", "vo2_bar", "vo2_bridge", "vo2_columns", "vo2_crown", "vo2_deck", "vo2_fern", "vo2_grill", "vo2_hibiscus", "vo2_log", "vo2_monstera", "vo2_museum", "vo2_palm", "vo2_rock_a", "vo2_rock_b", "vo2_rock_c", "vo2_screen"],
 };
 export function loadIsleModels(v = "") { return loadModels(NAMES, v); }
@@ -31,17 +31,18 @@ async function loadTexturedModel(loader, url) {
 export async function loadModels(names, v = "") {
   const L = new GLTFLoader(), out = {};
   await Promise.all(names.map(async (n) => {
-    if (n === "sk3_shrine") {
+    if (n === "sk3_shrine" || n === "sn3_lodge") {
       try { out[n] = await loadTexturedModel(L, `models/${n}.glb${v}`); }
-      catch (e) { console.warn("Using procedural shrine", e); }
+      catch (e) { console.warn("Using procedural " + n, e); }
       return;
     }
-    if (n === "sk3_tree") {
+    if (n === "sk3_tree" || n === "sn3_fir") {
       try {
-        const atlas = await new THREE.TextureLoader().loadAsync(`models/sk3_tree.webp${v}`);
+        const atlas = await new THREE.TextureLoader().loadAsync(`models/${n}.webp${v}`);
         atlas.colorSpace = THREE.SRGBColorSpace;
         out[n] = atlas;
       } catch {
+        if (n === "sn3_fir") return;
         // Pay for the old meshes only when the cutout atlas fails to decode or load.
         Object.assign(out, await loadModels(["sk2_bloom", "sk2_crown", "sk2_bough", "sk2_trunk"], v));
       }
