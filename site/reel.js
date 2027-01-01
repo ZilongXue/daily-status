@@ -34,16 +34,21 @@
 
     let zp = 0.05, zv = 0, fp = 0.5, ft = 0.5, fv = 0, nextJump = 0.4, prog = R.start + (o.quick ? R.quickStart : 0);
     let t = 0, tin = 0, outAfterGrace = 0, last = performance.now(), wasIn = true;
+    // v72 顺滑：物理按 1/120 秒小步算、画面插值，用 transform 移动（以前改 bottom / height，每帧都要重新排版）
+    const DT = 1 / 120, track = el.querySelector(".reel-track");
+    let acc = 0, pz = zp, pf = fp, shown = prog, tilt = 0, H = track.clientHeight;
+    const measure = () => { H = track.clientHeight; };
+    addEventListener("resize", measure);
     return new Promise((resolve) => {
       function end(ok) {
-        running = false;
+        running = false; removeEventListener("resize", measure);
         removeEventListener("pointerup", up); removeEventListener("pointercancel", up); removeEventListener("keydown", kd); removeEventListener("keyup", ku);
         box.classList.add(ok ? "won" : "lost");
         setTimeout(() => el.remove(), ok ? 380 : 650);
         resolve({ ok, q: Math.max(0, Math.min(1, t ? tin / t : 0)), perfect: ok && outAfterGrace < 0.15 });
       }
-      function frame(now) {
-        const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt;
+      function sim(dt) {
+        t += dt;
         // 绿条：按住加速往上，松开往下掉，撞到两头就停
         zv += (hold ? 2.3 : -2.0) * dt; zv = Math.max(-1.3, Math.min(1.3, zv));
         zp += zv * dt;
@@ -57,14 +62,24 @@
         const inZ = fp >= zp && fp <= zp + zone;
         if (inZ) tin += dt; else if (t > 0.6) outAfterGrace += dt;
         prog += (inZ ? R.fill : -R.drain) * dt;
+        return inZ;
+      }
+      function frame(now) {
+        const real = Math.min(0.25, Math.max(0, (now - last) / 1000)); last = now; acc += real;
+        let inZ = wasIn, over = null;
+        while (acc >= DT && over === null) {
+          acc -= DT; pz = zp; pf = fp; inZ = sim(DT);
+          if (prog >= 1) over = true; else if (prog <= 0) over = false; else if (t >= R.maxSec) over = prog >= 0.5;
+        }
+        const a = acc / DT;
         if (inZ !== wasIn) { box.classList.toggle("out", !inZ); wasIn = inZ; }
-        zEl.style.bottom = zp * 100 + "%";
-        fEl.style.bottom = `calc(${fp * 100}% - 12px)`;
-        pEl.style.height = Math.max(0, Math.min(1, prog)) * 100 + "%";
-        pEl.style.background = prog > 0.66 ? "#5cc96b" : prog > 0.33 ? "#f2c14e" : "#ef6b5b";
-        if (prog >= 1) return end(true);
-        if (prog <= 0) return end(false);
-        if (t >= R.maxSec) return end(prog >= 0.5);
+        shown += (Math.max(0, Math.min(1, prog)) - shown) * (1 - Math.exp(-real * 18));
+        tilt += (Math.max(-25, Math.min(25, fv * 40)) - tilt) * (1 - Math.exp(-real * 12));
+        zEl.style.transform = `translate3d(0, ${-(pz + (zp - pz) * a) * H}px, 0)`;
+        fEl.style.transform = `translate3d(-50%, ${-(pf + (fp - pf) * a) * H}px, 0) rotate(${(-tilt).toFixed(1)}deg)`;
+        pEl.style.transform = `scaleY(${shown.toFixed(4)})`;
+        pEl.style.backgroundColor = `hsl(${Math.round(8 + 112 * Math.min(1, shown * 1.15))} 74% 60%)`;
+        if (over !== null) return end(over);
         requestAnimationFrame(frame);
       }
       requestAnimationFrame((n) => { last = n; frame(n); });

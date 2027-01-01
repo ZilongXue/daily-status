@@ -19,6 +19,7 @@ const srv = http.createServer((req, res) => {
   p.on("pageerror", (e) => console.log("page error:", e.message));
   await p.goto(`http://localhost:${port}/index.html?demo`);
   await p.waitForFunction(() => window.NEST3D && window.NEST3D.fishThumbs, null, { timeout: 120000 });
+  await p.evaluate(() => window.NEST3D.lifeReady); // 拍鱼的代码在 life3d 里，机器忙的时候要等一会儿
   await p.waitForTimeout(3000);
   const out = await p.evaluate(async (CELL) => {
     const ver = (performance.getEntriesByType("resource").map((e) => e.name).join(" ").match(/fishdata\.js\?v=(\d+)/) || [])[1];
@@ -35,6 +36,7 @@ const srv = http.createServer((req, res) => {
     }
     return { ids, cols, rows, ver, webp: cv.toDataURL("image/webp", 0.86) };
   }, CELL);
+  if (!out.ids.length) throw new Error("一条鱼都没拍到，图集没动");
   fs.writeFileSync(path.join(SITE, "fishatlas.webp"), Buffer.from(out.webp.split(",")[1], "base64"));
   fs.writeFileSync(path.join(SITE, "fishatlas.js"),
     `// 自动生成：node tools/fishatlas/build.js（别手改）。图鉴鱼图图集的索引，图在 fishatlas.webp。\n` +

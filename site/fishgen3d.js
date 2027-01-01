@@ -6,10 +6,10 @@
 //       每条鱼 ≤ 8 个 draw call（含描边）。材质按 toon 函数缓存在模块里，多条鱼共用。
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildCatch, CATCH, swim, shine } from "./fish3d.js?v=71";
-import { FISH } from "./fishdata.js?v=71";
-import { buildFishV2 } from "./fishv2.js?v=71";
-import { LOOKS } from "./fishlooks.js?v=71";
+import { buildCatch, CATCH, swim, shine } from "./fish3d.js?v=72";
+import { FISH } from "./fishdata.js?v=72";
+import { buildFishV2 } from "./fishv2.js?v=72";
+import { LOOKS } from "./fishlooks.js?v=72";
 
 /* ================================================================ 小工具 */
 const TAU = Math.PI * 2;
@@ -1471,7 +1471,7 @@ function keepGeos(deps) {
   return KEEP_GEOS;
 }
 // 释放一条临时造出来的鱼：几何体（共享的除外）+ 每个网格自己的材质（描边、老渔获每次新建的 toon 材质）；共享材质不动
-function disposeBuilt(root) {
+export function disposeBuilt(root) {
   root.traverse((n) => {
     if (n.isSprite) return;
     if (n.geometry && !(KEEP_GEOS && KEEP_GEOS.has(n.geometry))) n.geometry.dispose();
