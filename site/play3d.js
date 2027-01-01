@@ -1,3 +1,4 @@
+import { ACTOR } from "./scale3d.js?v=77";
 // 小游戏在 3D 场景里的部分：藏宝（挖坑、小旗、宝箱）、钓鱼大赛的计分牌、奖杯、默契罐。
 // 模型在 games3d.js；这里负责摆放、走过去挖、和服务器状态同步。
 import * as THREE from "three";
@@ -155,7 +156,7 @@ export function createPlay(ctx) {
     const arm = a.parts().arms[1];
     arm.add(shovel.root);
     shovel.root.position.set(0.02, -0.16, 0.06);
-    shovel.root.scale.setScalar(1 / a.scale);
+    shovel.root.scale.setScalar(ACTOR / a.scale);
     shovel.root.visible = true;
     digging = { arm, t0: T, dur: 1.4 };
     await wait(1.4);

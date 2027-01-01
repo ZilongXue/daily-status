@@ -1,3 +1,4 @@
+import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=77";
 // 能登岛的远方小岛（v20）：游戏模式里坐船过去，换一个场景，只画这座岛。
 //   地形和樱花树直接用天边那座小岛的模型（events3d.js 的 buildFarIsland）放大 3 倍，再加上码头、茶屋、采集点、钓点。
 //   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
@@ -87,7 +88,7 @@ export function createIsle(kind, ctx) {
     if (!ctx.buildVisitor || !at) return null;
     let v;
     try { v = ctx.buildVisitor(id, { toon, outlined }); } catch (e) { return null; }
-    v.root.scale.setScalar(1.7);
+    v.root.scale.setScalar(VISITOR);
     v.root.position.copy(at);
     v.root.rotation.y = Math.atan2(-at.x, 6 - at.z); // 大致朝着栈桥（镜头）方向
     v.root.traverse((o) => { o.userData.what = "islenpc"; o.userData.id = kindTag + ":" + id; });
@@ -155,7 +156,7 @@ export function createIsle(kind, ctx) {
   const PIER_MID = new THREE.Vector3(0, deckY, pierBase + 0.9);
   // 小船停在码头边
   const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
-  if (boat) { boat.root.scale.setScalar(2); boat.root.position.set(0.95, SEA_Y, pierBase + 1.2); boat.root.rotation.y = Math.PI; root.add(boat.root); }
+  if (boat) { boat.root.scale.setScalar(BOAT); boat.root.position.set(0.95, SEA_Y, pierBase + 1.2); boat.root.rotation.y = Math.PI; root.add(boat.root); }
 
   /* ---------------- 两个人一起做的地方：茶屋 / 雪人 / 温泉 */
   const DUO = new THREE.Vector3(C.duo.at[0], 0, C.duo.at[1]); DUO.y = heightAt(DUO.x, DUO.z);
@@ -227,7 +228,7 @@ export function createIsle(kind, ctx) {
     const S2 = mod.spots, heightAt = mod.heightAt;
     // 小船停在栈桥中段旁边
     const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
-    if (boat) { boat.root.scale.setScalar(2); boat.root.position.set(S2.pierMid.x + 0.95, SEA_Y, S2.pierMid.z + 0.3); boat.root.rotation.y = Math.PI; root.add(boat.root); }
+    if (boat) { boat.root.scale.setScalar(BOAT); boat.root.position.set(S2.pierMid.x + 0.95, SEA_Y, S2.pierMid.z + 0.3); boat.root.rotation.y = Math.PI; root.add(boat.root); }
     // 采集点：在几个好地方旁边找平坦、空着的地面
     const spotsList = Object.entries(S2).flatMap(([k, v]) => (k === "natives" ? Object.values(v) : Array.isArray(v) ? v : v && v.isVector3 ? [v] : [])).filter(Boolean);
     const okAt = (x, z) => {
@@ -438,16 +439,16 @@ export function createIsle(kind, ctx) {
     else if (!walking && cam) { tmp.subVectors(cam, r.position); r.rotation.y = lerpAngle(r.rotation.y, Math.atan2(tmp.x, tmp.z), 0.04); }
     if (nav.ready()) r.position.y += (nav.groundY(r.position.x, r.position.z) - r.position.y) * Math.min(1, dt * 14);
     const b = p.m.body;
-    if (b) { b.position.y = walking && !p.m.rig ? Math.abs(Math.sin(t * 11)) * 0.12 : 0; b.rotation.z = walking ? (p.m.rig ? 0 : Math.sin(t * 11) * 0.08) : Math.sin(t * 1.8) * 0.04; }
+    if (b) { b.position.y = walking && !p.m.rig ? Math.abs(Math.sin(t * 11 / ACTOR)) * 0.12 : 0; b.rotation.z = walking ? (p.m.rig ? 0 : Math.sin(t * 11 / ACTOR) * 0.08) : Math.sin(t * 1.8) * 0.04; }
     p.walking = walking;
   }
-  const headOf = (p) => { const h = p.m.head ? p.m.head.getWorldPosition(new THREE.Vector3()) : p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.9, 0)); return h.add(new THREE.Vector3(0, 0.25, 0)); };
+  const headOf = (p) => { const h = p.m.head ? p.m.head.getWorldPosition(new THREE.Vector3()) : p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.9, 0)); return h.add(new THREE.Vector3(0, 0.25 * ACTOR, 0)); };
 
   /* ---------------- 钓鱼：码头尽头，浮漂落在前面的海里 */
   // v72：和主岛一样有鱼竿、鱼线、浮漂和出水的鱼（以前只有一颗红球，咬钩时看不出动静，钓到了也看不见鱼）
   const BOB_AT = land.BOB_AT ? land.BOB_AT.clone() : PIER_TIP.clone().add(new THREE.Vector3(0, 0, 1.5)).setY(SEA_Y + 0.03);
   const rod = buildRod({ toon, outlined }), bob = buildBobber({ toon, outlined }), fline = buildLine(root), drops = buildDrops(root, dropTex());
-  bob.root.visible = false; bob.root.scale.setScalar(1.7); root.add(bob.root);
+  bob.root.visible = false; bob.root.scale.setScalar(1.7 * ACTOR); root.add(bob.root);
   const REST = 1.0, M = { ang: new Spring(REST, 8, 0.8), bend: new Spring(0, 24, 0.26), grow: new Spring(0, 11, 0.7), bob: new Spring3(8, 1), dip: new Spring(0, 11, 0.25), tilt: new Spring(0, 9, 0.35) };
   const F = { st: "off", at: 0, from: new THREE.Vector3(), rel: null, landed: false, it: null, flight: null };
   const tipP = new THREE.Vector3(), endP = new THREE.Vector3(), aimP = new THREE.Vector3();
@@ -494,8 +495,8 @@ export function createIsle(kind, ctx) {
     }
     const it = F.it = made || buildFish(result.catch, { toon, outlined });
     it.root.traverse((n) => { n.raycast = () => {}; });
-    const h = headOf(me), to = new THREE.Vector3(h.x, h.y + 0.55, h.z).lerp(new THREE.Vector3(BOB_AT.x, h.y + 0.3, BOB_AT.z), 0.3);
-    F.flight = catchFlight(it, { from: M.bob.x, to, water: BOB_AT.y, scale: 1.1 });
+    const h = headOf(me), to = new THREE.Vector3(h.x, h.y + 0.55 * ACTOR, h.z).lerp(new THREE.Vector3(BOB_AT.x, h.y + 0.3 * ACTOR, BOB_AT.z), 0.3);
+    F.flight = catchFlight(it, { from: M.bob.x, to, water: BOB_AT.y, scale: 1.1 * ACTOR });
     root.add(it.root); phase("reel");
     await waitS(1.05);
     dispatchEvent(new CustomEvent("nest:fish-reveal", { detail: { ...result, local: true, ...at } }));
@@ -509,10 +510,10 @@ export function createIsle(kind, ctx) {
   }
   function fishTick(t, dt, cam) {
     drops.update(dt, BOB_AT.y);
-    if (F.st === "off" || !rod.root.parent) { if (rod.root.parent) rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 / ctx.meScale); return; }
+    if (F.st === "off" || !rod.root.parent) { if (rod.root.parent) rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 * ACTOR / ctx.meScale); return; }
     const st = F.st, ct = t - F.at, water = BOB_AT.y;
     F.arm.rotation.z += (0.5 - F.arm.rotation.z) * (1 - Math.exp(-dt * 14)); F.arm.rotation.x += (-0.6 - F.arm.rotation.x) * (1 - Math.exp(-dt * 14));
-    rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 / ctx.meScale);
+    rod.root.scale.setScalar(Math.max(0.05, M.grow.to(1, dt)) * 0.95 * ACTOR / ctx.meScale);
     rod.root.updateWorldMatrix(true, true); root.worldToLocal(rod.tip.getWorldPosition(tipP));
     let a = REST, aw = 7, az = 0.8, load = 0.05, slack = 0.07, dip = 0, dw = 11, dz = 0.22, tilt = Math.sin(t * 1.3) * 0.08, line = true, spin = 0;
     if (st === "cast") {

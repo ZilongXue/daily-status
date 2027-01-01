@@ -20,7 +20,7 @@ export function createLoop3D(ctx) {
   let st = null;
 
   // ---------------------------------------------------------------- 出货箱：小屋门口右手边
-  const BIN = new THREE.Vector3(-0.05 * K, 0, -4.3 * K); // v49：跟着小屋，乘 ISLE_K
+  const BIN = new THREE.Vector3(0.47, 0, -6.47);
   const bin = new THREE.Group();
   {
     const wood = 0xc98f5a, dark = 0x8a5a33;
@@ -48,7 +48,7 @@ export function createLoop3D(ctx) {
   const binMark = sprite("🪙", 0.28); binMark.position.set(0, 0.72, 0); bin.add(binMark);
 
   // ---------------------------------------------------------------- 工坊：菜地后面一排（从镜头看在菜地上方），每种机器一台模型（多台标 ×n）
-  const MZ = -6.2 * K, SLOTS = [0.15, 0.6, 1.05, 1.5].map((x) => x * K); // v49：高台加深后往后挪、间距放宽
+  const MZ = -9.36, SLOTS = [1.52, 2.15, 2.78, 3.41]; // v49：高台加深后往后挪、间距放宽
   const shed = new THREE.Group();
   {
     // 小木招牌
@@ -60,7 +60,7 @@ export function createLoop3D(ctx) {
     const icon = textSprite("🛠", "#fff", 64); icon.scale.setScalar(0.17); icon.position.set(0, 0.46, 0.06); shed.add(icon);
   }
   shed.scale.setScalar(1.4);
-  put(shed, -0.35 * K, MZ - 0.05, 0.25);
+  put(shed, 0.94, MZ - 0.05, 0.25);
   tagAll(shed, "workshop");
   const MODELS = { jar: buildJar, smoker: buildSmoker, jam: buildJam, hive: buildHive };
   const mach = {};

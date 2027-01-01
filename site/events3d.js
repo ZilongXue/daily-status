@@ -1,3 +1,4 @@
+import { TREE } from "./scale3d.js?v=77";
 // 小岛随机事件的画面层：台风 / 偷东西的鹦鹉 / 流星雨 / 大退潮 / 鲸鱼路过，外加航海发现的三座远岛（樱花岛 / 雪岛 / 火山岛）。
 // 这里只管"看得见的东西 + 点击目标"，游戏逻辑由集成方（scene3d.js / social.js）负责。全部程序生成，没有外部素材。
 //
@@ -383,13 +384,13 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
     root.add(overlay);
 
     // 三个要加固的地方：小木屋正面窗户上一块被风吹得哐哐拍的松木板（窗板）、码头上盖着油布的木箱、规律树旁边盖着油布的柴堆
-    // 小木屋那个点的原点 = 窗户正前方的地面（房子坐标 (0.22, 0, 0.62)），朝向和房子一样
+    // 小木屋那个点的原点 = 窗户正前方的地面（房子坐标 (0.22 × width, 0, 0.81)），朝向和房子一样
     const homeY = heightAt(HOME.x, HOME.z) - 0.02;
-    const cottageP = new THREE.Vector3(0.22 * HOME.s, 0, 0.62 * HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, homeY, HOME.z));
+    const cottageP = new THREE.Vector3(0.22 * HOME.width * HOME.s, 0, 0.81 * HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, homeY, HOME.z));
     const dockP = DOCK.base.clone().addScaledVector(DIR, 1.45).addScaledVector(PERP, -0.08); dockP.y = 0.02;
     const treeP = new THREE.Vector3(2.62 * K, 0, -0.42 * K);
     const SPOTS = [
-      { name: "cottage", p: cottageP, ry: HOME.rotY, type: "plank", s: 1, tap: [0, 0.38, -0.12] },
+      { name: "cottage", p: cottageP, ry: HOME.rotY, type: "plank", s: 1, tap: [0, 0.48 * HOME.s, -0.35 * HOME.s] },
       { name: "dock", p: dockP, ry: DOCK_RY + 0.3, type: "tarp", tarp: 0x6aa9e9, s: 1.3, tap: [0, 0.2, 0] },
       { name: "tree", p: treeP, ry: 0.5, type: "tarp", tarp: 0xf2b84b, s: 1.3, tap: [0, 0.2, 0] },
     ];
@@ -398,7 +399,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
       part(new THREE.CapsuleGeometry(0.055, 0.12, 4, 8), SAND, [x, y + 0.04, z], [0, ry, Math.PI / 2], [1, 0.62, 1]),
       part(new THREE.SphereGeometry(0.022, 6, 4), SAND_DK, [x + Math.cos(ry) * 0.12, y + 0.05, z - Math.sin(ry) * 0.12]),
     ];
-    const WIN_Y = 0.48 * HOME.s, WIN_Z = (0.44 - 0.62) * HOME.s, WIN_W = 0.27 * HOME.s; // 窗户中心（在这个点的坐标里）
+    const WIN_Y = 0.48 * HOME.s, WIN_Z = (0.46 - 0.81) * HOME.s, WIN_W = 0.27 * HOME.width * HOME.s; // 窗户中心（在这个点的坐标里）
     const spots = SPOTS.map((S, i) => {
       const g = new THREE.Group();
       g.position.copy(S.p); g.rotation.y = S.ry;
@@ -431,7 +432,7 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
           ...[[-0.6, 0.6], [0.6, 0.6], [-0.6, -0.6], [0.6, -0.6]].map(([sx, sy]) => part(new THREE.SphereGeometry(0.012, 6, 4), 0x6b6b6b, [sx * WIN_W * 0.5, WIN_Y + sy * WIN_W * 0.38, WIN_Z + 0.065])),
           ...sandbag(-0.14, 0.02, 0.1), ...sandbag(0.12, 0.04, -0.15), ...sandbag(-0.01, 0.03, 0.05, 0.065),
         ]), 0.008);
-        markerY = 0.98;
+        markerY = WIN_Y + 0.52;
       } else {
         // 木箱（柴堆）+ 一角被风掀起来、呼啦啦拍的油布（铰点在后边）
         const crate = S.name === "tree"
@@ -610,10 +611,10 @@ export function createEvents({ scene, world, toon, outlined, heightAt, camera, S
 
     // 落脚点：规律树顶、小木屋屋脊、码头尽头的小灯笼
     const lanternLocal = new THREE.Vector3(0.3, 0, DOCK.tip.length() - DOCK.base.length() + 0.4).applyAxisAngle(new THREE.Vector3(0, 1, 0), DOCK_RY).add(DOCK.base);
-    const ridge = new THREE.Vector3(-0.22 * HOME.s, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, 0, HOME.z));
+    const ridge = new THREE.Vector3(-0.22 * HOME.width * HOME.s, 0, 0).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(new THREE.Vector3(HOME.x, 0, HOME.z));
     const PERCH = [
-      new THREE.Vector3(1.97 * K, 2.42, -1.25 * K),
-      new THREE.Vector3(ridge.x, heightAt(HOME.x, HOME.z) - 0.02 + 1.31 * HOME.s + 0.2, ridge.z),
+      new THREE.Vector3(1.97 * K, 2.42 * TREE, -1.25 * K),
+      new THREE.Vector3(ridge.x, heightAt(HOME.x, HOME.z) - 0.02 + 1.41 * HOME.s + 0.2, ridge.z),
       new THREE.Vector3(lanternLocal.x, 0.78, lanternLocal.z),
     ];
     const st = { mode: "fly", t0: 0, until: 0, from: new THREE.Vector3(), to: new THREE.Vector3(), ctrl: new THREE.Vector3(), perch: 0, hitT: -9, carry: null,

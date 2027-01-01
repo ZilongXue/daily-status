@@ -1436,7 +1436,7 @@
   // 俯视小地图：岛的轮廓 + 地标 + 挖过的坑（按冷热上色、标序号）+ 宝藏位置（藏的人一直看得到；结束后大家都看得到）
   // 下面 = 小岛正面（码头那边），和默认镜头一致
   const MAP_K = 1.55; // v26 扩岛 / v49 再扩（和 island3d.js 的 ISLE_K 一致）
-  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🏡", -0.6, -4.65], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]].map(([e, x, z]) => [e, x * MAP_K, z * MAP_K]);
+  const MAP_MARKS = [["🌳", 1.95, -1.25], ["🛏", -1.55, -0.85], ["🌊", -1.25, -3.2], ["🪵", 0.62, 3.3], ["🎰", 2.95, 1.75]].map(([e, x, z]) => [e, x * MAP_K, z * MAP_K]);
   const BAND_COL = { hot: "#ef5a3c", warm: "#f2a531", cool: "#5aa0e6", cold: "#5468c4", found: "#e0b000" };
   function huntMap(h) {
     const M = window.NEST3D && window.NEST3D.mapInfo;
@@ -1447,7 +1447,7 @@
     s += `<polygon points="${pts(M.COAST)}" fill="#f6e0ab" stroke="#e4c88a" stroke-width=".08"/>`;
     s += `<polygon points="${pts(M.MEADOW)}" fill="#a6dc84"/><polygon points="${pts(M.UPPER)}" fill="#7fc46a" stroke="#b08a6e" stroke-width=".12"/>`;
     s += `<polyline points="${pts(M.RIVER)}" fill="none" stroke="#7cc8f0" stroke-width=".32" stroke-linecap="round"/>`;
-    for (const [e, x, z] of MAP_MARKS) s += `<text x="${x}" y="${z}" font-size=".72" text-anchor="middle" dominant-baseline="central" opacity=".85">${e}</text>`;
+    for (const [e, x, z] of [...MAP_MARKS, ["🏡", M.HOME.x, M.HOME.z]]) s += `<text x="${x}" y="${z}" font-size=".72" text-anchor="middle" dominant-baseline="central" opacity=".85">${e}</text>`;
     h.digs.forEach((d, i) => {
       s += `<circle cx="${d.x}" cy="${d.z}" r=".3" fill="${BAND_COL[d.band] || "#999"}" stroke="#fff" stroke-width=".07"/>`;
       s += `<text x="${d.x}" y="${d.z + 0.02}" font-size=".34" font-weight="800" fill="#fff" text-anchor="middle" dominant-baseline="central">${i + 1}</text>`;

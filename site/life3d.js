@@ -1,3 +1,4 @@
+import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=77";
 // 小岛生活（v15）的 3D 一侧：孵出来的宠物在岛上溜达、来访的岛民站在码头边、出海的小船、突发事件、远方的小岛、小木屋室内。
 // 状态全部来自 life-ui.js 拉到的 /life（setState），这里只负责摆出来、动起来、被点到时派发 "nest:tap"。
 import * as THREE from "three";
@@ -10,7 +11,7 @@ import { ISLE_K as K } from "./island3d.js?v=77";
 import { PETS_ON_ISLAND, GOODS } from "./lifedata.js?v=77";
 
 const V3 = () => new THREE.Vector3();
-const PET_S = 2.2, VIS_S = 1.7, BOAT_S = 2; // 模型是按 1 倍做的；角色实际约 1.0 高（小猫），宠物到它一半、岛民和它差不多
+const PET_S = 2.2 * ACTOR, VIS_S = VISITOR, BOAT_S = BOAT; // 模型是按 1 倍做的；角色实际约 1.0 高（小猫），宠物到它一半、岛民和它差不多
 
 export function createLife3D(ctx) {
   const { scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite } = ctx;
@@ -23,7 +24,7 @@ export function createLife3D(ctx) {
   // ---------------------------------------------------------------- 码头边的位置
   const dir = DOCK.dir.clone().setY(0).normalize();
   const perp = new THREE.Vector3(-dir.z, 0, dir.x);
-  const boatHome = DOCK.base.clone().setLength(4.5 * K).addScaledVector(perp, 0.95).setY(SEA_Y); // 停在码头中段旁边（镜头里看得到）
+  const boatHome = DOCK.tip.clone().addScaledVector(dir, -0.28).addScaledVector(perp, 0.95).setY(SEA_Y); // 泊在码头末端的水上
   const boatAway = DOCK.tip.clone().addScaledVector(dir, 9).addScaledVector(perp, 2).setY(SEA_Y);
   const visitorSpots = [-1, 0, 1].map((i) => walkable(DOCK.base.clone().multiplyScalar(0.72).addScaledVector(perp, i * 0.8)));
 
@@ -35,7 +36,7 @@ export function createLife3D(ctx) {
   tagAll(boat.root, "boat", "boat");
   root.add(boat.root);
   const boatMark = textSprite ? textSprite("📦", "#fff", 48) : null;
-  if (boatMark) { boatMark.scale.setScalar(0.4 / BOAT_S); boatMark.position.set(0, 0.62, 0); boatMark.visible = false; boat.root.add(boatMark); }
+  if (boatMark) { boatMark.scale.setScalar(0.4 * ACTOR / BOAT_S); boatMark.position.set(0, 0.62, 0); boatMark.visible = false; boat.root.add(boatMark); }
   let boatT = 0, boatState = "home", boatFrom = boatHome.clone(), boatTo = boatHome.clone(), sailK = 0;
 
   // ---------------------------------------------------------------- 宠物 / 岛民
@@ -64,7 +65,7 @@ export function createLife3D(ctx) {
       tagAll(o.root, "lifepet", p.id);
       o.root.position.copy(randomSpot());
       root.add(o.root);
-      pets.set(p.id, { o, target: o.root.position.clone(), wait: Math.random() * 3, state: "idle", sp: 0.28 + Math.random() * 0.12, happy: 0 });
+      pets.set(p.id, { o, target: o.root.position.clone(), wait: Math.random() * 3, state: "idle", sp: (0.28 + Math.random() * 0.12) * ACTOR, happy: 0 });
     }
   }
   function syncVisitors(list, residents) {
@@ -80,7 +81,7 @@ export function createLife3D(ctx) {
         tagAll(o.root, "visitor", id);
         root.add(o.root);
         const mark = textSprite ? textSprite("❗", "#fff", 48) : null;
-        if (mark) { mark.scale.setScalar(0.3 / VIS_S); mark.position.y = (o.root.userData.headY || 0.5) + 0.18; o.root.add(mark); tagAll(mark, "visitor", id); }
+        if (mark) { mark.scale.setScalar(0.3 * ACTOR / VIS_S); mark.position.y = (o.root.userData.headY || 0.5) + 0.18; o.root.add(mark); tagAll(mark, "visitor", id); }
         x = { o, mark, state: "idle", target: null, wait: 0, happyT: -9 };
         o.root.position.copy(w.resident ? randomSpot(2.2 * K) : boatHome.clone().addScaledVector(dir, -0.6).setY(0));
         if (!w.resident) x.target = w.spot.clone(); // 从码头走过来
@@ -189,7 +190,7 @@ export function createLife3D(ctx) {
       if (x.target) {
         tmp.subVectors(x.target, pos); tmp.y = 0;
         const d = tmp.length();
-        if (d > 0.04) { pos.addScaledVector(tmp.normalize(), Math.min(d, dt * 0.45)); o.root.rotation.y = Math.atan2(tmp.x, tmp.z); o.update(t, dt, "walk"); pos.y = Math.max(0, W.heightAt(pos.x, pos.z)); continue; }
+        if (d > 0.04) { pos.addScaledVector(tmp.normalize(), Math.min(d, dt * 0.45 * ACTOR)); o.root.rotation.y = Math.atan2(tmp.x, tmp.z); o.update(t, dt, "walk"); pos.y = Math.max(0, W.heightAt(pos.x, pos.z)); continue; }
         x.target = null; x.wait = 3 + Math.random() * 6;
       }
       if (x.resident) { x.wait -= dt; if (x.wait <= 0) x.target = randomSpot(2.4 * K); }
