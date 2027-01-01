@@ -1,6 +1,6 @@
-// 火山岛 2.0：热带火山岛 —— 后面一座冒烟的大火山（火山口发红光 + 一条熔岩河顺着右边山坡流下来、拐个弯流进海里，入海处冒白汽）、
+// 火山岛 3.0：热带火山岛 —— 后面一座冒烟的大火山（火山口发红光 + 一条熔岩河顺着右边山坡流下来、拐个弯流进海里，入海处冒白汽）、
 // 左边的岩石温泉（卡皮巴拉泡澡）、中间的熔岩烧烤、右边的恐龙化石挖掘场 + 小化石馆（骨架一块块拼起来）、码头边的提基小铺、
-// 熔岩河对岸的火山观景台、黑沙滩、椰子树、龟背竹、扶桑花。全部程序生成，没有外部素材。
+// 熔岩河对岸的火山观景台、黑沙滩、椰子树、龟背竹、扶桑花。纹理由 tools/blender/volcano_r2.py 生成。
 //
 // 做法和樱花岛（sakura3d.js）一样：不动的东西"烤"成顶点色、按（描边粗细 × 能不能点）合并成十几个大网格；
 // 会动的（火山烟、火把火苗、泡在温泉里的柚子）用 InstancedMesh；蒸汽 / 光晕 / 火星用 Points（蒸汽在着色器里自己飘，CPU 不用管）。
@@ -318,19 +318,51 @@ function makeLine(poly, far = 2.5) {
 
 /* ================================================================ 布局（岛自己的坐标；+z 朝默认镜头，码头在正前方） */
 // 火山：中心、火山口边的高度、火山口半径（里面是熔岩池）、山脚半径
-const VO = { x: 0.1, z: -4.65, H: 3.35, rim: 0.95, cr: 0.6, rb: 3.35 };
+const VO = { x: 0.1, z: -4.65, H: 4.06, rim: 0.95, cr: 0.6, rb: 3.35 };
 const POOL_Y = VO.H - 0.44; // 火山口里熔岩池的高度
 // 海岸线：前面是宽宽的黑沙滩（码头在 x≈0.35），右后方熔岩入海的地方鼓出一块新生的熔岩三角洲
-const COAST = [[0.4, 5.2], [2.2, 5.05], [3.9, 4.5], [5.2, 3.3], [5.95, 1.6], [6.25, -0.2], [6.3, -1.9], [6.5, -3.1], [5.95, -4.3], [5.0, -5.4], [3.6, -6.4], [1.9, -7.0],
-  [0.0, -7.15], [-2.0, -6.95], [-3.8, -6.2], [-5.1, -4.9], [-5.9, -3.2], [-6.25, -1.3], [-6.15, 0.7], [-5.7, 2.5], [-4.75, 3.9], [-3.2, 4.75], [-1.4, 5.1]];
+const COAST = [
+  [0.4, 5.2],
+  [1.97, 5.08],
+  [3.07, 4.47],
+  [4.23, 4.57],
+  [4.86, 4.06],
+  [5.08, 3.35],
+  [5.85, 2.38],
+  [5.92, 1.36],
+  [6.52, 0.22],
+  [6.2, -1.19],
+  [6.5, -3.1],
+  [5.95, -4.3],
+  [5, -5.4],
+  [3.6, -6.4],
+  [1.9, -7],
+  [0, -7.15],
+  [-2, -6.95],
+  [-3.8, -6.2],
+  [-5.1, -4.9],
+  [-5.9, -3.2],
+  [-6.25, -1.3],
+  [-5.98, 0.55],
+  [-6.04, 1.97],
+  [-5.46, 2.92],
+  [-4.62, 4.32],
+  [-4.1, 4.71],
+  [-3.36, 4.47],
+  [-2.58, 4.42],
+  [-1.21, 5.17],
+];
+const cove = (x, z) => smooth(-4.94, -3.97, x) * smooth(-0.68, -1.88, x) * smooth(1.44, 3.18, z);
 // 熔岩河：从火山口右前方的缺口流出来，顺着山坡冲下来，到山脚往右拐，弯弯曲曲流进右后方的海里
-const LAVA = [[0.55, -4.05], [0.95, -3.6], [1.45, -3.0], [2.0, -2.55], [2.7, -2.3], [3.45, -2.4], [4.15, -2.72], [4.85, -3.0], [5.6, -3.15], [6.35, -3.25], [7.1, -3.35]];
+const LAVA = [[0.22, -4.07], [0.42, -3.56], [0.58, -2.96], [1.1, -2.28], [1.93, -2.06], [2.7, -2.24], [3.45, -2.4], [4.15, -2.72], [4.85, -3.0], [5.6, -3.15], [6.35, -3.25], [7.1, -3.35]];
+// Shared by the terrain cut, molten surface, crust and navigation.
+const flowWidth = (s, k) => lerp(.32, .35, k) + .22 * Math.exp(-(((s - 1.21) / .52) ** 2)) + .31 * Math.exp(-(((s - 2.75) / .7) ** 2));
 const LAVA_A = Math.atan2(LAVA[0][1] - VO.z, LAVA[0][0] - VO.x); // 缺口的方向
 const SPRING = { x: -3.8, z: -1.4, a: 1.05, b: 0.74, rot: 0.15 }; // 温泉（椭圆，绕 y 转一点）
 const GRILL = { x: -0.6, z: -0.3, rot: 0.05 }; // 熔岩烧烤
 const DIG = { x: 3.15, z: -0.5, rot: 0.06, hw: 0.78, hd: 0.5 }; // 化石挖掘坑（圆角长方形）
 const MUS = { x: 5.12, z: 0.45, rot: -0.2, w: 1.62, d: 1.0 }; // 化石馆展台
-const SHOP = { x: 1.65, z: 2.72, rot: -0.3, s: 0.85 }; // 提基小铺（柜台朝码头那边，整体缩小一点免得挡住后面）
+const SHOP = { x: 1.99, z: 2.48, rot: -0.3, s: 1.04 }; // 提基小铺（柜台朝码头那边）
 const PIER = { x: 0.35, half: 0.36, z1: 7.5 };
 const LOOK = { x: 4.35, z: -4.15 }; // 熔岩河对岸的火山观景台
 const PHOTO = { x: -2.6, z: 3.1 }; // 沙滩上的拍照框
@@ -368,11 +400,17 @@ function makeTerrain(SY) {
     if (r > VO.rim) h += 0.07 * fbm(x * 1.4 + 3, z * 1.4) * smooth(VO.rb, VO.rb - 0.8, r) * smooth(VO.rim, VO.rim + 0.5, r);
     return h;
   }
-  // 平地 + 沙滩
+  // A continuous apron from the foot of the cone down to the tide line.
   function baseH(x, z, dC) {
-    const bw = 0.75 + 0.6 * smooth(1.5, 4.0, z); // 前面沙滩宽，两边窄
     if (dC > 0) return SY - Math.min(1.4, 0.45 * dC + 0.35 * dC * dC);
-    return SY + (0 - SY) * smooth(0, bw, -dC) + 0.035 * fbm(x * 0.6 + 2, z * 0.6) * smooth(bw * 0.5, bw + 0.6, -dC);
+    const bay = cove(x, z);
+    const width = 0.78 + 0.75 * smooth(1.7, 0.6, Math.abs(x - 0.35)) * smooth(3, 4, z);
+    const rise = 0.41 * smooth(3.6, -2.82, z) * smooth(-3.1, -0.5, x) + 0.42 * smooth(-3.22, -4.22, z);
+    const slope = rise - 0.12 * smooth(1.4, 4.9, z);
+    const land = lerp(SY, slope + 0.035 * fbm(x * 0.6 + 2, z * 0.6), smooth(0, width, -dC));
+    // The beach has a long, shallow intertidal slope and a rounded berm.
+    const beach = SY + 0.84 * (1 - (1 - clamp01(-dC / 3)) ** 1.48);
+    return lerp(land, beach, bay);
   }
   function landH(x, z) {
     const dC = coastSD(x, z);
@@ -389,7 +427,7 @@ function makeTerrain(SY) {
     for (let i = 0; i < NSMP; i++) {
       const p = lava.at(i * 0.05), ch = coneH(p.x, p.z), kc = smooth(0.12, 0.55, ch);
       lavaK[i] = kc;
-      const y = landH(p.x, p.z) - lerp(0.16, 0.08, kc);
+      const y = lerp(POOL_Y,landH(p.x, p.z) - lerp(0.13, 0.04, kc),smooth(.23,.54,i*.05));
       run = Math.min(run, y);
       lavaY[i] = Math.max(SY + 0.025, run);
     }
@@ -409,22 +447,29 @@ function makeTerrain(SY) {
     const lx = dx * c - dz * s, lz = dx * s + dz * c;
     return (Math.hypot(lx / SPRING.a, lz / SPRING.b) - 1 - springWob(Math.atan2(lz, lx))) * Math.min(SPRING.a, SPRING.b);
   };
+  // A level excavation floor keeps the partially exposed bones at the surface.
+  const digLevel = landH(DIG.x, DIG.z);
   function carve(x, z, h) {
     const dS = springSD(x, z);
     if (dS < 0.14) h = Math.min(h, -0.4 + (h + 0.4) * smooth(-0.3, 0.14, dS));
     const dP = pitSD(x, z);
+    if (dP < 0.38) h = lerp(digLevel, h, smooth(0, 0.38, dP));
     if (dP < 0.04) h -= (0.3 + 0.03 * vnoise(x * 6, z * 6)) * (1 - smooth(-0.1, 0.04, dP));
     const L = lava(x, z);
     if (L.d < 0.85) {
       const kc = lavaAt(L.s).kc;
-      h -= lerp(0.34, 0.22, kc) * (1 - smooth(lerp(0.16, 0.08, kc), lerp(0.42, 0.3, kc), L.d));
+      const w = flowWidth(L.s,kc);
+      h -= .38 * (1 - smooth(w-.08,w+.13,L.d));
       h += (1 - kc) * 0.07 * smooth(0.36, 0.5, L.d) * (1 - smooth(0.55, 0.85, L.d)); // 熔岩冷下来堆成的"堤"
     }
     return h;
   }
   const heightAt = (x, z) => carve(x, z, landH(x, z));
-  const waterAt = (x, z) => springSD(x, z) < 0.12 || lava(x, z).d < 0.42 || coneInfo(x, z).r < VO.rim + 0.1;
-  return { coastSD, coastPoly, lava, lavaAt, pathLines, coneInfo, coneH, landH, heightAt, waterAt, springSD, springWob, pitSD };
+  const waterAt = (x, z) => {
+    const { d, s } = lava(x, z);
+    return springSD(x, z) < 0.12 || d < flowWidth(s, lavaAt(s).kc) + .08 || coneInfo(x, z).r < VO.rim + 0.1;
+  };
+  return { coastSD, coastPoly, lava, lavaAt, pathLines, coneInfo, coneH, landH, heightAt, waterAt, springSD, springWob, pitSD, digLevel };
 }
 
 // 火山外壳：沿等高线放样。每层有坚硬的岩帽、内缩的风化面，向下逐渐分岔成冲沟。
@@ -469,9 +514,9 @@ function basaltCone(T) {
       const rad = r * k + relief * fade * smooth(0.5, 1, r);
       const x = VO.x + dx * rad, z = VO.z + dz * rad;
       const { d, s } = T.lava(x, z), la = T.lavaAt(s);
-      const w = lerp(0.3, 0.2, la.kc) + 0.06 * Math.sin(s * 3.1);
+      const w = flowWidth(s, la.kc) + 0.06 * Math.sin(s * 3.1);
       const bank = smooth(w - 0.055, w + 0.16, d);
-      let y = h + (rim * smooth(1.47, 0.9, r) + strata * smooth(0.94, 1.46, r)) * smooth(0.65, 0.85, r);
+      let y = h * VO.H / 3.35 + (rim * smooth(1.47, 0.9, r) + strata * smooth(0.94, 1.46, r)) * smooth(0.65, 0.85, r);
       if (fade < 1) y = lerp(T.heightAt(x, z), y, fade) + 0.065 * smooth(2.4, 2.6, r) - 0.24 * smooth(2.68, 2.86, r);
       if (bank < 1 && r > 0.65) y = lerp(la.y - 0.09, y, bank);
       const tone = 1 - 0.39 * gully - 0.06 * fissure;
@@ -495,7 +540,7 @@ function basaltCone(T) {
       const len = 0.115 + random() * 0.23, size = 0.078 + random() * 0.109;
       for (const u of [0, 0.16, 0.79, 1]) {
         const at = s + len * u, p = T.lava.at(at), { y, kc } = T.lavaAt(at);
-        const w = lerp(0.3, 0.2, kc) + 0.06 * Math.sin(at * 3.1);
+        const w = flowWidth(at, kc) + 0.06 * Math.sin(at * 3.1);
         const lip = w - 0.058 + 0.057 * random(), b = u === 0 || u === 1 ? 0.39 : 1;
         const row = [[lip, -0.16, 0xc84022], [lip, 0.029, 0x9a3825], [lip + 0.046, size * b, 0x4d3542],
           [w + 0.107, size * b + 0.028, 0x6b5560], [w + 0.15, -0.13, 0x3d3341]];
@@ -716,7 +761,7 @@ function lavaRiverMat(U) {
     fragmentShader: `varying vec2 vUv; varying float vHot; ${LAVA_COMMON}
       void main(){
         float hot = clamp(vHot, 0.0, 1.0), cool = clamp(-vHot, 0.0, 1.0);
-        vec2 p = vec2(vUv.x * 2.8, vUv.y * 3.4 - uT * mix(0.2, 1.1, hot));
+        vec2 p = vec2(vUv.x * 5.0, vUv.y * 5.1 - uT * mix(0.2, 1.1, hot));
         vec3 cc = cells(p);
         float side = abs(vUv.x - 0.5) * 2.0;
         float h = hot * (1.0 - 0.5 * smoothstep(0.5, 1.0, side));
@@ -749,16 +794,20 @@ function lavaPoolMat(U) {
 function springMat(U, cx, cz) {
   return new THREE.ShaderMaterial({
     uniforms: U, transparent: true, depthWrite: false,
-    vertexShader: "attribute float aEdge; varying float vE; varying vec2 vP; void main(){ vE = aEdge; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
+    vertexShader: "attribute float aEdge; varying float vE; varying vec2 vP; void main(){ vE = aEdge; vP = aEdge>1.1 ? position.xy : position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
     fragmentShader: `varying float vE; varying vec2 vP; uniform float uT; uniform float uNight; ${NIGHT_TINT}
       float ring(vec2 c, float sp, float ph){ float r = length(vP - c); return step(0.86, fract(r * 3.4 - uT * sp + ph)) * (1.0 - smoothstep(0.1, 0.5, r)); }
       void main(){
-        vec3 c = mix(vec3(0.7, 0.93, 0.89), vec3(0.45, 0.82, 0.82), smoothstep(0.0, 1.0, vE));
+        vec3 c = mix(vec3(0.7, 0.93, 0.89), vec3(0.11, 0.78, 0.81), smoothstep(0.0, 1.0, vE));
         float sh = sin(vP.x * 6.5 + uT * 0.9) * sin(vP.y * 5.5 - uT * 0.7);
         c = mix(c, vec3(0.86, 0.99, 0.96), step(0.72, sh) * 0.45 * vE);
         float rr = ring(vec2(${(cx + 0.35).toFixed(2)}, ${(cz - 0.1).toFixed(2)}), 0.45, 0.0) + ring(vec2(${(cx - 0.4).toFixed(2)}, ${(cz + 0.12).toFixed(2)}), 0.38, 0.5);
         c = mix(c, vec3(0.95, 1.0, 1.0), clamp(rr, 0.0, 1.0) * 0.4 * vE);
         c = mix(c, vec3(1.0), (1.0 - smoothstep(0.0, 0.2, vE)) * 0.8);
+        if(vE>1.1) {
+          float streak=sin(vP.x*57.0+sin(vP.y*7.0+uT*4.0)*.4);
+          c=mix(vec3(.09,.66,.83),vec3(.87,1.,1.),smoothstep(.05,.94,streak)*.62+vE-1.25);
+        }
         gl_FragColor = vec4(c * mix(vec3(1.0), vec3(0.42, 0.56, 0.68), uNight) + vec3(0.05, 0.12, 0.11) * uNight * vE, mix(0.97, 0.88, vE));
       }`,
   });
@@ -861,17 +910,6 @@ function tikiFace(P, list, x, y, z, w = 0.2, h = 0.26, col = 0x3fa7a0, ry = 0) {
   Q(new THREE.BoxGeometry(w * 0.7, h * 0.2, 0.04), 0x2a1d18, [0, -h * 0.33, 0.045]); // 嘴
   for (let i = -2; i <= 2; i++) Q(new THREE.BoxGeometry(w * 0.09, h * 0.07, 0.03), 0xfaf3e0, [i * w * 0.13, -h * 0.27, 0.06]);
 }
-// 竹篱笆（一根根竖着的竹竿挤在一起，温泉后面挡着）：沿着 (ax, az) → (bx, bz)
-function screenParts(list, ax, az, bx, bz, yOf, h = 0.85) {
-  const L = Math.hypot(bx - ax, bz - az), ry = Math.atan2(-(bz - az), bx - ax);
-  const P = at(ax, 0, az, ry);
-  const Y = (u) => lerp(yOf(ax, az), yOf(bx, bz), u / L);
-  const n = Math.max(3, Math.round(L / 0.068));
-  for (let i = 0; i <= n; i++) { const u = (i / n) * L, hh = h * (0.92 + 0.08 * ((i * 7) % 3) / 2); P(list, new THREE.CylinderGeometry(0.031, 0.033, hh, 6), i % 3 ? COL.bamboo : 0xbdb068, [u, Y(u) + hh / 2, 0]); }
-  for (const hy of [0.22, 0.62]) P(list, new THREE.CylinderGeometry(0.02, 0.02, L + 0.05, 5), 0x8a6440, [L / 2, (Y(0) + Y(L)) / 2 + hy * h, 0.04], [0, 0, Math.PI / 2 + Math.atan2(Y(L) - Y(0), L)]);
-  for (let i = 0; i <= 2; i++) { const u = (i / 2) * L; P(list, new THREE.CylinderGeometry(0.045, 0.05, h + 0.1, 7), COL.woodD, [u, Y(u) + (h + 0.1) / 2, -0.03]); }
-}
-// 小化石（菊石：石片 + 螺旋纹）
 function ammoniteParts(P, list, x, y, z, s = 1, ry = 0) {
   P(list, new THREE.BoxGeometry(0.13 * s, 0.035 * s, 0.1 * s), 0x8a6440, [x, y + 0.0175 * s, z], ry);
   P(list, new THREE.CylinderGeometry(0.06 * s, 0.065 * s, 0.03 * s, 9), 0xd9ccb0, [x, y + 0.08 * s, z], [Math.PI / 2 - 0.25, ry, 0]);
@@ -1023,7 +1061,7 @@ function skeletonParts(P, list, species, have) {
 
 /* ================================================================ 主函数 */
 export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
-  if (models) SHAPES = models;
+  SHAPES = models;
   const SY = SEA_Y;
   const T = makeTerrain(SY);
   const { heightAt, landH, waterAt } = T;
@@ -1044,6 +1082,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const hotGlow = (x, y, z, size, color = 0xff6a20) => hots.push({ x, y, z, size, color });
   const flames = []; // 火把火苗的位置
   const steam = []; // 蒸汽发射点 { x, y, z, n, grp, h, spread, size, spd }
+  const tagged = [];
   const BK = {};
   const L = (name) => (BK[name] ||= []);
   const sculpt = models?.vo2_columns;
@@ -1101,6 +1140,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     }
     geo.computeVertexNormals();
     const col = new Float32Array(nx * nz * 3), glw = new Float32Array(nx * nz), c = new THREE.Color(), c2 = new THREE.Color();
+    const wetSand = new THREE.Color(0x383347);
     const CONE_BANDS = [COL.basalt[0], COL.basalt[1], COL.rust[0], COL.basalt[2], COL.basalt[1], COL.basalt[3], COL.rust[1], COL.basalt[0], COL.basalt[2], COL.rust[2]];
     for (let v = 0; v < nx * nz; v++) {
       const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], ny = nrm.getY(v);
@@ -1116,8 +1156,8 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         const k = 1 - smooth(0.18, 0.36, ld);
         c.setHex(COL.crust).lerp(c2.setHex(COL.hotRock), k);
         g = k * 0.85;
-      } else if (dP < 0.03 && y < -0.02) { // 挖掘坑：坑壁一层层的地层，坑底是松土
-        const band = Math.floor((y + 0.4) / 0.065 + vnoise(x * 4, z * 4) * 0.4);
+      } else if (dP < 0.03 && y < T.digLevel - 0.02) { // 挖掘坑：坑壁一层层的地层，坑底是松土
+        const band = Math.floor((y - T.digLevel + 0.4) / 0.065 + vnoise(x * 4, z * 4) * 0.4);
         c.setHex(ny > 0.75 ? 0xc49563 : COL.strata[((band % 4) + 4) % 4]);
         if (ny > 0.75) c.lerp(c2.setHex(0xb08050), clamp01(vnoise(x * 9, z * 9) * 0.8 + 0.3) * 0.5);
       } else if (dS < 0.02) c.setHex(COL.springBed).lerp(c2.setHex(0x5fb8b0), smooth(0.02, -0.3, dS));
@@ -1164,6 +1204,15 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         const dl = Math.hypot(x - LOOK.x, z - LOOK.z);
         if (dl < 0.95) c.lerp(c2.setHex(0xd8c9a8), (1 - smooth(0.7, 0.95, dl + vnoise(x * 6, z * 6) * 0.06)) * 0.85);
       }
+      const bay = cove(x, z);
+      if (bay > 0) {
+        const grain = fbm(x * 12, z * 12);
+        c2.setHex(0x77717c)
+          .multiplyScalar(1 + 0.28 * grain)
+          .lerp(wetSand, smooth(SY + 0.23, SY + 0.09, y));
+        c.lerp(c2, smooth(0.26, 0.93, bay + 0.21 * grain));
+      }
+      if(z>3.55 && Math.abs(x-.35)<1.7) c.lerp(c2.setHex(0xffda95),smooth(1.7,.88,Math.abs(x-.35)+.14*fbm(x*5,z*4))*smooth(3.55,4.36,z));
       col[v * 3] = c.r; col[v * 3 + 1] = c.g; col[v * 3 + 2] = c.b;
       glw[v] = g;
     }
@@ -1173,7 +1222,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       const u = (x - X0) / STEP, v = (z - Z0) / STEP, n = r / STEP;
       for (let j = Math.max(0, Math.floor(v - n)); j <= Math.min(v + n, nz - 1); j++) {
         for (let i = Math.max(0, Math.floor(u - n)); i <= Math.min(u + n, nx - 1); i++) {
-          const a = j * nx + i, old = shade[a], k = 0.43 * smooth(n, 0.23 * n, Math.hypot(i - u, j - v));
+          const a = j * nx + i, old = shade[a], k = 0.39 * smooth(n, 0.23 * n, Math.hypot(i - u, j - v));
           if (k <= old) continue;
           for (let ch = 0; ch < 3; ch++) {
             const t = tint[ch];
@@ -1191,6 +1240,189 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     root.add(mesh);
   }
 
+  // Eroded basalt columns, with a separate sunlit bevel and overhanging moss lip.
+  // Separate random streams keep the volcano, spray and palm shapes stable
+  // as the number of shoreline formations changes.
+  const coastRandom = mulberry(871);
+  const mountRandom = mulberry(1711847269);
+  const palmRandom = mulberry(848149069);
+  function crag(x, z, r, base, top, moss, rand = coastRandom) {
+    const n = 7,
+      pts = [],
+      colors = [],
+      idx = [],
+      a0 = rand() * 6,
+      tilt = rand() - 0.5;
+    const ring = Array.from({ length: n }, (_, i) => {
+      const a = a0 + (i * Math.PI * 2) / n,
+        d = 0.84 + rand() * 0.29;
+      return [Math.cos(a) * d, Math.sin(a) * d, rand() * 0.1];
+    });
+    const tint = 0.75 + 0.48 * rand();
+    const layers = [
+      [base, 1.13, 0x302d40],
+      [top - r * 0.32, 1, 0x494253],
+      [top - r * 0.13, 1.02, 0x645867],
+      [top - r * 0.035, 0.91, moss ? 0x649033 : 0x776a73],
+      [top, 0.66, moss ? 0x9ac747 : 0x84777c],
+      [top + 0.02, 0, moss ? 0xb0ce54 : 0x766a74],
+    ];
+    for (const [y, scale, c] of layers)
+      for (const [u, v, d] of ring) {
+        const i = pts.length / 3,
+          j = i % n === n - 1 ? i - n + 1 : i + 1;
+        pts.push(x + u * r * scale + tilt * (top - y) * 0.36, y + r * scale * (d + u * tilt * 0.56), z + v * r * scale);
+        colors.push(...new THREE.Color(c).multiplyScalar(tint * (0.95 + d)).toArray());
+        if (i >= n) {
+          idx.push(i - n, i, j - n);
+          if (scale) idx.push(j - n, i, j);
+        }
+      }
+    if (base > SY) for (let i = 2; i < n; i++) idx.push(0, i - 1, i);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    G0(L("big"), g, "keep");
+  }
+  const gardens = [];
+  // The cliff line breaks at the beaches. Heights are measured from sea level.
+  const shoreGardens = [],
+    tideRocks = [];
+  function shelf(x, z, r, h, planted = false) {
+    crag(x, z, r, SY - 0.29, SY + h, planted);
+    if (h < 0.31 || z > 4.3) tideRocks.push([x, z, r]);
+    if (planted) shoreGardens.push([x, SY + h, z, r * 0.82]);
+    if (h > 0.14) block(x, z, r * 0.93);
+  }
+  // Low tongues of lava fan out from the east. Leave open sand between them.
+  for (const [x, z, r, h, green] of [
+    [1.68, 5.08, 0.43, 0.36, true],
+    [1.73, 5.46, 0.29, 0.08],
+    [2.13, 4.97, 0.57, 0.63, true],
+    [2.47, 5.24, 0.41, 0.29],
+    [2.78, 5.39, 0.28, 0.085],
+    [3.85, 4.49, 0.57, 0.58, true],
+    [4.36, 4.32, 0.71, 1.05, true],
+    [4.87, 4.06, 0.46, 0.81],
+    [4.57, 4.79, 0.69, 0.39],
+    [5.07, 4.56, 0.36, 0.19],
+    [4.81, 5.16, 0.48, 0.1],
+    [5.46, 2.5, 0.44, 0.61, true],
+    [5.89, 2.31, 0.68, 0.83],
+    [6.27, 2.55, 0.56, 0.43],
+    [6.51, 2.95, 0.41, 0.1],
+    [6.38, 2.03, 0.42, 0.25],
+    [6.29, 0.28, 0.69, 1.3, true],
+    [6.64, 0.66, 0.46, 0.66],
+    [6.87, 0.37, 0.6, 0.45],
+    [7.15, 0.66, 0.35, 0.08],
+    [6.43, -0.28, 0.44, 0.92, true],
+    [6.72, -0.46, 0.44, 0.52],
+    [6.95, -0.68, 0.3, 0.21],
+    [6.22, -2.2, 0.53, 0.6],
+    [6.6, -2.42, 0.41, 0.27],
+    [6.97, -2.34, 0.31, 0.07],
+    [5.95, -4.17, 0.52, 0.91, true],
+    [5.35, -4.99, 0.59, 0.57],
+    [4.13, -6.02, 0.86, 1.18, true],
+    [3.47, -6.53, 0.62, 0.68],
+    [3.89, -6.67, 0.49, 0.27],
+    [-2.21, -6.94, 0.69, 1.14],
+    [-2.84, -6.9, 0.6, 0.51],
+    [-3.17, -7.13, 0.44, 0.17],
+    [-5.25, -4.88, 0.72, 0.72, true],
+    [-6, -2.33, 0.59, 0.63, true],
+    [-6.37, -1.96, 0.44, 0.22],
+    [-6.2, 0.01, 0.52, 0.37],
+    [-5.94, 1.56, 0.61, 0.95, true],
+    [-6.31, 1.6, 0.45, 0.53],
+    [-6.77, 1.22, 0.36, 0.16],
+    [-5.44, 2.48, 0.7, 1.14, true],
+    [-5.98, 2.24, 0.51, 0.45],
+    [-4.91, 3.32, 0.45, 0.86, true],
+    [-4.59, 3.91, 0.43, 0.46],
+    [-3.84, 4.72, 0.33, 0.37],
+    [-4.03, 4.22, 0.42, 0.74, true],
+    [-0.93, 4.93, 0.45, 0.58, true],
+    [-1.26, 4.92, 0.29, 0.26],
+    [-1.32, 5.17, 0.19, 0.09],
+  ])
+    shelf(x, z, r, h, green);
+  for (const [x, z, h, r] of [
+    [-2, -3.6, 2.42, 0.69],
+    [-1.34, -3.14, 2.18, 0.61],
+    [-0.92, -2.52, 1.37, 0.59],
+    [-1.66, -2.39, 0.92, 0.55],
+    [-0.32, -2.06, 0.67, 0.51],
+    [-2.65, -4, 2.2, 0.72],
+    [-3.4, -4.55, 1.65, 0.92],
+    [1.93, -4.13, 1.78, 0.65],
+    [2.36, -3.75, 1.22, 0.59],
+    [2.97, -4.54, 0.84, 0.66],
+    [-5.24, -3.57, 1.38, 0.71],
+    [-4.65, -4.28, 1.86, 0.81],
+    [-5.68, -2.8, 0.72, 0.54],
+    [-6.52, -3.8, 1.03, 0.56],
+    [6.93, -1.45, 0.68, 0.54],
+    [7.33, -1.82, 0.12, 0.36],
+  ]) {
+    crag(x, z, r, SY - 0.26, h, true, mountRandom);
+    gardens.push([x, h, z, r]);
+    block(x, z, r * 0.94);
+    for (let j = 0; j < 6; j++) {
+      const a = j * 2.4,
+        X = x + Math.cos(a) * r * 0.86,
+        Z = z + Math.sin(a) * r * 0.86;
+      if (T.lava(X, Z).d < 0.58) continue;
+      const Y = h * (0.42 + mountRandom() * 0.47);
+      const width = r * (0.33 + mountRandom() * 0.39);
+      crag(X, Z, width, SY - 0.13, Y, j % 3 !== 0, mountRandom);
+      if (Y > heightAt(X, Z) + 0.12) block(X, Z, width * 0.88);
+      if (j % 3) gardens.push([X, Y, Z, r * 0.47]);
+    }
+  }
+
+  // The arch runs out to sea from the western point, across the view from the pier.
+  for (let i = 0; i <= 12; i++) {
+    const a = (i * Math.PI) / 12,
+      x = -4.65 + 0.76 * Math.cos(a),
+      z = 4.81 - 0.29 * Math.cos(a);
+    const h = SY + 0.74 + 1.03 * Math.sin(a);
+    crag(x, z, 0.278, i === 0 || i === 12 ? SY - 0.2 : h - 0.43, h + coastRandom() * 0.11, i > 3 && i < 10);
+    if (i === 5 || i === 8) shoreGardens.push([x, h, z, 0.32]);
+  }
+  for (const [x, z, r, h] of [
+    [-5.43, 5.08, 0.34, 1.04],
+    [-5.62, 5.36, 0.28, 0.43],
+    [-5.27, 5.37, 0.22, 0.17],
+    [-5.13, 6.03, 0.26, 0.58],
+    [-4.85, 5.94, 0.17, 0.25],
+    [-6.56, 4.18, 0.38, 1.3],
+  ])
+    shelf(x, z, r, h);
+  const paving = mulberry(750899902);
+  // Irregular pavers sit just above the terrain and follow its slope.
+  for (const line of T.pathLines)
+    for (let s = 0.18; s < line.L; s += 0.29 + paving() * 0.15) {
+      const p = line.at(s),
+        x = p.x + paving() * 0.12 - 0.06,
+        z = p.z + paving() * 0.12 - 0.06;
+      if (heightAt(x, z) < -0.13 || T.lava(x, z).d < 0.65) continue;
+      const r = 0.14 + paving() * 0.07;
+      const stone = G0(
+        L("ground"),
+        new THREE.CylinderGeometry(0.9, 1, 0.048, 7, 1, false, 0),
+        [0xdebd8a, 0xeccc98, 0xcab28d, 0xe8c091][Math.floor(paving() * 4)],
+        [x, 0, z],
+        Math.atan2(-p.tz, p.tx) + paving() * 0.45,
+        [r * 0.84, 1, r * 1.34],
+      );
+      const v = stone.attributes.position;
+      for (let i = 0; i < v.count; i++) v.setY(i, v.getY(i) + heightAt(v.getX(i), v.getZ(i)) - 0.011);
+      contact(x, z, r * 1.53);
+    }
   /* ---------------- 浅水 + 白浪：沿真正的水线铺一圈（同 sakura3d） */
   {
     const N = 220, C0 = [0, -1.0], shore = [];
@@ -1202,10 +1434,22 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; if (landH(C0[0] + ca * m, C0[1] + sa * m) > SY) lo = m; else hi = m; }
       shore.push([C0[0] + ca * lo, C0[1] + sa * lo, ca, sa]);
     }
-    const band = (w0, w1, a0, a1, y, rgb) => {
+    const band = (w0, w1, a0, a1, y, rgb, rocks = []) => {
       const pos = [], col = [], idx = [];
       shore.forEach(([x, z, nx, nz]) => { pos.push(x + nx * w0, y, z + nz * w0, x + nx * w1, y, z + nz * w1); col.push(...rgb, a0, ...rgb, a1); });
       for (let i = 0; i < N; i++) { const a = i * 2, b = ((i + 1) % N) * 2; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+      // Broken crests against exposed shelves share the shoreline draw call.
+      for (const [x, z, r] of rocks) {
+        for (let i = 0; i <= 18; i++) {
+          const a = (Math.PI * i) / 9,
+            k = pos.length / 3;
+          for (const offset of [0.75, 1.32 + 0.1 * Math.sin(a * 5 + x)]) {
+            pos.push(x + r * offset * Math.cos(a), y, z + r * offset * Math.sin(a));
+            col.push(...rgb, offset < 1 ? 0.62 + 0.32 * Math.sin(a * 3 + z) : 0);
+          }
+          if (i) idx.push(k - 2, k, k - 1, k, k + 1, k - 1);
+        }
+      }
       const g = new THREE.BufferGeometry();
       g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
       g.setAttribute("color", new THREE.Float32BufferAttribute(col, 4));
@@ -1217,7 +1461,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     };
     const shallow = band(-0.1, 1.6, 0.7, 0, SY + 0.004, [0.5, 0.84, 0.82]);
     shallow.renderOrder = 1;
-    const foam = band(-0.06, 0.16, 0.85, 0, SY + 0.012, [1, 1, 1]);
+    const foam = band(-0.04, 0.21, 0.74, 0, SY + 0.012, [1, 1, 1], tideRocks);
     foam.renderOrder = 2;
     updaters.push((t) => { foam.material.opacity = 0.75 + Math.sin(t * 1.3) * 0.2; foam.scale.setScalar(1 + Math.sin(t * 1.3) * 0.004); });
     nightFns.push((k) => { shallow.material.color.setRGB(1, 1, 1).lerp(_c.setHex(0x40508a), k); foam.material.color.setRGB(1, 1, 1).lerp(_c.setHex(0x8e9ccc), k); });
@@ -1273,9 +1517,9 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       const [x, z] = poly[i], [px, pz] = poly[Math.max(0, i - 1)], [nx2, nz2] = poly[Math.min(poly.length - 1, i + 1)];
       const tx = nx2 - px, tz = nz2 - pz, Ln = Math.hypot(tx, tz) || 1, ox = -tz / Ln, oz = tx / Ln;
       const la = T.lavaAt(s), kc = la.kc;
-      const w = lerp(0.3, 0.2, kc) + 0.3 * smooth(sSea - 0.4, sSea + 0.6, s) + 0.06 * Math.sin(s * 3.1);
+      const w = flowWidth(s, kc) + 0.3 * smooth(sSea - 0.4, sSea + 0.6, s) + 0.06 * Math.sin(s * 3.1);
       const sea = smooth(sSea - 0.25, sSea + 0.75, s);
-      const hv = sea > 0 ? lerp(0.5, -1.0, sea) : lerp(0.5, 1.0, kc);
+      const hv = sea > 0 ? lerp(0.5, -1.0, sea) : lerp(0.61, 0.965, kc);
       for (let j = 0; j < NA; j++) {
         const u = j / (NA - 1), o = (u * 2 - 1) * w;
         pts.push(x + ox * o, la.y + 0.03 * (1 - (u * 2 - 1) ** 2), z + oz * o);
@@ -1297,6 +1541,38 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     river.renderOrder = 2;
     river.raycast = noRay;
     root.add(river);
+    // A rib of basalt separates two tongues of lava and rejoins above the pool.
+    const spine = [],
+      colors = [],
+      triangles = [];
+    for (let i = 0; i <= 28; i++) {
+      const k = i / 28,
+        s = 0.59 + 1.14 * k,
+        p = lavaF.at(s),
+        y = T.lavaAt(s).y;
+      const r = Math.sin(k * Math.PI) ** 0.69 * (0.166 + 0.05 * Math.sin(18 * k));
+      for (const [u, h, c] of [
+        [-1, -0.05, 0xff7221],
+        [-0.89, 0.07, 0xbc3516],
+        [-0.68, 0.15, 0x602f38],
+        [-0.19, 0.24, 0x684756],
+        [0.55, 0.19, 0x483647],
+        [0.87, 0.065, 0xab3015],
+        [1, -0.05, 0xff7721],
+      ]) {
+        const off = u * r + 0.076 * Math.sin(7 * k),
+          v = spine.length / 3;
+        spine.push(p.x - p.tz * off, y - 0.015 + h * r * 5, p.z + p.tx * off);
+        colors.push(...new THREE.Color(c).multiplyScalar(0.9 + 0.15 * Math.cos(k * 24 + u)).toArray());
+        if (i && v % 7) triangles.push(v - 8, v - 7, v, v - 8, v, v - 1);
+      }
+    }
+    const ridge = new THREE.BufferGeometry();
+    ridge.setAttribute("position", new THREE.Float32BufferAttribute(spine, 3));
+    ridge.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    ridge.setIndex(triangles);
+    ridge.computeVertexNormals();
+    G0(L("cone"), ridge, "keep");
     // 入海口：一大团白汽 + 冷却的黑石头
     const m = lavaF.at(sSea + 0.1);
     for (let k = 0; k < 5; k++) steam.push({ x: m.x + (k - 2) * 0.16 * -m.tz, y: SY + 0.05, z: m.z + (k - 2) * 0.16 * m.tx, n: 4, grp: 3, h: 1.8, spread: 0.35, size: 0.75, spd: 0.17 });
@@ -1336,16 +1612,20 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     B.rot = Math.atan2(-Sz, Sx); B.c = Math.cos(B.rot); B.s = Math.sin(B.rot); B.Sx = Sx; B.Sz = Sz;
     const e1 = heightAt(B.x + Sx * (B.half + 0.12), B.z + Sz * (B.half + 0.12)), e2 = heightAt(B.x - Sx * (B.half + 0.12), B.z - Sz * (B.half + 0.12));
     B.y0 = (e1 + e2) / 2 + 0.02;
+    B.grade = (e1-e2)/(2*B.half);
     B.south = new THREE.Vector3(B.x + Sx * (B.half + 0.35), 0, B.z + Sz * (B.half + 0.35));
     B.north = new THREE.Vector3(B.x - Sx * (B.half + 0.35), 0, B.z - Sz * (B.half + 0.35));
     return B;
   })();
-  const archY = (u) => BR.y0 + BR.arch * (1 - (u / BR.half) ** 2);
+  const archY = (u) => BR.y0 + BR.grade*u + BR.arch * (1 - (u / BR.half) ** 2);
   {
     const P = at(BR.x, 0, BR.z, BR.rot), list = L("ground"), S = L("big");
     if (models?.vo2_deck && models.vo2_bridge) {
-      P(list, models.vo2_deck, "keep", [0, BR.y0, 0]);
-      P(S, models.vo2_bridge, "keep", [0, BR.y0, 0]);
+      for (const [batch, src] of [[list, models.vo2_deck], [S, models.vo2_bridge]]) {
+        const g = src.clone();
+        g.applyMatrix4(new THREE.Matrix4().makeShear(BR.grade,0,0,0,0,0));
+        P(batch, g, "keep", [0, BR.y0, 0]);
+      }
     } else {
       const NPL = 11;
       for (let i = 0; i < NPL; i++) {
@@ -1407,7 +1687,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     }
   }
 
-  /* ---------------- 温泉：乳白松石绿的水 + 一圈石头 + 后面半道竹篱笆 + 竹管引水 + 木桶 + 小木牌 */
+  /* ---------------- 温泉：乳白松石绿的水 + 一圈石头 + 阶梯瀑布 + 木桶 + 小木牌 */
   const springSpots = {};
   let springExtra = null, yuzuIM = null;
   {
@@ -1425,19 +1705,99 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     }
     for (let i = 0; i < NS; i++) idx.push(0, 1 + ((i + 1) % NS), 1 + i);
     for (let r = 1; r < rings.length - 1; r++) { const a0 = 1 + (r - 1) * NS, b0 = 1 + r * NS; for (let i = 0; i < NS; i++) { const i1 = (i + 1) % NS; idx.push(a0 + i, a0 + i1, b0 + i, a0 + i1, b0 + i1, b0 + i); } }
+    const M = L("spring"), F = L("springFine");
+    const rand = mulberry(1280912875);
+    // Spring-fed shelves. Water sheets share the bath shader and its time uniform.
+    for (const [x, y, z, rx, rz, drop, offset, width] of [
+      [-3.32, 2.31, -3.91, 0.78, 0.56, 1.04, -0.24, 0.48],
+      [-3.76, 1.27, -3.31, 0.98, 0.58, 0.65, 0.28, 0.72],
+      [-3.53, 0.62, -2.66, 1.06, 0.63, 0.72, -0.19, 0.56],
+    ]) {
+      block(x, z, rx * 0.86);
+      const sections = [
+        [0, 0.945, 0.01],
+        [0.014, 0.94, 0.05],
+        [0.024, 0.92, 0.08],
+        [0.029, 0.89, 0.11],
+        [0.04, 0.85, 0.2],
+        [0.02, 0.82, 0.5],
+        [0.016, 0.73, 0.92],
+        [0.016, 0, 1],
+      ];
+      const rim = [],
+        colors = [],
+        faces = [];
+      for (let i = 0; i < 49; i++) {
+        const a = (i * Math.PI) / 24,
+          warp = 1 + 0.05 * Math.sin(5 * a + y) + 0.04 * Math.sin(3 * a) + 0.025 * Math.cos(11 * a);
+        const dx = Math.cos(a) * rx * warp,
+          dz = Math.sin(a) * rz * warp;
+        const cut = dz > 0 ? smooth(width * 0.35, width * 0.63, Math.abs(dx - offset)) : 1;
+        for (let j = 0; j < sections.length; j++) {
+          const [dy, r, e] = sections[j];
+          const v = pos.length / 3;
+          pos.push(x + dx * r, y + dy * cut, z + dz * r);
+          edge.push(e);
+          if (i && j) idx.push(v - 9, v - 8, v, v - 9, v, v - 1);
+        }
+        for (const [dy, r, c] of [
+          [-y - 0.14, 0.91, 0x5a4950],
+          [-0.32, 0.94, 0x947661],
+          [-0.22, 1, 0xc79d70],
+          [-0.14, 0.99, 0xffdea0],
+          [-0.08, 1.04, 0xd2ac81],
+          [0.035, 1.025, 0xffeac1],
+          [0.067, 0.99, 0xfff4cd],
+          [0.052, 0.92, 0xffedc5],
+          [-0.11, 0.9, 0xc2a987],
+        ]) {
+          const v = rim.length / 3;
+          rim.push(x + dx * r, y + dy - (1 - cut) * 0.18, z + dz * r);
+          colors.push(...new THREE.Color(c).multiplyScalar(0.84 + 0.15 * Math.cos(a * 13)).toArray());
+          if (i && v % 9) faces.push(v - 10, v, v - 1, v - 10, v - 9, v);
+        }
+      }
+      const lip = new THREE.BufferGeometry();
+      lip.setAttribute("position", new THREE.Float32BufferAttribute(rim, 3));
+      lip.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+      lip.setIndex(faces);
+      lip.computeVertexNormals();
+      G0(M, lip, "keep");
+      for (let j = 0; j <= 10; j++)
+        for (let i = 0; i <= 16; i++) {
+          const t = j / 10,
+            u = i / 16 - 0.5,
+            v = pos.length / 3;
+          pos.push(x + offset + u * width * (0.88 + 0.26 * t), y + 0.024 - (drop + 0.05) * t * t, z + rz * (0.68 + 0.83 * t) + 0.023 * Math.cos(i * 2.6));
+          edge.push(1.5 + Math.sin(i * 15) * 0.24);
+          if (i && j) idx.push(v - 18, v - 17, v, v - 18, v, v - 1);
+        }
+      for (let j = 0; j < 14; j++)
+        G0(
+          M,
+          new THREE.IcosahedronGeometry(0.042 + rand() * 0.055, 0),
+          0xe5ffff,
+          [x + offset + width * (rand() - 0.5), y - drop + 0.033, z + rz * 1.47 + rand() * 0.11],
+          j,
+          1,
+          0.31,
+        );
+      steam.push({ x: x + offset, y: y - drop, z: z + rz * 1.46, n: 6, grp: 0, h: 0.84, spread: 0.25, size: 0.43, spd: 0.4 });
+    }
     // 绕向：确保朝上
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
     g.setAttribute("aEdge", new THREE.Float32BufferAttribute(edge, 1));
     g.setIndex(idx);
     const water = new THREE.Mesh(g, springMat(U.water, SPRING.x, SPRING.z));
+    water.material.depthWrite = true;
+    water.material.forceSinglePass = true;
     water.material.side = THREE.DoubleSide;
     water.renderOrder = 3;
     water.userData.what = "vo:spring";
     water.name = "vo-spring-water";
     root.add(water);
     // 一圈石头：前面（玩家站的地方）和右边（卡皮巴拉趴着的地方）各留个口
-    const M = L("spring"), F = L("springFine");
     const frontPhi = Math.PI / 2, capyPhi = -0.15;
     for (let i = 0; i < 30; i++) {
       const phi = (i / 30) * Math.PI * 2 + 0.05;
@@ -1446,41 +1806,6 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       const w = wpt(phi, 1, 0.08 + r * 0.4);
       basalt(M, w.x, heightAt(w.x, w.z) + r * 0.3, w.z, r, 0.8, i,
         () => G0(M, softRock(r, i + 3, 0.72, 7), [0x6e6680, 0x5f5872, 0x7c7490, 0x686078][i % 4], [w.x, heightAt(w.x, w.z) + r * 0.3, w.z], i * 1.1));
-    }
-    // 后面几块大石头（像天然的岩壁）+ 竹管引水
-    const bigRocks = [[-2.15, 0.32, 0.36], [-1.55, 0.36, 0.42], [-0.95, 0.3, 0.32], [-2.6, 0.22, 0.2]];
-    bigRocks.forEach(([phi, r, extra], i) => {
-      const w = wpt(phi, 1, extra);
-      basalt(M, w.x, heightAt(w.x, w.z) + r * 0.35, w.z, r, 0.99, i + 3,
-        () => G0(M, softRock(r, i + 51, 0.85), [0x5f5872, 0x6e6680, 0x575068, 0x6a6280][i], [w.x, heightAt(w.x, w.z) + r * 0.35, w.z], i * 2));
-      block(w.x, w.z, r * 0.95);
-    });
-    {
-      const w = wpt(-1.55, 1, 0.42), y = heightAt(w.x, w.z), inP = wpt(-1.55, 0.72);
-      const pipeTop = [w.x, y + 0.62, w.z], pipeEnd = [inP.x, y + 0.52, inP.z];
-      rod(G0, M, pipeTop, pipeEnd, 0.035, 0.035, 0x9fbf6a, 8);
-      rod(G0, M, [w.x, y + 0.2, w.z], [w.x, y + 0.66, w.z], 0.03, 0.03, 0x8aa85a, 7);
-      // 落下去的一道细水 + 水花
-      G0(F, new THREE.CylinderGeometry(0.018, 0.028, 0.6, 6), 0xdff6f2, [inP.x, -0.1 + 0.3 + 0.02, inP.z], 0, 1, 0.4);
-      steam.push({ x: inP.x, y: -0.05, z: inP.z, n: 3, grp: 0, h: 0.7, spread: 0.1, size: 0.32, spd: 0.3 });
-    }
-    // 后面半道竹篱笆（沿着池子后沿的一段弧）
-    {
-      const arc = [];
-      for (let k = 0; k <= 4; k++) arc.push(wpt(-2.4 + k * 0.36, 1, 0.72));
-      for (let k = 0; k < 4; k++) {
-        if (models?.vo2_screen) {
-          const a = arc[k], b = arc[k + 1], dx = b.x - a.x, dz = b.z - a.z;
-          const panel = models.vo2_screen.clone(), p = panel.attributes.position;
-          for (let v = 0; v < p.count; v++) {
-            const t = p.getX(v) / 0.544 + 0.5;
-            p.setY(v, p.getY(v) + heightAt(a.x + dx * t, a.z + dz * t));
-          }
-          G0(M, panel, "keep", [a.x + dx / 2, 0, a.z + dz / 2], Math.atan2(-dz, dx), [a.distanceTo(b) / 0.544, 1, 1]);
-        } else screenParts(M, arc[k].x, arc[k].z, arc[k + 1].x, arc[k + 1].z, heightAt, 0.82);
-        const n = Math.ceil(arc[k].distanceTo(arc[k + 1]) / 0.2);
-        for (let i = 0; i <= n; i++) { const x = lerp(arc[k].x, arc[k + 1].x, i / n), z = lerp(arc[k].z, arc[k + 1].z, i / n); block(x, z, 0.12); }
-      }
     }
     // 木桶 + 水瓢（前面左边的石板上）
     {
@@ -1541,7 +1866,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 熔岩烧烤：石头垫着一块发光的熔岩石板 + 烤串架 + 原木凳 + 两支火把 */
   const grillSpots = {};
   {
-    const y0 = heightAt(GRILL.x, GRILL.z), P = at(GRILL.x, y0, GRILL.z, GRILL.rot), M = L("grill"), F = L("grillFine");
+    const y0 = heightAt(GRILL.x, GRILL.z), P = at(GRILL.x, y0, GRILL.z, GRILL.rot, 1.21), M = L("grill"), F = L("grillFine");
     if (models?.vo2_grill) {
       for (const dx of [-0.28, 0, 0.28]) contact(GRILL.x + dx, GRILL.z, 0.51);
       const slab = P(M, models.vo2_grill, "keep");
@@ -1602,8 +1927,8 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 化石挖掘场：围绳 + 小旗 + 网格线 + 坑里露出来的骨头 + 土堆上的铲子 + 刷子、桶、筛子 */
   const digSpots = {};
   {
-    const y0 = 0, P = at(DIG.x, y0, DIG.z, DIG.rot), M = L("dig"), F = L("digFine");
-    const hw = DIG.hw, hd = DIG.hd, gy = (lx, lz) => { const w = P.to(lx, 0, lz); return heightAt(w.x, w.z); };
+    const y0 = T.digLevel, P = at(DIG.x, y0, DIG.z, DIG.rot), M = L("dig"), F = L("digFine");
+    const hw = DIG.hw, hd = DIG.hd, gy = (lx, lz) => { const w = P.to(lx, 0, lz); return heightAt(w.x, w.z) - y0; };
     // 木桩 + 围绳（垂下来的红白绳）+ 三角小旗
     const stakes = [[-hw - 0.12, -hd - 0.12], [0, -hd - 0.14], [hw + 0.12, -hd - 0.12], [hw + 0.14, 0], [hw + 0.12, hd + 0.12], [0, hd + 0.14], [-hw - 0.12, hd + 0.12], [-hw - 0.14, 0]];
     stakes.forEach(([x, z], i) => {
@@ -1683,9 +2008,9 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const musSpots = {};
   {
     const y0 = heightAt(MUS.x, MUS.z), PY = Math.max(y0, heightAt(MUS.x + 0.8, MUS.z), heightAt(MUS.x - 0.8, MUS.z)) + 0.16;
-    const P = at(MUS.x, 0, MUS.z, MUS.rot), M = L("museum"), F = L("museumFine");
+    const P = at(MUS.x, 0, MUS.z, MUS.rot, 1.17), M = L("museum"), F = L("museumFine");
     const w = MUS.w, d = MUS.d;
-    museumFloor = PY;
+    museumFloor = PY*1.17;
     if (models?.vo2_museum) P(M, models.vo2_museum, "keep", [0, PY, 0]);
     else {
       P(M, new THREE.BoxGeometry(w, 0.07, d, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 6.5) % 2 ? 0xc49a6b : 0xb3895c) }, [0, PY - 0.035, 0]);
@@ -1715,6 +2040,18 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
         P(M, new THREE.BoxGeometry(1.78, 0.05, 0.06), COL.woodD, [0, PY + 0.34, bz]);
         P(M, thatchRoof(0.95, 0.12, 0.08, { n: 10, R: 2, jag: 0.05, skirt: 0.07 }), "keep", [0, PY + 1.16, bz]);
       }
+      // A fossil seal and two lamp brackets frame the growing skeleton.
+      P(M, new THREE.CylinderGeometry(.215, .22, .08, 16), 0x7f3e23, [0, PY + 1.25, bz + .12], [Math.PI / 2, 0, 0]);
+      P(F, new THREE.TorusGeometry(.19, .016, 5, 20), 0xffc24d, [0, PY + 1.25, bz + .174]);
+      ammoniteParts(P, F, 0, PY + 1.075, bz + .19, 2.29);
+      for (const side of [-1,1]) {
+        const x = side * .84;
+        P(M, new THREE.BoxGeometry(.064, .08, .32), 0x7a3923, [x, PY + 1.06, bz + .13]);
+        P(M, new THREE.CylinderGeometry(.075, .062, .18, 8), 0xffc055, [x, PY + .91, bz + .24], 0, 1, 1.2);
+        for (const y of [.81, 1.01]) P(F, new THREE.CylinderGeometry(.082, .082, .032, 8), 0x74351e, [x, PY + y, bz + .24]);
+        halo(P.to(x, PY + .91, bz + .24), .86, 0xffac43);
+        for (let i = 0; i < 5; i++) P(F, new THREE.BoxGeometry(.042,.042,.014), 0xffcb66, [side*(.29+.097*i), PY+1.055, bz+.051], [0,0,.785]);
+      }
       // 背板上几颗小星星（金色）
       for (const [x, y] of [[-0.6, 0.95], [0.55, 0.9], [-0.1, 1.0], [0.7, 0.5], [-0.72, 0.52]]) P(F, starGeo(0.035, 0.01), 0xf2c84a, [x, PY + y, bz + 0.02], [Math.PI / 2, 0, 0]);
     }
@@ -1736,7 +2073,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     }
     // 后面两个小盆栽
     for (const sx of [-1, 1]) {
-      const R = at(...P.to(sx * (w / 2 - 0.15), PY, -d / 2 + 0.15).toArray(), sx);
+      const R = at(...P.to(sx * (w / 2 - 0.15), PY, -d / 2 + 0.15).toArray(), sx, 1.17);
       if (models?.vo2_fern) {
         // 盆沿露出展台，根部收在陶盆内
         R(M, new THREE.CylinderGeometry(0.086, 0.072, 0.047, 10), 0xc8704a, [0, skelY - PY + 0.017, 0]);
@@ -1750,6 +2087,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     skelGroup = new THREE.Group();
     skelGroup.position.copy(P.to(0, skelY, pz));
     skelGroup.rotation.y = MUS.rot;
+    skelGroup.scale.setScalar(1.17);
     skelGroup.name = "vo-skeleton";
     root.add(skelGroup);
     for (const x of [-0.6, 0, 0.6]) { const wp = P.to(x, 0, -0.05); block(wp.x, wp.z, 0.5); }
@@ -1762,69 +2100,146 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   const shopSpots = {};
   const perch = {};
   {
+    contact(SHOP.x, SHOP.z, 1.6);
     const y0 = heightAt(SHOP.x, SHOP.z), SC = SHOP.s, P = at(SHOP.x, y0, SHOP.z, SHOP.rot, SC), M = L("shop"), F = L("shopFine");
-    if (models?.vo2_bar) P(M, models.vo2_bar, "keep");
-    else {
+    {
+      // Recessed timber skirt on the downhill side.
+      P(M, new THREE.BoxGeometry(1.94, .15, 1.34), 0x805036, [0, -.073, -.1]);
       // 木地台
       P(M, new THREE.BoxGeometry(2.0, 0.08, 1.4, 10, 1, 1), { face: (x) => (Math.floor((x + 2) * 5) % 2 ? 0xc49a6b : 0xb38a5e) }, [0, 0.04, -0.1]);
       // 柜台：前面一排竖竹子 + 浅色台面
-      for (let i = 0; i < 15; i++) { const x = -0.77 + i * 0.11; P(M, new THREE.CylinderGeometry(0.052, 0.054, 0.72, 6, 1, true), i % 3 ? COL.bamboo : 0xbfae66, [x, 0.44, 0.36]); P(M, new THREE.CylinderGeometry(0.058, 0.058, 0.02, 6, 1, true), COL.bambooD, [x, 0.5 + (i % 2) * 0.12, 0.36]); }
-      P(M, new THREE.BoxGeometry(1.74, 0.07, 0.42), COL.woodL, [0, 0.83, 0.3]);
-      P(M, new THREE.BoxGeometry(1.76, 0.03, 0.44), 0xb07a48, [0, 0.79, 0.3]);
+      for (let i = 0; i < 15; i++) { const x = -0.77 + i * 0.11; P(M, new THREE.CylinderGeometry(0.052, 0.054, 0.54, 6, 1, true), i % 3 ? COL.bamboo : 0xbfae66, [x, 0.35, 0.36]); P(M, new THREE.CylinderGeometry(0.058, 0.058, 0.02, 6, 1, true), COL.bambooD, [x, 0.5 + (i % 2) * 0.12, 0.36]); }
+      P(M, new THREE.BoxGeometry(1.74, 0.07, 0.42), COL.woodL, [0, 0.65, 0.3]);
+      P(M, new THREE.BoxGeometry(1.76, 0.03, 0.44), 0xb07a48, [0, 0.61, 0.3]);
       // 四根柱子（椰树干那样一节节）
       for (const [x, z] of [[-0.9, 0.5], [0.9, 0.5], [-0.9, -0.62], [0.9, -0.62]]) for (let k = 0; k < 5; k++) P(M, new THREE.CylinderGeometry(0.05, 0.065, 0.34, 6, 1, k > 0), k % 2 ? 0x9c7a56 : 0x8a6a4b, [x, 0.17 + k * 0.32, z]);
       // 柜台后面：一面竹墙 + 架子上的瓶子
       P(M, new THREE.BoxGeometry(1.72, 1.0, 0.05, 12, 1, 1), { face: (x) => (Math.floor((x + 2) * 7) % 2 ? 0xc6b46e : 0xb3a25e) }, [0, 0.58, -0.6]);
-      P(M, new THREE.BoxGeometry(1.5, 0.04, 0.16), COL.wood, [0, 1.0, -0.52]);
-      [0x4ab8a0, 0xf2a03a, 0xe8473a, 0x8ad04a, 0xf2d04a, 0x6a8ae8].forEach((c, i) => P(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16 + (i % 2) * 0.04, 7), c, [-0.6 + i * 0.24, 1.1 + (i % 2) * 0.02, -0.52]));
-      // 茅草顶（两层，参差的裙边）
-      P(M, thatchRoof(1.22, 0.94, 0.62, { n: 14, R: 5, jag: 0.09, skirt: 0.13 }), "keep", [0, 1.62, -0.06]);
-      P(M, thatchRoof(0.62, 0.44, 0.46, { n: 10, R: 4, jag: 0.07, skirt: 0.1, cols: [0xecca7c, 0xd6ad60, 0xae8444, 0x6a4a2a, 0xf6dc9a] }), "keep", [0, 2.02, -0.06]);
+      P(M, new THREE.BoxGeometry(1.5, 0.04, 0.21), COL.wood, [0, .86, -.43]);
+      [0x4ab8a0, 0xf2a03a, 0xe8473a, 0x8ad04a, 0xf2d04a, 0x6a8ae8].forEach((c, i) => P(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16 + (i % 2) * 0.04, 7), c, [-0.6 + i * 0.24, .96 + (i % 2) * 0.02, -.397]));
+      // A swept ridge, six overlapping courses and a turned under eave.
+      const pos = [],
+        uv = [],
+        idx = [],
+        colors = [];
+      const R = mulberry(318);
+      for (let j = 0; j < 6; j++) {
+        const count = 112;
+        for (let i = 0; i <= count; i++) {
+          const a = ((i % count) * Math.PI * 2) / count;
+          // Rounded rectangle with even spacing along each side.
+          const dx = Math.cos(a),
+            dz = Math.sin(a),
+            k = (dx ** 8 + dz ** 8) ** (-1 / 8);
+          const u = dx * k,
+            v = dz * k,
+            rag = (i % count ? R() : 0.5) * 0.059;
+          for (const [t, out, dy, light, ty] of [
+            [0, -0.08, -0.045, 0.54, 0.91],
+            [0, 0.008, 0, 0.96, 0.99],
+            [0.24, 0, 0.011, 1.07, 0.76],
+            [1, -0.05, 0.028, 1, 0.01],
+          ]) {
+            const f = (j + t) / 6,
+              w = 1.37 - 0.58 * f,
+              d = 1.04 * (1 - f) + 0.024;
+            const x = w * u,
+              z = d * v - 0.08;
+            const y = 1.51 + 0.98 * f + 0.23 * f * f + (0.125 + 0.22 * f) * u ** 4 + dy + (rag - 0.025) * (1 - t);
+            const n = pos.length / 3;
+            pos.push(x + out * u, y, z + out * v);
+            uv.push(i / 112, 1 - ty);
+            colors.push(light, light * 0.86, light * 0.76);
+            if (i && n % 4) idx.push(n - 5, n, n - 1, n - 5, n - 4, n);
+          }
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      for (const [key, arr] of Object.entries({ position: pos, color: colors, uv })) g.setAttribute(key, new THREE.Float32BufferAttribute(arr, key === "uv" ? 2 : 3));
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      if (models?.vo3_bar) {
+        const roof = new THREE.Mesh(g, toon(0xffffff, { map: models.vo3_bar, vertexColors: true, side: THREE.DoubleSide }));
+        roof.applyMatrix4(P.M);
+        roof.userData.what = "vo:shop";
+        roof.name = "vo3_bar";
+        tagged.push(roof);
+        root.add(roof);
+      } else P(M, g, 0xe8ac4f);
+      const ridge = new THREE.CatmullRomCurve3(
+        Array.from({ length: 13 }, (_, i) => {
+          const t = (i - 6) / 6;
+          return new THREE.Vector3(0.87 * t, 2.74 + 0.41 * t ** 4, -0.08);
+        }),
+      );
+      P(M, new THREE.TubeGeometry(ridge, 28, 0.078, 8), 0x85391f);
+      for (const s of [-1, 1]) {
+        P(M, new THREE.SphereGeometry(0.083, 8, 6), 0xffb630, [s * 0.87, 3.15, -0.08]);
+        P(M, new THREE.BoxGeometry(0.17, 1.62, 0.16), 0x793721, [s * 0.91, 0.81, 0.51]);
+        for (const y of [0.17, 0.51, 1.07, 1.46])
+          for (let j = 0; j < 3; j++) P(M, new THREE.CylinderGeometry(0.127, 0.127, 0.024, 10), j === 1 ? 0x9f5427 : 0xffba4c, [s * 0.91, y + j * 0.024, 0.51]);
+        tikiFace(P, M, s * 0.91, 0.81, 0.591, 0.245, 0.43, s === 1 ? 0xd94425 : 0x148d91);
+        tikiFace(P, M, s * 0.91, 1.29, 0.591, 0.23, 0.29, 0xec8523);
+        // Pendant paper lamps with lacquer caps and tassels.
+        const x = s * 1.14;
+        rod(P, F, [x, 1.65, 0.71], [x, 0.84, 0.71], 0.012, 0.012, 0x76321e);
+        for (const y of [0.984, 1.35]) P(M, new THREE.CylinderGeometry(0.09, 0.09, 0.051, 9), 0x762e18, [x, y, 0.71]);
+        P(M, new THREE.SphereGeometry(0.143, 12, 9), 0xff5724, [x, 1.17, 0.71], 0, [1, 1.32, 1], 1.42);
+        P(M, new THREE.CylinderGeometry(0.149, 0.149, 0.061, 12), 0xffdf87, [x, 1.17, 0.71], 0, 1, 1.4);
+        P(M, new THREE.ConeGeometry(0.047, 0.125, 6), 0xffac2e, [x, 0.908, 0.71]);
+        halo(P.to(x, 1.17, 0.72), 1.37, 0xff812e);
+      }
+      for (const y of [0.12, 0.59, 1.5]) P(M, new THREE.BoxGeometry(1.88, 0.074, 0.09), 0x8f3e22, [0, y, y > 1 ? 0.53 : 0.44]);
+      for (let j = 0; j < 13; j++) P(F, new THREE.BoxGeometry(0.063, 0.063, 0.015), j % 2 ? 0xffdd6a : 0x27daca, [(j - 6) * 0.117, 0.59, 0.493], [0, 0, 0.785]);
+      P(M, new THREE.BoxGeometry(1.85, 1.39, 0.088), 0x7b3522, [0, 0.73, -0.676]);
+      P(M, new THREE.BoxGeometry(1.57, 0.69, 0.048), 0xffa53a, [0, 1.032, -0.57], 0, 1, 0.82);
+      for (let j = -5; j <= 5; j++) P(F, new THREE.BoxGeometry(0.033, 0.75, 0.045), 0x8a3620, [j * 0.147, 1.033, -0.5]);
+      halo(P.to(0, 1, -0.25), 2, 0xffb13f);
     }
-    // 屋顶尖上一根小提基柱 + 三片叶子
-    P(M, new THREE.CylinderGeometry(0.04, 0.05, 0.2, 7), 0x8a6244, [0, 2.52, -0.06]);
-    P(M, new THREE.SphereGeometry(0.05, 7, 5), 0xe8873a, [0, 2.64, -0.06]);
-    for (let k = 0; k < 3; k++) P(M, new THREE.ConeGeometry(0.025, 0.16, 4), 0x5aa84a, [Math.sin(k - 1) * 0.04, 2.72, -0.06], [0, 0, (k - 1) * 0.5], [1, 1, 0.4]);
-    // 招牌：屋檐前面挂一块冲浪板形状的牌子（青绿色 + 一朵扶桑花）
-    P(M, new THREE.CapsuleGeometry(0.11, 0.6, 4, 10), 0x3fb8b0, [0, 1.47, 0.62], [0, 0, Math.PI / 2], [1, 1, 0.28]);
-    P(F, new THREE.BoxGeometry(0.66, 0.025, 0.012), 0xfff4d8, [0, 1.47, 0.655]);
-    hibiscusParts(P, F, -0.26, 1.47, 0.66, 0xf0465a, 1.1, Math.PI / 2 - 0.1, 0);
-    if (!models?.vo2_bar) {
-      // 柱子上的提基面具
-      tikiFace(P, M, -0.9, 1.05, 0.56, 0.2, 0.27, 0x3fa7a0);
-      tikiFace(P, M, 0.9, 1.05, 0.56, 0.2, 0.27, 0xe8873a);
-      tikiFace(P, M, -0.9, 0.62, 0.56, 0.18, 0.22, 0xd8503f);
-    }
+    // The carved sun emblem projects past the front eave.
+    P(M, new THREE.CylinderGeometry(0.29, 0.31, 0.1, 16), 0x643120, [0, 1.74, 0.93], [Math.PI / 2, 0, 0]);
+    P(M, new THREE.TorusGeometry(0.265, 0.022, 5, 20), 0xffba38, [0, 1.74, 0.99]);
+    tikiFace(P, M, 0, 1.73, 1, 0.33, 0.39, 0x1fa69e);
+    for (let j = -2; j <= 2; j++)
+      P(
+        M,
+        new THREE.SphereGeometry(0.076, 7, 5),
+        [0xe33c21, 0xffb620, 0x19a780][Math.abs(j)],
+        [0.17 * Math.sin(j * 0.59), 2.06 - 0.034 * j * j, 0.948],
+        [0, 0, -j * 0.42],
+        [1, 2.3, 0.44],
+      );
     // 贝壳串 + 彩灯串（沿前檐垂下来）
     const sag = (x, y0, k) => y0 - k * (1 - (x / 0.9) ** 2);
     {
       const cv = new THREE.CatmullRomCurve3([-0.9, -0.45, 0, 0.45, 0.9].map((x) => new THREE.Vector3(x, sag(x, 1.42, 0.14), 0.58)));
       P(F, new THREE.TubeGeometry(cv, 20, 0.006, 4), 0x3a2a22);
       const lc = [0xff5a5a, 0xffd24a, 0x5ad07a, 0x5ab4ff, 0xff8ad8];
-      for (let i = 0; i < 9; i++) { const x = -0.8 + i * 0.2, p = cv.getPoint((x + 0.9) / 1.8); P(M, new THREE.SphereGeometry(0.03, 6, 4), lc[i % 5], [p.x, p.y - 0.035, p.z], 0, [1, 1.3, 1], 1.2); if (i % 2 === 0) halo(P.to(p.x, p.y - 0.04, p.z), 0.42, lc[i % 5]); }
+      for (let i = 0; i < 9; i++) { const x = -0.8 + i * 0.2, p = cv.getPoint((x + 0.9) / 1.8); P(M, new THREE.SphereGeometry(0.046, 6, 4), lc[i % 5], [p.x, p.y - 0.035, p.z], 0, [1, 1.3, 1], 1.2); if (i % 2 === 0) halo(P.to(p.x, p.y - 0.04, p.z), 0.42, lc[i % 5]); }
       const cv2 = new THREE.CatmullRomCurve3([-0.9, -0.45, 0, 0.45, 0.9].map((x) => new THREE.Vector3(x, sag(x, 1.3, 0.1), 0.6)));
       P(F, new THREE.TubeGeometry(cv2, 20, 0.005, 4), COL.rope);
       for (let i = 0; i < 8; i++) { const x = -0.7 + i * 0.2, p = cv2.getPoint((x + 0.9) / 1.8); P(F, new THREE.ConeGeometry(0.025, 0.05, 6), i % 2 ? 0xffd8e0 : 0xfff6ea, [p.x, p.y - 0.035, p.z], [Math.PI, 0, 0]); }
     }
+    const drink = at(...P.to(0,-.18,0).toArray(),SHOP.rot,SC);
     // 柜台上：两个椰子饮料（吸管 + 小伞）+ 一个菠萝 + 调酒壶
     for (const [x, c] of [[-0.45, 0xff6a8a], [-0.2, 0x5ab4ff]]) {
-      P(M, new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), 0x7a5232, [x, 0.93, 0.32], [Math.PI, 0, 0]);
-      P(M, new THREE.CylinderGeometry(0.058, 0.058, 0.01, 10), 0xfff4e0, [x, 0.935, 0.32]);
-      P(F, new THREE.CylinderGeometry(0.006, 0.006, 0.16, 4), 0xff4a6a, [x + 0.02, 1.0, 0.32], [0, 0, -0.3]);
-      P(F, new THREE.ConeGeometry(0.06, 0.03, 8), c, [x - 0.03, 1.06, 0.31], [0, 0, 0.25]);
-      P(F, new THREE.CylinderGeometry(0.003, 0.003, 0.09, 3), 0xffffff, [x - 0.025, 1.02, 0.31], [0, 0, 0.25]);
+      drink(M, new THREE.SphereGeometry(0.07, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62), 0x7a5232, [x, 0.93, 0.32], [Math.PI, 0, 0]);
+      drink(M, new THREE.CylinderGeometry(0.058, 0.058, 0.01, 10), 0xfff4e0, [x, 0.935, 0.32]);
+      drink(F, new THREE.CylinderGeometry(0.006, 0.006, 0.16, 4), 0xff4a6a, [x + 0.02, 1.0, 0.32], [0, 0, -0.3]);
+      drink(F, new THREE.ConeGeometry(0.06, 0.03, 8), c, [x - 0.03, 1.06, 0.31], [0, 0, 0.25]);
+      drink(F, new THREE.CylinderGeometry(0.003, 0.003, 0.09, 3), 0xffffff, [x - 0.025, 1.02, 0.31], [0, 0, 0.25]);
     }
-    P(M, new THREE.SphereGeometry(0.075, 10, 8), { face: (x, y, z) => ((Math.floor(y * 40 + Math.atan2(z, x) * 3) % 2) ? 0xf2c03a : 0xd8a02a) }, [0.25, 0.94, 0.3], 0, [1, 1.3, 1]);
-    for (let k = 0; k < 5; k++) P(M, new THREE.ConeGeometry(0.02, 0.12, 4), 0x5aa84a, [0.25 + Math.cos(k * 1.26) * 0.02, 1.08, 0.3 + Math.sin(k * 1.26) * 0.02], [Math.sin(k * 1.26) * 0.4, 0, -Math.cos(k * 1.26) * 0.4]);
-    P(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16, 8), 0xc8ccd4, [0.55, 0.94, 0.28]);
-    P(M, new THREE.CylinderGeometry(0.02, 0.035, 0.04, 8), 0xa8acb4, [0.55, 1.04, 0.28]);
+    drink(M, new THREE.SphereGeometry(0.075, 10, 8), { face: (x, y, z) => ((Math.floor(y * 40 + Math.atan2(z, x) * 3) % 2) ? 0xf2c03a : 0xd8a02a) }, [0.25, 0.94, 0.3], 0, [1, 1.3, 1]);
+    for (let k = 0; k < 5; k++) drink(M, new THREE.ConeGeometry(0.02, 0.12, 4), 0x5aa84a, [0.25 + Math.cos(k * 1.26) * 0.02, 1.08, 0.3 + Math.sin(k * 1.26) * 0.02], [Math.sin(k * 1.26) * 0.4, 0, -Math.cos(k * 1.26) * 0.4]);
+    drink(M, new THREE.CylinderGeometry(0.035, 0.04, 0.16, 8), 0xc8ccd4, [0.55, 0.94, 0.28]);
+    drink(M, new THREE.CylinderGeometry(0.02, 0.035, 0.04, 8), 0xa8acb4, [0.55, 1.04, 0.28]);
     // 右边：靠在柱子上的冲浪板 + 两个水果箱
     P(M, new THREE.CapsuleGeometry(0.15, 0.95, 4, 12), { face: (x, y, z) => (Math.abs(x) < 0.03 ? 0xffffff : y > 0.25 ? 0xff8a3a : 0x3fb8d0) }, [-1.1, 0.65, 0.05], [0.05, -0.3, 0.22], [1, 1, 0.22]);
     {
       const R = at(...P.to(-1.1, 0, 0.72).toArray(), SHOP.rot - 0.2, SC);
       R(M, new THREE.BoxGeometry(0.36, 0.22, 0.28), { face: (x, y) => (Math.floor((y + 1) * 18) % 2 ? 0xc49a6b : 0xa67c50) }, [0, 0.11, 0]);
       R(M, new THREE.BoxGeometry(0.32, 0.18, 0.26), { face: (x, y) => (Math.floor((y + 1) * 18) % 2 ? 0xc49a6b : 0xa67c50) }, [0.04, 0.31, -0.02], 0.15);
-      for (const [x, z] of [[-0.09, -0.06], [0.08, 0.06], [0.1, -0.07]]) R(M, new THREE.SphereGeometry(0.075, 8, 6), 0x7a5232, [x, 0.25, z]);
+      for (const [x, z] of [[-0.09, -0.06], [0.09, 0.03]]) R(M, new THREE.SphereGeometry(0.075, 8, 6), 0x7a5232, [x, 0.46, z]);
       for (const [x, z] of [[-0.05, 0.0], [0.11, -0.03]]) {
         R(M, new THREE.SphereGeometry(0.07, 8, 7), { face: (x2, y2, z2) => ((Math.floor(y2 * 40 + Math.atan2(z2, x2) * 3) % 2) ? 0xf2c03a : 0xd8a02a) }, [x, 0.49, z], 0, [1, 1.3, 1]);
         for (let k = 0; k < 4; k++) R(M, new THREE.ConeGeometry(0.018, 0.1, 4), 0x5aa84a, [x + Math.cos(k * 1.6) * 0.02, 0.6, z + Math.sin(k * 1.6) * 0.02], [Math.sin(k * 1.6) * 0.4, 0, -Math.cos(k * 1.6) * 0.4]);
@@ -1892,7 +2307,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   /* ---------------- 拍照框（沙滩左边）：竹框 + 上面一串扶桑花 + 角上一只海星 */
   {
     const y0 = heightAt(PHOTO.x, PHOTO.z), P = at(PHOTO.x, y0, PHOTO.z, 0.12), M = L("small");
-    for (const sx of [-1, 1]) { P(M, new THREE.CylinderGeometry(0.04, 0.045, 1.35, 7), COL.bamboo, [sx * 0.5, 0.675, 0]); for (const y of [0.4, 0.85]) P(M, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 7), COL.bambooD, [sx * 0.5, y, 0]); }
+    for (const sx of [-1, 1]) { P(M, new THREE.CylinderGeometry(0.04, 0.045, 1.56, 7), COL.bamboo, [sx * 0.5, 0.57, 0]); for (const y of [0.4, 0.85]) P(M, new THREE.CylinderGeometry(0.05, 0.05, 0.02, 7), COL.bambooD, [sx * 0.5, y, 0]); }
     for (const y of [1.25, 0.32]) P(M, new THREE.CylinderGeometry(0.035, 0.035, 1.1, 7), COL.bamboo, [0, y, 0], [0, 0, Math.PI / 2]);
     for (let i = 0; i < 7; i++) { const x = -0.42 + i * 0.14; P(M, new THREE.SphereGeometry(0.045, 7, 5), 0x4c9a45, [x, 1.3, 0.02]); hibiscusParts(P, M, x, 1.32, 0.05, COL.hib[i % 4], 0.9, 1.1, 0); }
     P(M, starGeo(0.09, 0.025), 0xff8a5a, [0.5, 0.95, 0.05], [Math.PI / 2, 0, 0.3]);
@@ -1903,11 +2318,140 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   for (const [x, z] of [[-0.25, 4.35], [0.95, 4.35], [-1.45, 1.75], [-2.55, -0.55], [1.55, 0.75], [4.4, 1.9], [4.05, -1.05], [-4.85, 0.35]]) torch(x, z, 0.9);
 
   /* ---------------- 椰子树、龟背竹、蕨、扶桑花、火山石、海滩小东西 */
+  // Curved folded ribbons. Keep the lighting normals pointed out of the crown
+  // on both sides, even when looking up from the beach.
+  const atlas = models?.vo3_fronds;
+  const crown = [],
+    thicket = [];
+  function fan(batch, x, y, z, size, phase, high, rand) {
+    const pos = [],
+      uv = [],
+      col = [],
+      normals = [],
+      ix = [];
+    const n = high ? 6 : 2;
+    for (let j = 0; j < (high ? 16 : 11); j++) {
+      const a = phase + j * 2.4,
+        u = Math.cos(a),
+        v = Math.sin(a);
+      const tier = j / (high ? 16 : 11),
+        len = size * (0.98 + rand() * 0.28 - 0.51 * tier);
+      const lift = size * (high ? 0.24 + 0.42 * tier : 0.46 + 0.53 * tier),
+        curl = size * (high ? 0.96 - 0.81 * tier : 0.56 - 0.48 * tier);
+      const tile = (high ? 0 : 2) + (j % 2),
+        bend = rand() * 0.4 - 0.2;
+      const color = new THREE.Color(high ? [0xb3e18b, 0xe4f89b, 0xfffaaa][Math.floor(tier * 3)] : [0x87ce86, 0xffef78, 0x75d1b8, 0xc6ee92][Math.floor(phase * 3) % 4]);
+      for (let i = 0; i <= n; i++)
+        for (let k = -1; k <= 1; k++) {
+          const t = i / n,
+            w = len * (high ? 0.193 : 0.27),
+            off = k * w + bend * len * t * t;
+          const b = pos.length / 3;
+          pos.push(x + u * len * t - v * off, y + lift * (2 * t - t * t) - curl * t * t - Math.abs(k) * w * 0.55, z + v * len * t + u * off);
+          uv.push(((tile % 2) + 0.5 + k * 0.496) / 2, 1 - (Math.floor(tile / 2) + 0.004 + t * 0.992) / 2);
+          const light = (0.62 + 0.48 * t) * (k ? 0.9 : 1.1);
+          col.push(color.r * light, color.g * light, color.b * light);
+          normals.push(...new THREE.Vector3(u * t - v * k * 0.38, 1.16 - 0.68 * t, v * t + u * k * 0.38).normalize().toArray());
+          if (i && k > -1) ix.push(b - 4, b - 3, b, b - 4, b, b - 1);
+        }
+    }
+    const g = new THREE.BufferGeometry();
+    for (const [key, a] of Object.entries({ position: pos, normal: normals, color: col, uv }))
+      g.setAttribute(key, new THREE.Float32BufferAttribute(a, key === "uv" ? 2 : 3));
+    g.setIndex(ix);
+    batch.push(g);
+  }
+  function leafyMesh(batch) {
+    const mat = toon(0xffffff, { map: atlas, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.38 });
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\nnormal *= faceDirection;");
+    };
+    mat.forceSinglePass = true;
+    const m = new THREE.Mesh(merge(batch), mat);
+    m.raycast = noRay;
+    root.add(m);
+    return m;
+  }
+  if (atlas) {
+    const groundPlants = [], covePlants = [];
+    for (const [x, z, s] of [
+      [-4.43, 2.87, 0.51],
+      [-5.23, 1.2, 0.79],
+      [-4.09, 3.55, 0.29],
+      [-1.06, 3.8, 0.31],
+      [-1.34, 2.56, 0.4],
+      [-3.9, 1.3, 0.68],
+      [-4.85, 0.3, 0.72],
+      [-2.5, 0.48, 0.44],
+      [-1.66, -1.2, 0.68],
+      [0.28, -1.43, 0.52],
+      [2.57, -1.49, 0.36],
+      [5.37, 2.72, 0.79],
+      [4.25, 3.38, 0.64],
+      [3.18, 4.15, 0.54],
+      [2.31, 4.4, 0.44],
+      [3.52, 1.7, 0.63],
+      [5.73, -1.44, 0.84],
+      [5.06, -4.48, 0.72],
+      [3.45, -4.95, 0.62],
+    ]) {
+      for (let i = 0; i < 3; i++) {
+        const X = x + 0.35 * Math.sin(i * 2),
+          Z = z + 0.29 * Math.cos(i * 2);
+        const bed = x < 0 && z > 0 ? covePlants : groundPlants;
+        bed.push([X, heightAt(X, Z), Z, s * (1 - i * 0.18)]);
+      }
+    }
+    for (const [beds, seed] of [[gardens, 1911833839], [groundPlants, 954217269], [covePlants, 412], [shoreGardens, 814]]) {
+      const rand = mulberry(seed);
+      for (const [x, y, z, r] of beds) {
+        const phase = rand() * 6;
+        fan(thicket, x, y - 0.045, z, r * 1.15, phase, false, rand);
+        contact(x, z, r * 1.34);
+        if (r > 0.33 && rand() < 0.65) {
+          const c = [0xff3450, 0xff7030, 0xffca25, 0xff6280][Math.floor(rand() * 4)];
+          for (let j = 0; j < 4; j++) {
+            const a = phase + j * 2.4,
+              b = r * (0.14 + rand() * 0.55);
+            const X = x + Math.cos(a) * b,
+              Z = z + Math.sin(a) * b,
+              Y = y + r * (0.88 + rand() * 0.28) - 0.23 * b;
+            rod(G0, L("small"), [x, y - 0.04, z], [X, Y, Z], 0.012, 0.008, 0x53943d, 4, 0, true);
+            const size = Math.min(0.145, r * 0.215);
+            if (phase > 4.95) {
+              for (let k = 0; k < 4; k++) {
+                const angle = a + k * 0.41,
+                  reach = size * (2 - k * 0.49);
+                const tip = [X + reach * Math.cos(angle), Y + size * (0.55 + k * 0.51), Z + reach * Math.sin(angle)];
+                const [mid, rot, len] = stick([X, Y, Z], tip);
+                G0(L("small"), new THREE.ConeGeometry(size * 0.39, len, 5), [0xe04120, 0xff6721, 0xffad16, 0xffdb29][k], mid, rot);
+              }
+            } else {
+              const flower = at(X, Y, Z, a, size);
+              for (let k = 0; k < 5; k++) {
+                const t = k * Math.PI * 0.4;
+                flower(
+                  L("small"),
+                  new THREE.IcosahedronGeometry(0.51, 0),
+                  c,
+                  [0.57 * Math.sin(t), 0.16 + 0.24 * Math.cos(t), 0.57 * Math.cos(t)],
+                  [0, t, 0],
+                  [1, 0.56, 1.23],
+                );
+              }
+              flower(L("small"), new THREE.IcosahedronGeometry(0.31, 0), 0xffda43, [0, 0.41, 0.12]);
+            }
+          }
+        }
+      }
+    }
+    leafyMesh(thicket);
+  }
   const canopyList = [];
   function palm(x, z, s, seed, lean = 0.28, leanA = 0) {
     const y = heightAt(x, z), P = at(x, y, z, 0, s);
     let top;
-    if (models?.vo2_palm && models.vo2_crown) {
+    if (models?.vo2_palm && atlas) {
       contact(x, z, 0.28 * s);
       const trunk = models.vo2_palm.clone(), p = trunk.attributes.position;
       const dx = lean * 2.1 * Math.sin(leanA), dz = lean * 2.1 * Math.cos(leanA);
@@ -1918,16 +2462,16 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
       trunk.computeVertexNormals();
       P(L("big"), trunk, "keep");
       top = [dx, 2.1, dz];
-      P(L("canopy"), models.vo2_crown, "keep", top, seed * 2.39);
+      fan(crown, ...P.to(...top).toArray(), 1.07 * s, seed * 2.39, true, palmRandom);
     } else top = palmParts(P, L("big"), L("canopy"), { h: 2.1, lean, leanA, seed, nf: 7, fl: 1.0 });
     const tw = P.to(top[0], top[1], top[2]);
     canopyList.push({ x: tw.x, z: tw.z, r: 1.15 * s, y0: tw.y - 0.5 * s });
     block(x, z, 0.15 * s);
   }
   for (const [x, z, s, seed, lean, la] of [
-    [-5.15, 1.85, 1.0, 1, 0.3, -1.2], [-4.4, 3.5, 0.92, 2, 0.32, -0.6], [-5.35, -2.65, 1.05, 3, 0.25, -1.9], [-2.05, -2.3, 0.95, 4, 0.2, 0.4],
-    [1.72, -1.95, 0.92, 5, 0.22, -0.3], [5.1, 2.55, 0.95, 6, 0.32, 1.1], [5.45, -1.3, 0.95, 8, 0.28, 1.7],
-    [5.05, -4.55, 0.9, 9, 0.3, 2.2], [3.55, -5.05, 0.82, 10, 0.25, 3.0], [-3.95, -3.55, 0.95, 11, 0.26, -2.4], [-3.05, 4.4, 0.8, 12, 0.36, -0.2],
+    [-5.15, 1.85, 1.27, 1, 0.3, -1.2], [-4.53, 2.85, 1.11, 2, 0.27, -.8], [-5.35, -2.65, 1.47, 3, 0.25, -1.9], [-2.05, -4.75, 1.13, 4, .29, -1.4],
+    [5.41, 1.95, 1.35, 6, 0.46, 1.73], [5.45, -1.3, 1.29, 8, 0.28, 1.7],
+    [5.05, -4.55, 0.9, 9, 0.3, 2.2], [3.55, -5.05, 1.32, 10, 0.25, 3.0], [-4.55, -4.75, 1.32, 11, 0.34, -2.4],
   ]) palm(x, z, s, seed, lean, la);
   // 龟背竹
   for (const [x, z, s, seed] of [[-5.55, -0.35, 0.9, 1], [-2.55, -2.65, 0.95, 2], [0.95, -1.75, 0.85, 3], [5.6, 0.75, 0.8, 4], [-5.35, 0.55, 0.9, 5], [-1.35, -1.85, 0.8, 7], [4.35, -3.35, 0.75, 8]]) {
@@ -1965,18 +2509,28 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     block(x, z, 0.32 * s);
   }
   // 火山石（沙滩上、草地边、火山脚）
-  for (const [x, z, r, i] of [[1.85, 4.65, 0.2, 1], [-0.75, 4.75, 0.16, 2], [4.4, 3.3, 0.22, 3], [-5.35, 1.0, 0.2, 4], [-3.0, -2.95, 0.26, 5], [2.95, -2.95, 0.22, 6], [-1.6, 3.65, 0.15, 7], [3.05, 1.3, 0.14, 8], [-5.65, -1.5, 0.24, 9], [5.85, -0.6, 0.2, 10], [1.4, 4.95, 0.13, 11], [-2.0, 4.6, 0.18, 12], [4.95, 3.8, 0.17, 13], [-1.6, -2.75, 0.24, 14]]) {
+  for (const [x, z, r, i] of [[1.85, 4.65, 0.2, 1], [-0.75, 4.75, 0.16, 2], [4.4, 3.3, 0.22, 3], [-5.35, 1.0, 0.2, 4], [-3.0, -2.95, 0.26, 5], [2.95, -2.95, 0.22, 6], [-1.6, 3.65, 0.15, 7], [3.05, 1.3, 0.14, 8], [-5.65, -1.5, 0.24, 9], [5.85, -0.6, 0.2, 10], [1.4, 4.95, 0.13, 11], [-1.71, 4.39, 0.12, 12], [4.95, 3.8, 0.17, 13], [-1.6, -2.75, 0.24, 14]]) {
     const inset = smooth(2.9, 2.45, T.coneInfo(x, z).r);
     basalt(L("big"), x, heightAt(x, z) + r * (0.2 - 0.54 * inset), z, r, 0.82, i,
       () => G0(L("big"), lavaRock(r, i * 5, 0.72), COL.basaltRock[i % 4], [x, heightAt(x, z) + r * 0.2, z], i));
     block(x, z, r + 0.05);
   }
+  // At low tide the dark sand catches bands of pale shell fragments.
+  const flecks = mulberry(195);
+  for (let i = 0; i < 168; i++) {
+    const x = -4.05 + 2.68 * flecks(),
+      z = 3.39 + 1.59 * flecks();
+    const y = heightAt(x, z);
+    if (y < SY + 0.03 || y > SY + 0.39 || cove(x, z) < 0.56) continue;
+    const r = 0.012 + 0.046 * flecks() ** 3;
+    G0(L("small"), new THREE.IcosahedronGeometry(r, 0), [0x393343, 0x433e4b, 0xb79e86, 0x9f8e86][i % 4], [x, y + 0.003, z], i, [1, 0.48, 0.8]);
+  }
   // 黑沙滩上的小东西：海星、贝壳、一根漂流木
-  for (const [x, z, c, k] of [[-1.05, 4.55, 0xff8a5a, 0], [2.85, 4.4, 0xff6a8a, 1], [-3.85, 3.95, 0xffb04a, 2], [4.7, 2.9, 0xff8a5a, 3]]) G0(L("small"), starGeo(0.08, 0.025), c, [x, heightAt(x, z) + 0.01, z], k * 1.3);
-  for (const [x, z, k] of [[-0.35, 4.6, 0], [1.45, 4.5, 1], [-2.45, 4.35, 2], [3.6, 3.9, 3]]) G0(L("small"), new THREE.SphereGeometry(0.045, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), k % 2 ? 0xffe0e8 : 0xfff4e4, [x, heightAt(x, z), z], k, [1, 0.6, 1.2]);
+  for (const [x, z, c, k] of [[-1.05, 4.55, 0xff8a5a, 0], [2.85, 4.4, 0xff6a8a, 1], [-3.85, 3.63, 0xffb04a, 2], [4.7, 2.9, 0xff8a5a, 3]]) G0(L("small"), starGeo(0.08, 0.025), c, [x, heightAt(x, z) + 0.01, z], k * 1.3);
+  for (const [x, z, k] of [[-0.35, 4.6, 0], [1.45, 4.5, 1], [-2.63, 3.56, 2], [3.6, 3.9, 3]]) G0(L("small"), new THREE.SphereGeometry(0.045, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), k % 2 ? 0xffe0e8 : 0xfff4e4, [x, heightAt(x, z), z], k, [1, 0.6, 1.2]);
   {
-    const x = -1.95, z = 4.25, R = at(x, heightAt(x, z), z, 0.5);
-    R(L("big"), new THREE.CylinderGeometry(0.07, 0.09, 0.95, 8), COL.drift, [0, 0.06, 0], [0, 0, Math.PI / 2]);
+    const x = -2.12, z = 4.03, R = at(x, heightAt(x, z), z, -0.43);
+    R(L("big"), new THREE.CylinderGeometry(0.07, 0.09, 0.76, 8), COL.drift, [0, 0.06, 0], [0, 0, Math.PI / 2]);
     R(L("big"), new THREE.CylinderGeometry(0.03, 0.045, 0.32, 6), COL.drift, [0.25, 0.13, 0.08], [0.4, 0, 0.9]);
     block(x, z, 0.25);
   }
@@ -1988,7 +2542,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     for (let i = 0; i < N; i++) {
       const a = (i / N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
       let r = 1.2;
-      for (; r < 4.6; r += 0.04) { const x = VO.x + ca * r, z = VO.z + sa * r; if (landH(x, z) < 0.42 || T.coastSD(x, z) > -0.1) break; }
+      for (; r < 4.6; r += 0.04) { const x = VO.x + ca * r, z = VO.z + sa * r; if (T.coneH(x, z) < 0.42 || T.coastSD(x, z) > -0.1) break; }
       rmin = Math.min(rmin, r);
       const rc = r - 0.36;
       block(VO.x + ca * rc, VO.z + sa * rc, 0.42);
@@ -1998,7 +2552,6 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
   }
 
   /* ---------------- 合并、描边、打标签 */
-  const tagged = [];
   const emit = (name, line, tag, mat = voMat) => {
     const list = BK[name];
     if (!list || !list.length) return null;
@@ -2028,8 +2581,7 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     emit(name + "Fine", 0, tag);
   }
   // 椰子树冠单独一个网格（角色走到树底下时变半透明）
-  const canopyMat = glowToon(toon, U, { opacity: 1 });
-  const canopyMesh = emit("canopy", 0.016, null, canopyMat);
+  const canopyMesh = crown.length ? leafyMesh(crown) : emit("canopy", 0.016, null, glowToon(toon, U));
   const canopyLine = canopyMesh.children[0] ? canopyMesh.children[0].material : {}; // 柔和画风（不描边）下没有外壳子网格，以前这里直接报错、整座岛进不去
   let fadeK = 1;
 
@@ -2251,9 +2803,11 @@ export function buildVolcanoIsle({ toon, outlined, glowSprite, textSprite, SEA_Y
     let under = false;
     if (focus) for (const p of Array.isArray(focus) ? focus : [focus]) if (p && canopyList.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r)) under = true;
     fadeK += ((under ? 0.3 : 1) - fadeK) * Math.min(1, dt * 6);
-    canopyMat.opacity = canopyLine.opacity = fadeK;
-    canopyMat.transparent = canopyLine.transparent = fadeK < 0.99;
-    canopyMat.depthWrite = canopyLine.depthWrite = fadeK > 0.95;
+    // Keep alpha testing independent of the crown opacity.
+    if (crown.length) canopyMesh.material.alphaTest = .38 * fadeK;
+    canopyMesh.material.opacity = canopyLine.opacity = fadeK;
+    canopyMesh.material.transparent = canopyLine.transparent = fadeK < 0.99;
+    canopyMesh.material.depthWrite = canopyLine.depthWrite = fadeK > 0.95;
   }
   // 温泉：n = 0 / 1 / 2 个人在泡，蒸汽一档比一档浓；done = 泡完了，石头上放两条小毛巾、水里漂着柚子
   function setSpring({ n = 0, done = false } = {}) {
