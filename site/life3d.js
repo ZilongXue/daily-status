@@ -347,6 +347,27 @@ export function createLife3D(ctx) {
     const c = renderer.domElement;
     interior.resize(c.clientWidth || c.width, c.clientHeight || c.height);
   }
+  // v75 室内的新光影：主光从左上方斜着照进来、有影子，天光压低，灯和炉火外面有柔光（数值在 interior3d 的灯光表上按比例调）
+  let room = null;
+  function litRoom() {
+    if (!room) {
+      const L = { dir: [] };
+      interior.scene.traverse((o) => { if (o.isHemisphereLight) L.hemi = o; else if (o.isDirectionalLight) L.dir.push(o); });
+      L.key = L.dir.find((l) => l.parent === interior.scene); L.fill = L.dir.find((l) => l !== L.key);
+      const moving = (o) => { for (let p = o; p; p = p.parent) if (tankFish.some((x) => x.f.root === p) || homePets.some((x) => x.o.root === p)) return true; return false; };
+      ctx.look.autoSurf(interior.scene, moving, true); ctx.look.castAll(interior.scene);
+      if (L.key) {
+        L.key.position.set(-3.4, 6.2, 5.2); L.key.castShadow = true;
+        L.key.shadow.mapSize.set(1024, 1024);
+        Object.assign(L.key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 0.5, far: 18 });
+        L.key.shadow.bias = -0.001; L.key.shadow.normalBias = 0.02; L.key.shadow.radius = 4;
+      }
+      room = L;
+    }
+    if (room.hemi) room.hemi.intensity *= 0.75;
+    if (room.key) { room.key.intensity *= 1.2; room.key.castShadow = ctx.look.shadows(); }
+    if (room.fill) room.fill.intensity *= 0.45;
+  }
   function renderInside(t, dt) {
     if (cookT > 0) cookT -= dt;
     interior.cook(cookT > 0 ? 1 : 0.15);
@@ -365,7 +386,8 @@ export function createLife3D(ctx) {
     }
     for (const x of homePets) x.o.update(t, dt, "sleep");
     interior.update(t, dt);
-    renderer.render(interior.scene, interior.camera);
+    if (ctx.look) { litRoom(); ctx.look.draw(interior.scene, interior.camera); }
+    else renderer.render(interior.scene, interior.camera);
     if (labelBox && !labelBox.hidden) {
       const c = renderer.domElement, w = c.clientWidth, h = c.clientHeight;
       for (const b of labelBox.children) { interior.hotspotScreen(b.dataset.hs, w, h, lpos); b.style.transform = `translate(${lpos.x | 0}px, ${lpos.y | 0}px) translate(-50%, -100%)`; }
