@@ -25,6 +25,7 @@ export const sound = {
     else if (k === "snap") { noise(0.05, 3200, 0.3, 1, "bandpass"); noise(0.06, 2200, 0.26, 1, "bandpass", 0.09); }
     else if (k === "pop") { note(620, t, 0.22, 0.1, "sine", out); note(930, t + 0.07, 0.3, 0.08, "sine", out); }
     else if (k === "open" || k === "glow") [72, 77, 81, 84, 89].forEach((m, i) => note(hz(m + (k === "open" ? 0 : 5)), t + i * 0.075, 1.2, 0.07, "sine", out));
+    else if (k === "whoosh") { noise(2.2, 200, 0.22, 0.6, "bandpass", 0, 3600); noise(1.6, 5200, 0.03, 0.8, "bandpass", 1.5); }
     else if (k === "sail") noise(3.5, 420, 0.1, 0.4, "lowpass", 0, 900);
     else if (k === "tick") { note(520, t, 0.12, 0.1, "triangle", out); note(1040, t + 0.06, 0.25, 0.06, "sine", out); }
     else if (k === "no") { note(240, t, 0.14, 0.1, "triangle", out); note(200, t + 0.12, 0.2, 0.1, "triangle", out); }

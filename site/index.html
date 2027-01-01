@@ -20,6 +20,35 @@
 </script>
 </head>
 <body>
+<!-- 从 g/ 页转场过来：先铺同一个底色，等这一页能看了，再从一个玻璃球里展开。平时打开不会执行 -->
+<script>
+(function () {
+  var at = 0; try { at = +sessionStorage.getItem("nest.in"); sessionStorage.removeItem("nest.in"); } catch (e) {}
+  if (!at || Date.now() - at > 60000) return;
+  var d = document, o = d.createElement("div"), b = d.createElement("div"), st = d.createElement("style"), R = 76, t0 = Date.now(), open = 0, run = 0, last = t0, calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  st.textContent = "#nest-in,#nest-in-ball{position:fixed;z-index:99999;pointer-events:none}#nest-in{inset:0;background:#fff6ec;pointer-events:auto}#nest-in-ball{left:50%;top:42%;width:400px;height:400px;margin:-200px 0 0 -200px;border-radius:50%;opacity:0;transform:scale(0);background:radial-gradient(circle at 33% 26%,rgba(255,255,255,.95) 0 5%,rgba(255,255,255,0) 15%),radial-gradient(circle,rgba(255,255,255,0) 62%,rgba(190,214,255,.5) 90%,rgba(255,255,255,.95) 97%,rgba(255,210,125,.9) 100%);box-shadow:0 0 90px rgba(255,196,120,.55)}#nest-in-ball svg{position:absolute;left:0;top:0;width:400px;height:480px;z-index:-1;overflow:visible}#nest-in-ball .f{animation:nest-f 3.4s linear infinite}#nest-in-ball .g{animation-duration:4.7s}@keyframes nest-f{from{transform:translateY(-190px)}to{transform:translateY(190px)}}";
+  b.innerHTML = "<svg viewBox='0 0 400 480'><defs><linearGradient id='nia' x2='0' y2='1'><stop stop-color='#8fa6e0'/><stop offset='.55' stop-color='#f3bcb4'/><stop offset='.8' stop-color='#ffe0b4'/></linearGradient><clipPath id='nib'><circle cx='200' cy='200' r='194'/></clipPath></defs><path d='M78 352h244l26 92q4 20-18 20H70q-22 0-18-20z' fill='#a5603a'/><path d='M72 372h256l6 20H66z' fill='#ffd27d'/><path d='M200 444c-26-17-13-33 0-20 13-13 26 3 0 20z' fill='#ff6f91'/><circle cx='200' cy='200' r='196' fill='url(#nia)'/><g clip-path='url(#nib)'><path d='M-10 292q110-58 210-36t210 20v140H-10z' fill='#fff'/><path d='M262 282v-26h16v26zM270 92l44 70h-18l32 48h-22l34 50H200l34-50h-22l32-48h-18z' fill='#2f7d5b'/><path d='M270 92l16 26q-16 12-32 0zM226 210q44 20 88 0l-12-18q-32 16-64 0z' fill='#fff' opacity='.9'/><path d='M108 204h94v84h-94z' fill='#ffe9c2'/><path d='M90 210l24-60h82l24 60z' fill='#e0526a'/><path d='M100 186l14-36h82l14 36q-14 12-28 0-14 12-27 0-14 12-28 0-13 12-27 0z' fill='#fff'/><path d='M122 288v-38q0-16 15-16t15 16v38z' fill='#b4633c'/><path d='M166 232h24v24h-24z' fill='#ffbf55'/><g class='f' fill='#fff'><circle cx='90' cy='120' r='6'/><circle cx='170' cy='60' r='5'/><circle cx='250' cy='150' r='6'/><circle cx='330' cy='90' r='5'/><circle cx='130' cy='260' r='5'/><circle cx='300' cy='270' r='6'/></g><g class='f g' fill='#fff'><circle cx='60' cy='200' r='4'/><circle cx='210' cy='130' r='5'/><circle cx='290' cy='40' r='4'/><circle cx='350' cy='220' r='5'/><circle cx='190' cy='300' r='4'/></g></g></svg>"; o.id = "nest-in"; b.id = "nest-in-ball"; d.head.appendChild(st); d.body.appendChild(o); d.body.appendChild(b); d.documentElement.style.background = "#fff6ec";
+  function ready() { var l = d.getElementById("lock"), s = d.getElementById("scene"), a = d.getElementById("app"); return (l && !l.hidden) || (a && !a.hidden && s && !s.classList.contains("loading3d")); }
+  function end() { [o, b, st].forEach(function (x) { x.remove(); }); d.documentElement.style.background = ""; }
+  function frame() {
+    var now = Date.now(), t = now - t0, dt = Math.min(50, now - last); last = now; // 刚打开时会卡几帧，按帧推进才不会跳
+    if (!open) {
+      if (!calm) { var k = Math.min(1, t / 700), e = 1 - Math.pow(1 - k, 3); b.style.opacity = e; b.style.transform = "translateY(" + Math.sin(t / 420) * 5 + "px) scale(" + R / 200 * (0.4 + 0.6 * e) + ")"; }
+      if (t > 1100 && ready() || t > 9000) open = now;
+    } else {
+      var q = Math.min(1, (run += dt) / (calm ? 500 : 1700));
+      if (calm) o.style.opacity = 1 - q;
+      else {
+        var g = q < 0.18 ? 1 - 0.14 * Math.sin(q / 0.18 * Math.PI / 2) : 0.86 + Math.pow((q - 0.18) / 0.82, 2.4) * (Math.hypot(innerWidth, innerHeight) / R), r = R * g, m = "radial-gradient(circle at 50% 42%,transparent " + (r - 1) + "px,#000 " + r + "px)";
+        o.style.webkitMaskImage = m; o.style.maskImage = m; b.firstChild.style.opacity = Math.max(0, 1 - q * 3.2); b.style.transform = "scale(" + r / 200 + ")"; b.style.opacity = Math.min(1, (1 - q) * 2.5);
+      }
+      if (q >= 1) { end(); return; }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame); setTimeout(end, 14000);
+})();
+</script>
 
 <!-- 锁屏 -->
 <section id="lock" class="lock" hidden>
