@@ -82,9 +82,9 @@ const scent = (at) => once(async () => { const q = SCENTS[at], r = await king("s
 const fox = once(async () => { await say(TALK.fox); await king("fox"); SND.playTune(0, 4); S().say("信匣里多了一条线索 💌"); });
 const tea = once(async () => { await say(TALK.tea); await king("tea"); SND.playTune(4, 8); S().say("去码头请一条香鱼吧 🎣"); });
 async function nameMate() {
-  const d = await layer("name", `<form class="nm"><img src="king/niannian.webp" alt="" hidden><h3>给搭档起个名字</h3><p>这条香鱼胆子不小，愿意跟你去会会溪口那一位。</p><input maxlength="6" placeholder="小西瓜" aria-label="搭档的名字" autocomplete="off"><div class="sg">${MATE_NAMES.map((n) => `<button type="button">${n}</button>`).join("")}</div><button class="kg-btn">就叫这个</button></form>`);
-  const f = d.querySelector("form"), i = f.querySelector("input"); f.querySelector(".sg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { i.value = b.textContent; SND.S.tap(); } });
-  const name = await new Promise((ok) => { f.addEventListener("submit", (e) => { e.preventDefault(); ok((i.value.trim() || i.placeholder).slice(0, 6)); }); d.addEventListener("click", (e) => { if (e.target === d) ok(null); }); });
+  const d = await layer("name", `<div class="nm"><h3>给搭档起个名字</h3><p>这条香鱼胆子不小，愿意跟你去会会溪口那一位。</p><input maxlength="6" placeholder="小西瓜" aria-label="搭档的名字" autocomplete="off"><div class="sg">${MATE_NAMES.map((n) => `<button type="button">${n}</button>`).join("")}</div><button class="kg-btn">就叫这个</button></div>`);
+  const f = d.querySelector(".nm"), i = f.querySelector("input"); f.querySelector(".sg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { i.value = b.textContent; SND.S.tap(); } });
+  const name = await new Promise((ok) => { const go = () => ok((i.value.trim() || i.placeholder).slice(0, 6)); f.querySelector(".kg-btn").addEventListener("click", go); i.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } }); d.addEventListener("click", (e) => { if (e.target === d) ok(null); }); });
   if (!name) { drop(d); return false; }
   try { await king("mate", { box: await S().seal(name) }); } finally { drop(d); } mate = name; SND.S.bubble(3); return true;
 }

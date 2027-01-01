@@ -25,9 +25,9 @@ edit("index.html", [
   ["<title>小窝</title>", `<title>小岛试玩版</title>\n<meta name="claude:search" content="A cosy 3D island fishing game running as a self-contained test build: walk around, sail to small isles, and play the first legendary fish story. Progress is kept only on this device.">`],
   [`<script src="vendor/lottie_light.min.js"></script>`, `<script src="trial-sql.js"></script>\n<script src="trial-pack.js"></script>\n<script src="trial-backend.js"></script>\n<script src="vendor/lottie_light.min.js"></script>`],
 ]);
-// 模型和动画共一百多个小文件，合成一个 pack.bin（发布时文件数有上限）；trial-backend.js 接管 fetch，从里面取
+// 模型和动画共一百多个小文件，合成一个 pack.txt（base64；发布时文件数有上限，也不收 .bin）；trial-backend.js 接管 fetch，从里面取
 const pack = {}, parts = []; let at = 0;
-(function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name), r = path.relative(OUT, p).split(path.sep).join("/"); if (e.isDirectory()) walk(p); else if (/\.glb$|^vendor\/noto\/.*json$/.test(r)) { const b = fs.readFileSync(p); pack[r] = [at, b.length]; parts.push(b); at += b.length; fs.rmSync(p); } else if (/^\./.test(r)) fs.rmSync(p); } })(OUT);
-fs.writeFileSync(path.join(OUT, "pack.bin"), Buffer.concat(parts)); fs.writeFileSync(path.join(OUT, "trial-pack.js"), `window.TRIAL_PACK=${JSON.stringify(pack)};`);
+(function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name), r = path.relative(OUT, p).split(path.sep).join("/"); if (e.isDirectory()) walk(p); else if (/\.glb$|^paint\.bin$|^vendor\/noto\/.*json$/.test(r)) { const b = fs.readFileSync(p); pack[r] = [at, b.length]; parts.push(b); at += b.length; fs.rmSync(p); } else if (/^\./.test(r)) fs.rmSync(p); } })(OUT);
+fs.writeFileSync(path.join(OUT, "pack.txt"), Buffer.concat(parts).toString("base64")); fs.writeFileSync(path.join(OUT, "trial-pack.js"), `window.TRIAL_PACK=${JSON.stringify(pack)};`);
 let n = 0, bytes = 0; (function walk(d) { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else { n++; bytes += fs.statSync(p).size; } } })(OUT);
 console.log(`${OUT}：${n} 个文件，${(bytes / 1e6).toFixed(1)} MB`);
