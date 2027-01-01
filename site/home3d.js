@@ -1,7 +1,8 @@
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=70";
+import { CLASSIC } from "./look3d.js?v=71";
+import { ISLE_K as K } from "./island3d.js?v=71";
 
 export const HOME = { x: -0.6 * K, z: -4.65 * K, rotY: 0.15, s: 0.85 }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
@@ -155,6 +156,9 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     house.add(m);
     chimTop.position.y = 1.53;
   }
+  // v71：门口真的有一盏灯，夜里把门、台阶和前面的草照暖
+  const porch = CLASSIC ? null : new THREE.PointLight(0xff9a45, 0, 4.2, 1.5);
+  if (porch) { porch.position.set(-0.3, 0.75, D / 2 + 0.55); house.add(porch); }
   house.position.set(HOME.x, y0 - 0.02, HOME.z);
   house.rotation.y = HOME.rotY;
   house.scale.setScalar(HOME.s);
@@ -239,6 +243,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     winMat.color.setHex(lit > 0.5 ? 0xffe2a0 : 0xcfeaff);
     for (const g of windows) g.material.opacity = lit * 0.75;
     lanternGlow.material.opacity = lit * 0.85;
+    if (porch) porch.intensity = lit * 3.4;
     lanternBulb.material.color.setHex(lit > 0.5 ? 0xffe08a : 0xf3eee0);
   }
   // 地图 / 走路要避开的范围

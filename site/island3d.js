@@ -220,9 +220,10 @@ export function buildMainIsland({ material }) {
     const x = X0 + i * STEP, z = Z0 + j * STEP, k = (j * nx + i) * 3;
     pos[k] = x; pos[k + 1] = heightAt(x, z); pos[k + 2] = z;
   }
-  const idx = [];
+  const idx = [], DEEP = SEA_Y - 1.3; // v71：四角都在深海底的格子不画（上面的海水几乎不透明，看不见），少一大圈面
   for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
     const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+    if (pos[a * 3 + 1] < DEEP && pos[b * 3 + 1] < DEEP && pos[c * 3 + 1] < DEEP && pos[d * 3 + 1] < DEEP) continue;
     // 交替对角线，坡面不会出现一排排斜纹
     if ((i + j) % 2) idx.push(a, c, b, b, c, d); else idx.push(a, c, d, a, d, b);
   }
