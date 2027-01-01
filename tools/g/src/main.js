@@ -110,7 +110,7 @@ function ending() {
 function success(quick) {
   const e = X.end, n = el('<section><h2></h2><p class="l1"></p><div class="lines late"><p></p><p></p></div><div class="row late"><button class="btn" type="button"></button><button class="ghost" type="button"></button></div></section>'), ps = n.querySelectorAll(".lines p"), late = n.querySelectorAll(".late");
   txt($("h2", n), e.ok); txt($(".l1", n), e.okLine); txt(ps[0], e.last[0]); txt(ps[1], e.last[1]); late[1].inert = true;
-  txt($(".btn", n), X.ui.home).addEventListener("click", () => { location.href = "../"; }); txt($(".ghost", n), X.ui.again).addEventListener("click", () => location.reload());
+  txt($(".btn", n), X.ui.home).addEventListener("click", () => { if (eggSeen) leave(); else egg(true); }); txt($(".ghost", n), X.ui.again).addEventListener("click", () => location.reload());
   stage.beat(quick === true ? "cozy" : "yes"); quick === true || sound.cue("open"); sound.cue("full"); show("ok", n); hot(n);
   setTimeout(() => late[0].classList.add("on"), quick === true ? 300 : REDUCED ? 1500 : 5200); setTimeout(() => { late[1].classList.add("on"); late[1].inert = false; if (eggSeen) stage.quietMini(); }, quick === true ? 600 : REDUCED ? 2500 : 8000);
 }
@@ -118,10 +118,13 @@ function success(quick) {
 function hot(n) { if (S || !body.classList.contains("flat")) return; const b = el('<button class="spark" type="button" aria-label="✨"><i></i></button>'); b.addEventListener("click", egg); n.append(b); }
 let dn = null; document.addEventListener("pointerdown", (e) => { dn = [e.clientX, e.clientY]; });
 document.addEventListener("pointerup", (e) => { if (!/^(list|end|ok)$/.test(body.dataset.s) || (e.target.closest && e.target.closest("button, .sheet, .win, form")) || !dn || Math.hypot(e.clientX - dn[0], e.clientY - dn[1]) > 14) return; const w = stage.tap(e.clientX, e.clientY); if (w === "globe") egg(); else if (w) sound.cue("pop"); });
-function egg() {
-  if (body.dataset.s === "egg") return; eggSeen = true; stage.quietMini(); const back = body.dataset.s, n = el('<section><button class="hit" type="button"></button></section>'); $(".hit", n).setAttribute("aria-label", X.ui.next); X.egg.forEach((s) => n.append(txt(document.createElement("p"), s)));
-  const ps = [...n.querySelectorAll("p")]; let k = 0, done = false; const tick = () => { if (k < ps.length) ps[k++].classList.add("on"); else done = true; }, t0 = setTimeout(() => { tick(); t = setInterval(tick, 2300); }, REDUCED ? 400 : 2400); let t = 0;
-  $(".hit", n).addEventListener("click", () => { if (!done) { if (k) tick(); return; } clearTimeout(t0); clearInterval(t); stage.beat("eggOut"); sound.cue("full"); ({ list, end: ending, ok: again }[back] || list)(); });
+// home：点「回小岛」时还没看过，就先完整放一遍，放完自己接着回
+function leave() { body.classList.add("leave"); setTimeout(() => { location.href = "../"; }, 900); }
+addEventListener("pageshow", () => body.classList.remove("leave"));
+function egg(home) {
+  if (body.dataset.s === "egg") return; home = home === true; eggSeen = true; stage.quietMini(); const back = body.dataset.s, n = el('<section><button class="hit" type="button"></button></section>'); $(".hit", n).setAttribute("aria-label", X.ui.next); X.egg.forEach((s) => n.append(txt(document.createElement("p"), s)));
+  const ps = [...n.querySelectorAll("p")]; let k = 0, done = false; const tick = () => { if (k < ps.length) ps[k++].classList.add("on"); else if (!done) { done = true; if (home) { clearInterval(t); setTimeout(leave, 1400); } } }, t0 = setTimeout(() => { tick(); t = setInterval(tick, 2300); }, REDUCED ? 400 : 2400); let t = 0;
+  $(".hit", n).addEventListener("click", () => { if (!done) { if (k) tick(); return; } if (home) return; clearTimeout(t0); clearInterval(t); stage.beat("eggOut"); sound.cue("full"); ({ list, end: ending, ok: again }[back] || list)(); });
   stage.beat("egg"); show("egg", n);
 }
 function again() { success(true); }

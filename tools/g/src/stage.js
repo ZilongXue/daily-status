@@ -8,7 +8,7 @@ import { loadModels } from "../../../site/models3d.js";
 import { makeIsland, SEA_Y } from "../../../site/world3d.js";
 import { buildBoat } from "../../../site/critters3d.js";
 import { softGradient, installTone, createBloom } from "../../../site/look3d.js";
-import { makeSky, makeSea, makeSnow, makeFireworks, makeLanterns, textPoints, heartPoints, glassMat, glow, heartTex, zTex, rnd, TAU } from "./fx.js";
+import { makeSky, makeSea, makeSnow, makeFireworks, makeLanterns, textPoints, heartPoints, glassMat, glow, heartTex, zTex, dotTex, rnd, TAU } from "./fx.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), lerp = (a, b, k) => a + (b - a) * k, clamp01 = (x) => Math.min(1, Math.max(0, x)), ease = (x) => { x = clamp01(x); return x * x * (3 - 2 * x); };
 const lerpA = (a, b, k) => { let d = (b - a) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return a + d * k; };
@@ -49,7 +49,7 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
   const sea = makeSea(SEA_Y, [{ x: 0, z: 0, shoreR: home.shoreR }, { x: HIS.x, z: HIS.z, shoreR: far.shoreR }]); world.add(sea.m);
   const ground = (x, z) => home.height(Math.hypot(x, z), Math.atan2(z, x));
 
-  const [M] = await Promise.all([loadModels(["cabin", "pine", "bush_a", "rock_a", "stump", "dock"], ver), loadChars(ver)]);
+  const [M] = await Promise.all([loadModels(["cabin", "pine", "bush_a", "rock_a", "stump"], ver), loadChars(ver)]);
   const vc = snowy(toon(0xffffff, { vertexColors: true })), hisG = new THREE.Group(); hisG.position.copy(HIS); world.add(hisG);
   const put = (n, x, z, s, ry = 0, parent = world, y = null) => { const m = new THREE.Mesh(M[n], vc); m.position.set(x, y ?? (parent === world ? ground(x, z) : 0) - 0.02, z); m.scale.setScalar(s); m.rotation.y = ry; m.castShadow = m.receiveShadow = true; parent.add(m); return m; };
   const cabin = new THREE.Group(); cabin.position.set(-1.45, -0.02, -1.35); cabin.rotation.y = 0.32; cabin.scale.setScalar(1.5); world.add(cabin); put("cabin", 0, 0, 1, 0, cabin, 0.02);
@@ -58,8 +58,7 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
   const porch = new THREE.PointLight(0xff9040, 3, 4.6, 1.6); porch.position.set(-0.15, 0.7, 1.05); cabin.add(porch);
   for (const [x, z, s] of [[-2.95, -0.7, 1.0], [-2.5, -2.1, 1.35], [0.15, -2.75, 1.5], [1.15, -2.35, 1.15], [2.65, -1.4, 0.95]]) put("pine", x, z, s, x * 7);
   put("bush_a", -2.75, 0.45, 0.8, 1); put("bush_a", 0.35, -1.55, 0.75, 2); put("rock_a", 3.0, 0.3, 0.26, 1); put("rock_a", -3.1, 1.3, 0.3, 2); put("rock_a", -2.2, 2.9, 0.22, 4);
-  const dock = put("dock", 3.1, 0.95, 0.5, Math.PI / 2 - 0.12, world, 0.03); dock.position.y = 0.03;
-  // 挂彩灯的树
+    // 挂彩灯的树
   const tree = put("pine", 1.85, -1.15, 1.65, 0.6), bulbs = [], bulbN = 46, bCol = [0xffc44d, 0xff6f8e, 0x7fd0ff, 0x9df0a8, 0xffa35c];
   for (let i = 0; i < bulbN; i++) { const q = i / bulbN, a = q * 5.2 * TAU, y = 0.5 + q * 1.1, r = (1.68 - y) * 0.43 + 0.05, b = new THREE.Mesh(bulbs.geo ||= new THREE.SphereGeometry(0.026, 8, 6), new THREE.MeshBasicMaterial({ color: bCol[i % 5] })); b.position.set(Math.cos(a) * r, y, Math.sin(a) * r); b.userData.c = new THREE.Color(bCol[i % 5]); tree.add(b); bulbs.push(b); }
   const starTop = new THREE.Mesh((() => { const s = new THREE.Shape(); for (let i = 0; i < 10; i++) { const a = (i / 10) * TAU + Math.PI / 2, r = i % 2 ? 0.055 : 0.125; s[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); } return new THREE.ExtrudeGeometry(s, { depth: 0.03, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 2 }); })(), new THREE.MeshBasicMaterial({ color: 0xffd76a })); starTop.position.y = 1.76; tree.add(starTop); const starGlow = glow(0xffc860, 0.9, 0.5); starGlow.position.y = 1.76; tree.add(starGlow);
@@ -100,12 +99,20 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
   const cat = actor(buildKitten(deps), 0.7), dino = actor(buildDino(deps), 0.86);
   const crown = attachOutfit(cat.m, "crown", deps);
   world.add(cat.m.root, dino.m.root);
-  const boat = buildBoat(deps); boat.root.scale.setScalar(2.1); boat.root.traverse((o) => { o.castShadow = false; }); world.add(boat.root);
-  const DOCK_AT = V(4.75, SEA_Y + 0.05, 1.62), SAIL = new THREE.CatmullRomCurve3([V(HIS.x - 2.3, SEA_Y + 0.05, HIS.z + 2.4), V(7.2, SEA_Y + 0.05, -11), V(7.6, SEA_Y + 0.05, -4.5), V(6.4, SEA_Y + 0.05, 0.2), DOCK_AT]);
+  const boat = { root: new THREE.Group() }; { const src = buildBoat(deps).root.children[0].children[0], g = src.geometry.index ? src.geometry.toNonIndexed() : src.geometry.clone(), P = g.attributes.position, n = P.count, id = new Map(), up = [], top = [];
+    // 按连在一起的面分块，最高点超过船舷太多的整块去掉
+    const find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; }, vid = []; for (let i = 0; i < n; i++) { const k = [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v * 2e3)).join(); if (!id.has(k)) { id.set(k, up.length); up.push(up.length); } vid.push(id.get(k)); }
+    for (let i = 0; i < n; i += 3) { up[find(vid[i])] = find(vid[i + 1]); up[find(vid[i + 1])] = find(vid[i + 2]); } for (let i = 0; i < n; i++) { const f = find(vid[i]); top[f] = Math.max(top[f] ?? -9, P.getY(i)); }
+    const keep = []; for (let i = 0; i < n; i += 3) if (top[find(vid[i])] < 0.3) keep.push(i, i + 1, i + 2); g.setIndex(keep);
+    const hull = new THREE.Mesh(g, src.material); hull.scale.set(2.5, 2.3, 3.3); hull.castShadow = true; boat.root.add(hull);
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.026, 0.72, 8), toon(0x7a4d35)); pole.position.set(-0.98, 0.76, 0); const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffc46a })), h = glow(0xffa850, 1.2, 0.5), l = new THREE.PointLight(0xffa050, 0.9, 3, 1.5); for (const o of [bulb, h, l]) o.position.set(-0.98, 1.16, 0); boat.root.add(pole, bulb, h, l); world.add(boat.root); }
+  // 靠岸：船头顶上沙滩，人从船头跳到沙滩上，不经过码头
+  const LA = 0.52, LD = V(Math.cos(LA), 0, Math.sin(LA)), SH = home.shoreR(LA), BEACH = LD.clone().multiplyScalar(SH + 0.98).setY(SEA_Y + 0.03), LAND = LD.clone().multiplyScalar(SH - 0.62);
+  const SAIL = new THREE.CatmullRomCurve3([V(HIS.x - 2.9, SEA_Y + 0.03, HIS.z + 3.0), V(6.6, SEA_Y + 0.03, -11.5), V(8.6, SEA_Y + 0.03, -5), V(8.9, SEA_Y + 0.03, 1.2), LD.clone().multiplyScalar(SH + 2.6).setY(SEA_Y + 0.03), BEACH], false, "centripetal");
   let sail = { q: 0, on: false, t0: 0 };
-  const HOME_CAT = V(-0.2, 0, 1.62), DESK = V(HIS.x + 0.16, 0, HIS.z + 0.02), STEP = V(2.1, 0, 1.2), BY = V(0.62, 0, 1.5);
+  const MEET = V(1.2, 0, 1.95), HOME_CAT = V(-0.2, 0, 1.62), DESK = V(HIS.x + 0.16, 0, HIS.z + 0.02), STEP = V(2.1, 0, 1.2), BY = V(0.62, 0, 1.5);
 
-  const puffs = []; const puff = (map, at, o = {}) => { let s = puffs.find((x) => !x.visible); if (!s) { if (puffs.length > 40) return; s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); s.renderOrder = 7; puffs.push(s); world.add(s); } s.material.map = map; s.material.needsUpdate = true; s.visible = true; s.userData = { t0: T, at: at.clone(), dx: rnd(-0.3, 0.3), dz: rnd(-0.1, 0.25), life: 1.5, size: 0.2, up: 0.8, ...o }; };
+  const puffs = []; const puff = (map, at, o = {}) => { let s = puffs.find((x) => !x.visible); if (!s) { if (puffs.length > 90) return; s = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthWrite: false })); s.renderOrder = 7; puffs.push(s); world.add(s); } s.material.map = map; s.material.needsUpdate = true; s.visible = true; s.userData = { t0: T, at: at.clone(), dx: rnd(-0.3, 0.3), dz: rnd(-0.1, 0.25), life: 1.5, size: 0.2, up: 0.8, ...o }; };
   const headOf = (a) => a.m.head.getWorldPosition(V()).add(V(0, 0.34, 0));
   const hearts = (a, n = 6) => { for (let i = 0; i < n; i++) at(i * 0.13, () => puff(heartTex, headOf(a).add(V(rnd(-0.25, 0.25), 0, 0.15)), { size: rnd(0.14, 0.26) })); };
 
@@ -132,6 +139,7 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
   };
   const camS = { at: shots.open.at.clone(), w: 5.5, h: 5, az: 0.5, el: 0.3 }; let shot = { ...shots.open }, camK = 1.6;
   const to = (n, k = 1.6, o = {}) => { shot = { ...shots[n], ...o }; camK = k; follow = null; };
+  const snapCam = () => { camS.at.copy(shot.at); for (const n of ["w", "h", "az", "el"]) camS[n] = shot[n]; }; // 直接切镜头
   let follow = null, W = 1, H = 1, pad = { l: 0, r: 0, t: 0, b: 0 }; const padS = { l: 0, r: 0, t: 0, b: 0 };
   function camera(dt) {
     const k = 1 - Math.exp(-dt * camK), kp = 1 - Math.exp(-dt * 3.2); if (follow) follow();
@@ -163,6 +171,8 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
       case "petted": p.hx = 0.14; p.hz = Math.sin(t * 7) * 0.05; p.eyes = "happy"; p.blush = 1; p.sy = 0.97 + Math.sin(t * 7) * 0.012; p.hy = 0; p.tail = 4; break;
       case "lean": p.rz = (cat_ ? -1 : 1) * (0.13 + Math.sin(t * 1.1) * 0.012); p.hz = (cat_ ? -1 : 1) * 0.2; p.eyes = "sleep"; p.blush = 0.95; p.hy = 0; p.arms = [[0.3, -0.35], [0.3, -0.35]]; p.sy = 1 + Math.sin(t * 1.5) * 0.014; break;
       case "kiss": { const q = clamp01(s / 0.5); p.rx = 0.2 * q; p.eyes = "happy"; p.blush = 1; p.arms = [[0.7, -0.9], [0.7, -0.9]]; p.hy = 0; break; }
+      case "leap": p.arms = [[2.3, 0], [2.3, 0]]; p.eyes = "happy"; p.hx = -0.1; break;
+      case "run": p.arms = [[1.3, -0.9], [1.3, -0.9]]; p.eyes = "happy"; p.hx = -0.05; p.hy = 0; break;
       case "row": p.arms = [[0.5, -0.9], [0.5, -0.9]]; p.eyes = "happy"; p.hx = -0.05; break;
     }
     if (a.look) { const q = m.body.worldToLocal(a.look.clone()); p.hy = Math.max(-0.8, Math.min(0.8, Math.atan2(q.x, q.z))); }
@@ -178,11 +188,12 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
     const r = a.m.root; if (a.seat) { a.seat(r); return; }
     if (a.to) { const dx = a.to.x - r.position.x, dz = a.to.z - r.position.z, d = Math.hypot(dx, dz), st = Math.min(d, a.speed * dt); if (d < 0.02) { a.to = null; const f = a.done; a.done = null; f && f(); } else { r.position.x += dx / d * st; r.position.z += dz / d * st; r.rotation.y = lerpA(r.rotation.y, Math.atan2(dx, dz), 1 - Math.exp(-dt * 9)); } }
     else r.rotation.y = lerpA(r.rotation.y, a.face, 1 - Math.exp(-dt * 7));
-    const far_ = r.position.z < -12; r.position.y = far_ ? 0 : a === dino && r.position.x > 2.9 ? 0.1 : Math.max(ground(r.position.x, r.position.z), 0);
+    const far_ = r.position.z < -12; r.position.y = far_ ? 0 : ground(r.position.x, r.position.z);
   }
   const place = (a, p, face = 0) => { a.seat = null; a.to = null; a.done = null; a.m.root.position.copy(p); a.face = face; a.m.root.rotation.y = face; };
   // 两个人并排：没来得及演完坐船就直接到
   function together(gap = 0.47, mid = 0.16, z = 1.5) {
+    gap = Math.max(gap, 0.43);
     if (!sail.done) { sail = { q: 1, on: false, done: true }; place(dino, V(mid + gap, 0, z)); }
     dino.seat = null; gift.visible = false; cat.look = dino.look = null;
     go(cat, V(mid - gap, 0, z), 2.4); go(dino, V(mid + gap, 0, z), 2.4); cat.face = dino.face = 0;
@@ -198,14 +209,14 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
     hello() { envl.visible = false; to("cat"); crownOn = true; cue("pop"); set(cat, "wave", 0); puffs.length < 30 && hearts(cat, 3); gift.userData.gone = T; },
     cheer() { to("sky", 1.4); set(cat, "cheer", 0); boom(8); at(5, () => set(cat, "up")); },
     made() { to("his", 0.95); set(dino, "type", 0); at(3.2, () => { set(dino, "wave"); hearts(dino, 4); }); at(7.5, () => set(dino, "type")); set(cat, "idle", 0); },
-    nap() { to("nap", 1.5); set(cat, "nap", 0); cat.to = null; if (!sail.done) place(dino, DESK, 0), set(dino, "idle"); },
+    nap() { to("nap", 1.5); set(cat, "nap", 0); cat.to = null; if (!sail.done) place(dino, DESK, 0), set(dino, "type"); },
     sail() {
       if (sail.done) return BEATS.near();
-      sail = { q: 0, on: true, t0: T, dur: 10.5 }; dino.to = null; dino.seat = (r) => { const p = boat.root.position; r.position.set(p.x, p.y + 0.2, p.z); r.rotation.y = lerpA(r.rotation.y, boat.root.rotation.y + Math.PI / 2, 0.2); }; set(dino, "row");
-      set(cat, "miss"); go(cat, V(1.55, 0, 1.45), 1.4); cat.face = 0.9; cue("sail");
-      shot = { ...shots.his, w: 3.6, h: 2.6, el: 0.16, az: 0.5 }; camK = 1.5; follow = () => { const q = sail.q, p = boat.root.position, e = ease((q - 0.58) / 0.42); shot.at = V(p.x, 0.5, p.z).lerp(V(2.0, 0.75, 1.3), e); shot.w = lerp(3.6, 5.6, Math.sin(Math.min(1, q * 1.1) * Math.PI) * 0.35 + e * 0.65); shot.h = lerp(2.8, 2.7, e); shot.az = lerp(0.55, 0.1, e); };
-      at(10.6, () => { sail.on = false; sail.done = true; dino.seat = null; dino.m.root.position.set(4.2, 0.1, 1.35); set(dino, "idle"); follow = null; to("near", 1.3, { at: V(2.15, 0.8, 1.35), w: 2.6 }); cat.look = null;
-        go(dino, V(2.5, 0, 1.38), 2.5, () => { set(cat, "hug", 1.45); set(dino, "hug", -1.5); cue("pop"); hearts(cat, 7); hearts(dino, 5); boom(3); }); go(cat, V(1.88, 0, 1.42), 1.5); });
+      sail = { q: 0, on: true, t0: T, dur: 10.5 }; dino.to = null; dino.seat = (r) => { const p = boat.root.position; const c = Math.cos(boat.root.rotation.y), n = Math.sin(boat.root.rotation.y); r.position.set(p.x - c * 0.16, p.y + 0.2, p.z + n * 0.16); r.rotation.y = boat.root.rotation.y + Math.PI / 2; }; set(dino, "row");
+      set(cat, "miss"); go(cat, V(MEET.x - 0.25, 0, MEET.z), 1.4); cat.face = 1.0; cue("sail");
+      shot = { ...shots.his }; camK = 5; let first = true; follow = () => { const q = sail.q, p = boat.root.position, e = ease((q - 0.55) / 0.4); shot.at = V(p.x, 0.35, p.z).lerp(V(3.5, 0.5, 1.75), e); shot.w = lerp(3.7, 6.0, e); shot.at.x = Math.max(shot.at.x, p.x - shot.w * 0.25); shot.h = lerp(2.9, 3.3, e); shot.el = lerp(0.17, 0.2, e); shot.az = lerp(0.5, 0.06, ease((q - 0.35) / 0.55)); if (first) { first = false; snapCam(); } };
+      at(10.5, () => { const r = dino.m.root, a = r.position.clone(), b = LAND.clone().setY(ground(LAND.x, LAND.z)), t0 = T; sail.on = false; sail.done = true; set(dino, "leap"); cue("pop"); cat.look = null;
+        dino.seat = (o) => { const q = clamp01((T - t0) / 0.75); o.position.lerpVectors(a, b, q); o.position.y += Math.sin(q * Math.PI) * 0.75; o.rotation.y = lerpA(o.rotation.y, Math.atan2(MEET.x - b.x, MEET.z - b.z), 0.15); if (q >= 1) { dino.seat = null; follow = null; to("near", 1.1, { at: V(MEET.x, 0.8, MEET.z), w: 2.9, h: 2.1, az: 0.02 }); set(dino, "run"); go(dino, V(MEET.x + 0.45, 0, MEET.z + 0.02), 2.3, () => { set(cat, "hug", 1.25); set(dino, "hug", -1.35); cue("pop"); hearts(cat, 7); hearts(dino, 5); boom(3); }); go(cat, V(MEET.x - 0.43, 0, MEET.z), 1.5); cat.face = 1.25; } }; });
     },
     near() { together(); to("near"); set(cat, "hug", 1.3); set(dino, "hug", -1.3); hearts(cat, 5); },
     photo() { together(0.45); to("both", 1.8); set(cat, "posA", 0.06); set(dino, "posA", -0.06); at(2.3, () => snap()); at(3.6, () => { set(cat, "posB"); set(dino, "posB"); }); at(4.75, () => snap()); at(6, () => { set(cat, "idle"); set(dino, "idle"); }); },
@@ -242,11 +253,11 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
     const t = T;
     sky.update(t); sea.update(t); snow.u.uT.value = t; F.update(t, (c) => { fw.color.copy(c); fw.intensity = 1.1; sky.u.uFlash.value.copy(c); sea.u.uF.value.copy(c); }); fw.intensity *= Math.exp(-dt * 3.2);
     // 船
-    if (sail.on) { sail.q = clamp01((t - sail.t0) / sail.dur); const q = ease(sail.q) * 0.999, p = SAIL.getPointAt(q), d = SAIL.getTangentAt(q); boat.root.position.copy(p); boat.root.rotation.y = -Math.atan2(d.z, d.x); } else if (sail.done) boat.root.position.copy(DOCK_AT); else { boat.root.position.copy(SAIL.points[0]); boat.root.rotation.y = -2.1; }
-    boat.update(t, dt, { sail: sail.on ? 1 : 0.15 });
+    { const q = sail.on ? ease(sail.q = clamp01((t - sail.t0) / sail.dur)) * 0.999 : sail.done ? 0.999 : 0, d = SAIL.getTangentAt(q), b = boat.root; b.position.copy(SAIL.getPointAt(q)); b.position.y += Math.sin(t * 1.6) * 0.025; b.rotation.order = "YXZ"; b.rotation.set(Math.sin(t * 1.1) * 0.035, -Math.atan2(d.z, d.x), Math.sin(t * 1.4) * 0.03 + (sail.done ? 0.05 : 0));
+      if (sail.on && sail.q > 0.04 && sail.q < 0.96 && Math.floor(t * 9) !== Math.floor((t - dt) * 9)) for (const s of [-1, 1]) puff(dotTex, V(b.position.x - d.x * 1.0 - d.z * s * 0.28, SEA_Y + 0.05, b.position.z - d.z * 1.0 + d.x * s * 0.28), { size: 0.5, up: 0, life: 1.9, dx: -d.z * s * 0.5, dz: d.x * s * 0.5, a: 0.42, flat: true }); }
     move(cat, dt); move(dino, dt); tickChars(t, dt); pose(cat, dino, t, dt); pose(dino, cat, t, dt);
     if (cat.act === "nap" && Math.floor(t * 1.1) !== Math.floor((t - dt) * 1.1)) puff(zTex, headOf(cat).add(V(-0.1, -0.1, 0.2)), { size: 0.24, up: 0.9, life: 2.4, dx: 0.35, dz: 0 });
-    for (const s of puffs) { if (!s.visible) continue; const u = s.userData, q = (t - u.t0) / u.life; if (q >= 1) { s.visible = false; continue; } s.position.set(u.at.x + u.dx * q + Math.sin(q * 9 + u.dx * 20) * 0.03, u.at.y + u.up * q, u.at.z + u.dz * q); s.material.opacity = Math.min(1, q * 8) * (1 - q * q); s.scale.setScalar(u.size * (0.5 + Math.min(1, q * 5) * 0.5)); }
+    for (const s of puffs) { if (!s.visible) continue; const u = s.userData, q = (t - u.t0) / u.life; if (q >= 1) { s.visible = false; continue; } s.position.set(u.at.x + u.dx * q + Math.sin(q * 9 + u.dx * 20) * 0.03, u.at.y + u.up * q, u.at.z + u.dz * q); s.material.opacity = Math.min(1, q * 8) * (1 - q * q) * (u.a || 1); if (u.flat) s.scale.set(u.size * (0.6 + q * 1.4), u.size * (0.16 + q * 0.3), 1); else s.scale.setScalar(u.size * (0.5 + Math.min(1, q * 5) * 0.5)); }
     // 礼物
     const go_ = gift.userData.open, gone = gift.userData.gone;
     if (!go_) { const q = (t % 2.6) / 0.5, w = q < 1 ? Math.sin(q * Math.PI * 4) * (1 - q) : 0; gift.rotation.z = w * 0.07; giftLid.position.y = 0.47 + Math.abs(w) * 0.05; giftL.intensity = 0.5 + Math.sin(t * 3) * 0.2; }
@@ -262,7 +273,7 @@ export async function createStage(canvas, { reduced = false, ver = "" } = {}) {
     for (const m of shooters) if (m.visible) { const q = (t - m.userData.t0) / 1.1; if (q > 1) { m.visible = false; continue; } m.position.set(m.userData.x + q * 11, m.userData.y - q * 6, -16); m.material.uniforms.a.value = Math.sin(q * Math.PI); }
     { const q = miniOn ? Math.pow(Math.max(0, Math.sin(t * (miniLoud ? 2.6 : 1.5))), 3) : 0; mini.userData.gl.material.opacity = q * (miniLoud ? 0.95 : 0.6); mini.position.y = miniLoud ? Math.abs(Math.sin(t * 2.6)) * 0.1 : 0; }
     // 玻璃球
-    ball += Math.sign(ballWant - ball) * Math.min(Math.abs(ballWant - ball), dt / 2.6); const e = ease(ball), inB = ball > 0.02; globe.visible = inB; sky.u.uRoom.value = ease(ball * 1.35); sea.u.uR.value = inB ? lerp(60, Math.sqrt(BALL * BALL - (1.1 - SEA_Y) ** 2) - 0.02, Math.min(1, ease(ball * 1.8))) : 200; CUT.value = sea.u.uR.value; dock.visible = ball < 0.3; far.m.visible = hisG.visible = ball < 0.3; boat.root.visible = ball < 0.3; lan.list.forEach((l) => { l.g.visible = ball < 0.4; }); snow.u.uBall.value = ball > 0.45 ? BALL * 0.93 : 0; snow.u.uA.value = ball > 0.45 ? ease((ball - 0.45) * 3) : 0.8 * (1 - ease(ball * 2.4)); mini.visible = ball < 0.3; if (globe.visible) { globe.scale.setScalar(1); globe.children[4].material.uniforms.uA.value = e; globe.children[0].material.uniforms.uA.value = e; for (const i of [1, 2, 3]) globe.children[i].visible = ball > 0.25; F.m.visible = ball < 0.3; }  else F.m.visible = true;
+    ball += Math.sign(ballWant - ball) * Math.min(Math.abs(ballWant - ball), dt / 2.6); const e = ease(ball), inB = ball > 0.02; globe.visible = inB; sky.u.uRoom.value = ease(ball * 1.35); sea.u.uR.value = inB ? lerp(60, Math.sqrt(BALL * BALL - (1.1 - SEA_Y) ** 2) - 0.02, Math.min(1, ease(ball * 1.8))) : 200; CUT.value = sea.u.uR.value; far.m.visible = hisG.visible = ball < 0.3; boat.root.visible = ball < 0.3; lan.list.forEach((l) => { l.g.visible = ball < 0.4; }); snow.u.uBall.value = ball > 0.45 ? BALL * 0.93 : 0; snow.u.uA.value = ball > 0.45 ? ease((ball - 0.45) * 3) : 0.8 * (1 - ease(ball * 2.4)); mini.visible = ball < 0.3; if (globe.visible) { globe.scale.setScalar(1); globe.children[4].material.uniforms.uA.value = e; globe.children[0].material.uniforms.uA.value = e; for (const i of [1, 2, 3]) globe.children[i].visible = ball > 0.25; F.m.visible = ball < 0.3; }  else F.m.visible = true;
     camera(dt);
     if (dry) return;
     bloom.render(scene, cam, 0.5, 0.8);
