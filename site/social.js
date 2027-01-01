@@ -235,6 +235,7 @@
       if (pushState !== "unsupported") A.push(pushState === "on" ? `<button data-act="push-test">🔔 通知已开<small>点一下测试</small></button>` : `<button data-act="push">🔔 开启通知</button>`);
     }
     A.push(`<button data-act="mute" class="mini" title="声音">${store.get(MUTE_KEY) === "1" ? "🔇" : "🔈"}</button>`);
+    A.push(`<button data-act="mat">${store.get("nest.mat") === "plain" ? "🎨 换成新画面" : "🎨 换回原画面"}<small>手机卡就用原画面</small></button>`);
     $("#actions").innerHTML = A.join("");
     renderWallet();
 
@@ -515,6 +516,10 @@
     }
     const act = b.dataset.act;
     if (!act || posting) return;
+    if (act === "mat") {
+      try { if (store.get("nest.mat") === "plain") localStorage.removeItem("nest.mat"); else localStorage.setItem("nest.mat", "plain"); } catch {}
+      const u = new URL(location.href); u.searchParams.delete("mat"); location.replace(u); return;
+    }
     if (act === "mute") { store.set(MUTE_KEY, store.get(MUTE_KEY) === "1" ? "0" : "1"); render(); return; }
     if (act === "push") { enablePush(); return; }
 
@@ -741,7 +746,7 @@
     };
     try {
       const far = spot.startsWith("far:");
-      const mini = (res, feed) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=79").then((m) => m.reelGame({ id: res.catch, feed, emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
+      const mini = (res, feed) => { const c = CATCH[res.catch] || ["", "🐟"]; biteOn = false; syncFishBar(); return import("./reelgame.js?v=80").then((m) => m.reelGame({ id: res.catch, feed, emoji: c[1], name: c[0], rarity: res.rarity, who: me, sound: (k) => window.NEST_AMBIENT && window.NEST_AMBIENT.fx(k) })); };
       const res = far && R && R.isleFish ? await R.isleFish(request) : R && R.fish ? await R.fish(me, request, { spot, stay: true, session: true, mini }) : await request();
       if (res && res.error) say("鱼跑了…（" + res.error + "）");
       else if (res && !(R && R.fish)) await reveal({ detail: res });

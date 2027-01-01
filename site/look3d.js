@@ -15,6 +15,18 @@ export const CLASSIC = (() => {
   } catch { return q === "classic"; }
 })();
 
+const query = new URLSearchParams(location.search);
+// 新画面（材质库 + 草地 + 光影，paint3d.js / meadow3d.js）默认打开。操作栏的 🎨 按钮或 ?mat=plain 换回原画面，记在这台设备上；?mat=pbr 换回来
+const PLAIN = (() => {
+  const q = query.get("mat");
+  try {
+    if (q === "plain") localStorage.setItem("nest.mat", "plain"); else if (q) localStorage.removeItem("nest.mat");
+    return (q || localStorage.getItem("nest.mat")) === "plain";
+  } catch { return q === "plain"; }
+})();
+export const PBR = !CLASSIC && !PLAIN && !query.has("nomodels");
+export let paint = null;
+
 // 环境基调试验：?mood=seattle = 西雅图的夏天（蓝天白云、雪山、海湾薄雾、针叶林、雨后的湿地面）；不带参数时和原来完全一样
 export const MOOD = !CLASSIC && new URLSearchParams(location.search).get("mood") === "seattle" ? "seattle" : "";
 // 湿地面：k = 多湿（0–1），sky = 映在水里的天光（线性）
@@ -90,6 +102,13 @@ export async function loadSurf(v = "") {
     t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter;
     t.generateMipmaps = true; t.anisotropy = 2; t.needsUpdate = true;
     surfU.value = t;
+    if (PBR) {
+      try {
+        const lib = await import("./paint3d.js?v=80");
+        await lib.load(v);
+        paint = lib;
+      } catch (e) { console.warn("Using original materials", e); }
+    }
   } catch (e) { console.warn("detail", e); }
 }
 
@@ -124,6 +143,7 @@ if ( vSurf > 0.5 ) {
   surfBump = sD.rgb * ( sK < 1.5 ? 1.5 : sK < 2.5 ? 0.9 : sK < 3.5 ? 0.8 : 0.9 );
 }`)
     .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nif ( vSurf > 0.5 ) normal = normalize( normal + mat3( viewMatrix ) * surfBump );");
+  paint?.surface(sh);
   if (MOOD) { bindWet(sh); sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "{\n" + wetLight("normalize( vSurfN )", "vSurf > 0.5 && vSurf < 2.5 ? 0.9 : 0.25") + "}\n#include <opaque_fragment>"); }
 }
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
@@ -143,6 +163,7 @@ const KIND = [
   [/^(cabin|bin_.*|wishboard|ws_sign|bed)$/, (h, s, l) => (s < 0.16 ? (l < 0.62 ? SURF.stone : SURF.none) : h > 0.03 && h < 0.125 && l < 0.66 ? SURF.wood : SURF.none)],
 ];
 export function tagSurf(name, geo) {
+  if (paint?.assign(name, geo)) return geo;
   const rule = KIND.find(([re]) => re.test(name));
   if (!rule || !surfU.value || !geo.attributes.color) return geo;
   const n = geo.attributes.position.count, col = geo.attributes.color, a = new Float32Array(n), c = new THREE.Color(), hsl = {};

@@ -11,7 +11,7 @@
 // 结构变了（加减子物体、换材质、换几何体、改渲染状态）→ 下一帧重建这一组；一组 10 秒内重建太多次就放弃合并它。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SURF_OBC } from "./look3d.js?v=79";
+import { paint, SURF_OBC } from "./look3d.js?v=80";
 
 export const RIGID_LAYER = 5;
 const DEBUG = /[?&]perf/.test(location.search) ? (window.__rigidLog = []) : null;
@@ -128,7 +128,15 @@ export function createRigid(scene, { enabled = true, renderer = null, camera = n
 
   function release(rec) {
     building = true;
-    for (const m of rec.meshes) { m.removeFromParent(); m.geometry.dispose(); m.material.dispose(); if (m.customDepthMaterial) m.customDepthMaterial.dispose(); }
+    for (const m of rec.meshes) {
+      m.removeFromParent();
+      m.geometry.dispose();
+      // A temporary batch can leave the scene during parallel compilation.
+      // r170 still polls material.currentProgram until compileAsync resolves.
+      if (rec.warmup) rec.warmup.then(() => m.material.dispose());
+      else m.material.dispose();
+      if (m.customDepthMaterial) m.customDepthMaterial.dispose();
+    }
     building = false;
     for (const p of rec.parts) if (p.o.layers.mask === 1 << RIGID_LAYER) p.o.layers.mask = 1;
     if (rec.tex.value) rec.tex.value.dispose();
@@ -216,9 +224,11 @@ export function createRigid(scene, { enabled = true, renderer = null, camera = n
       const gen = rec.gen;
       rec.pending = true;
       for (const m of rec.meshes) m.layers.set(6);
-      Promise.all(cold.map((m) => renderer.compileAsync(m, camera, scene).catch(() => {}))).then(() => {
+      rec.warmup = Promise.all(cold.map((m) => renderer.compileAsync(m, camera, scene).catch(() => {})));
+      rec.warmup.then(() => {
         if (rec.gen !== gen || root.userData.__rigid !== rec) return;
         rec.pending = false;
+        rec.warmup = null;
         for (const m of rec.meshes) m.layers.set(0);
         activate(rec, used, inv, rel);
       });
@@ -384,6 +394,7 @@ function prepBase(src, outline, wantUv, wantNormal, neg, wantColor) {
     else { g.setIndex(indexOf(src)); g.computeVertexNormals(); }
   }
   if (wantUv) g.setAttribute("uv", src.attributes.uv ? toF32(src.attributes.uv, 2) : new THREE.BufferAttribute(new Float32Array(pos.count * 2), 2));
+  if (wantColor) paint?.copyUV(src, g);
   if (wantColor) { const c = src.attributes.color; g.setAttribute("color", c ? toF32(c, c.itemSize) : new THREE.BufferAttribute(new Float32Array(pos.count * 3).fill(1), 3)); g.setAttribute("surf", src.attributes.surf ? toF32(src.attributes.surf, 1) : new THREE.BufferAttribute(new Float32Array(pos.count), 1)); }
   g.setIndex(indexOf(src));
   // 镜像缩放（行列式 < 0）：正常渲染时 three 会反转正反面判断，合并后不会，所以把三角形顺序翻过来

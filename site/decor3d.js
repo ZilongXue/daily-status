@@ -1,8 +1,8 @@
-import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=79";
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=80";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=79";
+import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=80";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -32,7 +32,7 @@ const GACHA_SPOTS = {
   tiki_torch: [1.3, -1.5, 0], tiki_mask: [-1.6, -2.55, 0.4], palm_mini: [3.05, 1.75, -1.0], lava_lamp: [0.2, -1.45, 0], palm_hammock: [-3.1, 0.1, 1.5],
 };
 
-export function createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet, extra }) {
+export function createDecor({ world, toon, outlined, tag, tree, top, leaves, snowU, getPet, extra }) {
   const mk = (geo, color, line = 0.025) => outlined(new THREE.Mesh(geo, toon(color)), line);
   const built = {}; // id -> Group（已经在岛上的）
   let catalog = {};
@@ -313,7 +313,16 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
   const grassCol = top.material.color.clone(), snowCol = new THREE.Color(0xf3f7ff);
   const leafCols = leaves.map((l) => l.material.color.clone());
   let cover = 0;
-  function setSnow(on) { snowOn = !!on; snow.visible = snowOn; }
+  // Snow cover is a wall-time transition. Physics dt is capped on slow
+  // devices, so using it here would leave the meadow green for minutes.
+  let changedAt = 0, initialCover = 0;
+  function setSnow(on) {
+    if (snowOn === !!on) return;
+    initialCover = cover;
+    changedAt = performance.now();
+    snowOn = !!on;
+    snow.visible = snowOn;
+  }
 
   // ---------------------------------------------------------- 等级饰品（Lv2 头上的小花、Lv3 围巾、Lv4+ 皇冠）
   let lv = 1, accFor = null;
@@ -367,7 +376,11 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, get
       });
     }
     // 雪
-    cover += ((snowOn ? 1 : 0) - cover) * Math.min(1, dt * 0.4);
+    if (snowU) {
+      const target = snowOn ? 1 : 0;
+      cover = target + (initialCover - target) * Math.exp((changedAt - performance.now()) * .00062);
+      snowU.value = cover;
+    } else cover += ((snowOn ? 1 : 0) - cover) * Math.min(1, dt * 0.4);
     top.material.color.copy(grassCol).lerp(snowCol, cover * 0.75);
     leaves.forEach((l, i) => l.material.color.copy(leafCols[i]).lerp(snowCol, cover * 0.45));
     if (snowOn) {

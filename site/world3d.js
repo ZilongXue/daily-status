@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=79";
-import { TREE, nearHome } from "./scale3d.js?v=79";
+import { cullStrips } from "./static3d.js?v=80";
+import { TREE, nearHome } from "./scale3d.js?v=80";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=79";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=80";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=79";
-import { cloudGeometry } from "./weather3d.js?v=79";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=79";
-import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=79";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=80";
+import { cloudGeometry } from "./weather3d.js?v=80";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=80";
+import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=80";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -169,7 +169,7 @@ export function makeIsland({ R0, H = 0, seed = 1, cliff = () => 0, wob = 0.14, s
 // 改成在像素里按"世界高度"算水平的岩层：一层一层颜色交替，每层底下一道暗缝、顶上一道亮边，边界带一点噪声起伏。
 // v71：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
 const ROCK = [0x908175, 0xb2a08b, 0x968477, 0xb49c89, 0x837b78].map((h) => new THREE.Color(h));
-function terrainMaterial(toon, snowU) {
+function terrainMaterial(toon, snowU, library = null) {
   const m = toon(0xffffff, { vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = snowU;
@@ -195,8 +195,11 @@ vec3 surfBump = vec3( 0.0 );
     rc *= 0.93 + 0.12 * tn(vec2(vWPos.x * 4.0 + vWPos.z * 3.0, vWPos.y * 7.0));
     rc *= mix(0.74, 1.0, smoothstep(0.0, 0.1, f));   // 每层底下的暗缝
     rc = mix(rc, rc * 1.12, smoothstep(0.86, 0.95, f)); // 每层顶上的亮边
+    ${library ? `rc *= mix(vec3(.94,.96,1.034),vec3(1.08,1.035,.97),smoothstep(.08,.88,f));
+    rc *= 1.0-.11*(1.-smoothstep(.0,.17,f));` : ""}
     diffuseColor.rgb = mix(diffuseColor.rgb, rc, rockK);
   }
+  ${library ? library.ground : `
   #ifdef SURF_ON
   float green = smoothstep(0.02, 0.2, diffuseColor.g - diffuseColor.r);   // 草地细节轻一点，露土的地方重一点
   if (rockK > 0.5) { vec4 sD = surfDetail(vWPos, normalize(vWN), 0.0, 0.62); diffuseColor.rgb *= sD.a; surfBump = sD.rgb * 1.5; }
@@ -207,8 +210,13 @@ vec3 surfBump = vec3( 0.0 );
     surfBump = vec3(t.g - 0.502, 0.0, t.b - 0.502) * mix(2.2, 1.0, green);
   }
   #endif
+`}
 }
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
+${library ? `float dust = uSnow * vSnow * smoothstep(-.50,-.09,vWPos.y);
+float track = 1.-smoothstep(.16,.34,min(vLawn.y,vLawn.z));
+diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.76,.865,1.)*(.96+.08*diffuseColor.g),dust*(.96-.29*track));` :
+"diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);"}`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
+    library?.terrain(sh);
     if (MOOD) { // 湿地面：露土的小路积一点水洼，草地只是暗一些
       bindWet(sh);
       sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `{
@@ -219,7 +227,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`
 #include <opaque_fragment>`);
     }
   };
-  m.customProgramCacheKey = () => "terrain-strata-v71" + MOOD;
+  m.customProgramCacheKey = () => "terrain-strata-v71" + MOOD + (library ? "|paint" : "");
   return m;
 }
 
@@ -241,8 +249,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const GRASS0 = new THREE.Color(0x9ad978), SNOWC = new THREE.Color(0xf3f7ff);
   const top = { material: { color: GRASS0.clone() } };
   const snowU = { value: 0 };
-  updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
-  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU) });
+  if (!paint) updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
+  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU, paint) });
   const ground = isl.mesh;
   cullStrips(ground);
   env.add(tag(ground, "ground"));
@@ -774,131 +782,190 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   env.add(tag(dock, "dock"));
 
   /* ------------------------------------------------------------ 草丛（实例化，跟着风摆） */
-  // v37：草叶是一条弯弯的、越往上越细的叶片（4 段），一丛 5 片往外散开；根部暗、叶尖亮，和地面接得上
-  const blade = (() => {
-    const g = new THREE.BufferGeometry(), P = [], I = [], SEG = 4, H = 0.27, W0 = 0.05;
-    for (let i = 0; i <= SEG; i++) {
-      const k = i / SEG, w = W0 * (1 - k) * (1 - k * 0.15), y = H * k, bend = 0.09 * k * k;
-      P.push(-w / 2, y, bend, w / 2, y, bend);
-      if (i < SEG) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    }
-    g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
-    // 法线统一朝上偏外，草丛整体受光更柔和，不会一片亮一片黑
-    const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 0.85, 0.5);
-    return g;
-  })();
-  const tuftGeo = mergeGeometries([0, 1, 2, 3, 4].map((i) => {
-    const g = blade.clone(); const a = (i / 5) * Math.PI * 2 + (i % 2) * 0.4;
-    g.rotateX(-0.12 - (i % 3) * 0.08); g.rotateY(a); g.scale(1, 0.75 + ((i * 37) % 5) * 0.1, 1);
-    return g;
-  }));
-  const grassMat = toon(0xffffff, { side: THREE.DoubleSide });
-  const windU = { value: 0 };
-  grassMat.onBeforeCompile = (sh) => {
-    sh.uniforms.uWind = windU;
-    sh.uniforms.uSnow = snowU;
-    sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal = normalize(vNormal); // 正反面都朝上受光").replace("#include <color_fragment>",
-      "#include <color_fragment>\n diffuseColor.rgb *= mix(0.6, 1.12, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.15, 0.72), vH * vH * 0.55);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
-    // v41：草叶的法线一律朝上（和地面一样受光）。以前用叶片自己的弯曲法线，柔和光一照一条亮一条暗，像塑料片
-    sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(1.0, 0.0, 0.0);\n#endif").replace("#include <begin_vertex>", `#include <begin_vertex>
-      vH = clamp(position.y / 0.3, 0., 1.);
-      vec3 ip = vec3(0.);
-      #ifdef USE_INSTANCING
-        ip = instanceMatrix[3].xyz;
-      #endif
-      float hh = max(position.y, 0.) * 4.0;
-      transformed.x += sin(uWind*1.9 + ip.x*1.7 + ip.z*1.1) * hh*hh * 0.035;
-      transformed.z += cos(uWind*1.5 + ip.z*1.9) * hh*hh * 0.02;`);
-  };
-  const TUFTS = 1730;
-  // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
-  // v71：草叶的法线一律朝上，叶片中间那条弯曲的棱看不出来，只留两边和叶尖：一丛 216 面 → 近处 108、远处 36，
-  // 画面外的草丛不画。近 / 远各一个 InstancedMesh，镜头动了才重新分（cullGrass）
-  const nearGeo = grassLite(models && models.grass_tuft, [0, 1, 2, 3, 4]) || tuftGeo, farGeo = grassLite(models && models.grass_tuft, [0, 2]) || tuftGeo;
-  const grass = new THREE.InstancedMesh(nearGeo, grassMat, TUFTS), grassFar = new THREE.InstancedMesh(farGeo, grassMat, TUFTS);
-  const tuftM = new Float32Array(TUFTS * 16), tuftC = new Float32Array(TUFTS * 3), tc = new THREE.Color();
-  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
-  const gc = [0x63b45a, 0x72c264, 0x84cc6c, 0x58a852, 0x8fd073].map((c) => new THREE.Color(c));
-  let n = 0, seed = 1;
-  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  // Reserve a few tufts for windblown patches on the upper beach.
-  const dunes = [[-3.14,5.62],[-3.82,5.89],[-1.96,5.71],[0.12,5.79],
-    [2.96,5.38],[3.55,5.75],[4.23,5.92],[-5.26,2.29],[-5.58,1.57]];
-  while (n < TUFTS) {
-    const dune = n < 108,
-      centre = dunes[Math.floor(rnd() * dunes.length)];
-    const x = dune ? centre[0] + (rnd() - 0.5) * 0.78 : (-5.6 + rnd() * 11.2) * K;
-    const z = dune ? centre[1] + (rnd() - 0.5) * 0.39 : (-7.1 + rnd() * 11.6) * K;
-    const h = mainHeight(x, z);
-    if (h < -0.64 || Math.abs(mainHeight(x + 0.12, z) - h) > 0.11 || Math.abs(mainHeight(x, z + 0.12) - h) > 0.11) continue;
-    if (isl.riverD(x, z) < 0.65 || Math.hypot(x - POOL.x, z - POOL.z) < 1.0) continue;
-    // 成片地长：噪声低的地方空着（草坪），高的地方一丛挨一丛；小路、踏脚石、小木屋周围不长
-    const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
-    if (!dune && (clump < 0.40 || (clump < 0.54 && rnd() < 0.5))) continue;
-    if (lineD(x, z, STONE_PATH) < 0.49 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
-    if (nearHome(x, z, 0.62) || (Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4)) continue;
-    if (Math.hypot(x - 0.35 * K, z - 0.75 * K) < 0.7) continue; // 小伙伴的家
-    if (Math.hypot(x + 1.55 * K, z + 0.85 * K) < 1.3) continue; // 床（双人床，v26 变宽）
-    if (Math.abs(x - FIELD.x) < FIELD.w / 2 + 0.25 && Math.abs(z - FIELD.z) < FIELD.d / 2 + 0.25) continue; // 花田
-    ps.set(x, h - 0.014, z);
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
-    const s = 0.61 + rnd() * 0.61;
-    sc.set(s, s * (0.86 + rnd() * 0.68), s);
-    // v70：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
-    if (
-      Math.hypot(Math.max(0, Math.abs(x - FARM.x) - 0.85), Math.max(0, Math.abs(z - FARM.z) - 0.85)) < 0.15 ||
-      Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half)) < 0.15
-    )
-      continue;
-    m4.compose(ps, q, sc).toArray(tuftM, n * 16);
-    tc.copy(gc[n % gc.length]);
-    if (!CLASSIC) {
-      // 跟着地面的明暗走：一片一片深浅不同，不再是均匀的一层绿
-      const k = Math.max(0, Math.min(1, vnoise2(x * 0.55 + 11, z * 0.55) * 0.7 + rnd() * 0.3));
-      tc.multiplyScalar(0.62 + k * 0.45);
-      tc.r *= 0.92 + k * 0.3;
-    }
-    if (dune || h < -0.19) tc.lerp(new THREE.Color(0xe0cd70), 0.56);
-    tc.toArray(tuftC, n * 3);
-    n++;
+  // Shared keep-outs for the model grass and the continuous lawn.
+  function clearSite(x, z, h) {
+    if (h < -0.64 || Math.abs(mainHeight(x + 0.12, z) - h) > 0.11 || Math.abs(mainHeight(x, z + 0.12) - h) > 0.11) return false;
+    return isl.riverD(x, z) >= 0.65 && Math.hypot(x - POOL.x, z - POOL.z) >= 1;
   }
-  for (const g of [grass, grassFar]) {
-    g.receiveShadow = true; g.frustumCulled = false; g.raycast = () => {}; g.count = 0;
-    g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    g.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TUFTS * 3), 3).setUsage(THREE.DynamicDrawUsage);
-    env.add(g);
+  function meadowSite(x, z) {
+    return (
+      lineD(x, z, STONE_PATH) >= 0.49 &&
+      !PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3) &&
+      !nearHome(x, z, 0.62) &&
+      !(Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4) &&
+      Math.hypot(x - 0.35 * K, z - 0.75 * K) >= 0.7 &&
+      Math.hypot(x + 1.55 * K, z + 0.85 * K) >= 1.3 &&
+      (Math.abs(x - FIELD.x) >= FIELD.w / 2 + 0.25 || Math.abs(z - FIELD.z) >= FIELD.d / 2 + 0.25)
+    );
   }
-  const cullPos = new THREE.Vector3(1e9, 0, 0), cullQ = new THREE.Quaternion(), camP = new THREE.Vector3(), camQ = new THREE.Quaternion(), fr = new THREE.Frustum(), sph = new THREE.Sphere(new THREE.Vector3(), 1.1);
-  let cullProj = 0;
-  const NEAR_GRASS = 11;
+  function offFarm(x, z) {
+    return (
+      Math.hypot(Math.max(0, Math.abs(x - FARM.x) - 0.85), Math.max(0, Math.abs(z - FARM.z) - 0.85)) >= 0.15 &&
+      Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half)) >= 0.15
+    );
+  }
+  const meadow = paint?.plant({
+    env,
+    toon,
+    snow: snowU,
+    noise: vnoise2,
+    heightAt: mainHeight,
+    site(x, z, h) {
+      if (!clearSite(x, z, h) || isl.creekD(x, z) < 0.38 || !offFarm(x, z)) return false;
+      if (Math.abs(x - LADDER.x) < 0.6 && z < -4.076 && z > -5.95) return false;
+      if (z > DOCK.base.z - 0.11 && Math.abs(x * DOCK.dir.z - z * DOCK.dir.x) < 0.51) return false;
+      if (Math.hypot(x + 1.55 * K, z + 0.85 * K) < 1.18) return false;
+      if (Math.abs(x - FIELD.x) < FIELD.w / 2 + 0.2 && Math.abs(z - FIELD.z) < FIELD.d / 2 + 0.2) return false;
+      return !nearHome(x, z, -0.16);
+    },
+    cut(x, z) {
+      let d = Infinity;
+      if (z > -0.94) for (const line of PATH_LINES) d = Math.min(d, lineD(x, z, line) - 0.223);
+      if (z < 1.12 && Math.abs(x) < 1.8) {
+        d = Math.min(d, lineD(x, z, STONE_PATH) - 0.206);
+        for (const m of home.stones) d = Math.min(d, Math.hypot(x - m.position.x, z - m.position.z) - m.scale.x * 0.98);
+      }
+      if (z < -5.55) d = Math.min(d, Math.hypot(x - 0.47, z + 6.47) - 0.43);
+      if (d < 0) return 0;
+      return Math.min(z < -5.5 ? 0.81 : 1, 0.43 + 3.27 * d);
+    },
+    stones: home.stones,
+    ladder: home.ladder,
+    rocks: crags,
+  });
+  if (meadow) updaters.push(meadow.update);
+  const camP = new THREE.Vector3(),
+    fr = new THREE.Frustum();
+  const cullBlades = meadow ? meadow.cull : modelGrass();
   let cullTulips;
-  function cullGrass(camera) {
+  function cullGrass(camera, quality) {
     camera.updateMatrixWorld();
     cullTulips(camera);
-    camera.getWorldPosition(camP); camera.getWorldQuaternion(camQ);
-    if (!CLASSIC) { const f = Math.max(12 * K, camP.length() + 4 * K); scene.fog.near = f; scene.fog.far = f + 28 * K; } // 雾只罩远处：拉远看全岛时跟着退后，主岛不会被罩白
-    const pr = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[5] * 7;
-    if (camP.distanceToSquared(cullPos) < 0.09 && camQ.angleTo(cullQ) < 0.03 && Math.abs(pr - cullProj) < 1e-3) return; // 包围球留了余量，小动不用重分
-    cullPos.copy(camP); cullQ.copy(camQ); cullProj = pr;
-    env.updateWorldMatrix(true, false);
-    fr.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(env.matrixWorld));
-    env.worldToLocal(camP);
-    let a = 0, b = 0;
-    for (let i = 0; i < n; i++) {
-      const o = i * 16;
-      sph.center.set(tuftM[o + 12], tuftM[o + 13], tuftM[o + 14]);
-      if (!fr.intersectsSphere(sph)) continue;
-      const near = sph.center.distanceToSquared(camP) < NEAR_GRASS * NEAR_GRASS, g = near ? grass : grassFar, j = near ? a++ : b++;
-      const M = g.instanceMatrix.array, C = g.instanceColor.array;
-      for (let k = 0; k < 16; k++) M[j * 16 + k] = tuftM[o + k];
-      C[j * 3] = tuftC[i * 3]; C[j * 3 + 1] = tuftC[i * 3 + 1]; C[j * 3 + 2] = tuftC[i * 3 + 2];
+    camera.getWorldPosition(camP);
+    if (!CLASSIC) {
+      // Keep the fog beyond the player, including when the camera pulls back.
+      const dist = camP.length();
+      scene.fog.near = meadow ? Math.max(9.6, 1.26 * dist - 2.4) : Math.max(12 * K, dist + 4 * K);
+      scene.fog.far = scene.fog.near + (meadow ? 55 : 28 * K);
     }
-    for (const [g, c] of [[grass, a], [grassFar, b]]) {
-      g.count = c; g.visible = c > 0;
-      for (const [at, s] of [[g.instanceMatrix, 16], [g.instanceColor, 3]]) { at.clearUpdateRanges(); at.addUpdateRange(0, c * s); at.needsUpdate = true; }
-    }
+    cullBlades(camera, quality);
   }
-  updaters.push((t) => { windU.value = t; });
+
+  function modelGrass() {
+    // v37：草叶是一条弯弯的、越往上越细的叶片（4 段），一丛 5 片往外散开；根部暗、叶尖亮，和地面接得上
+    const blade = (() => {
+      const g = new THREE.BufferGeometry(), P = [], I = [], SEG = 4, H = 0.27, W0 = 0.05;
+      for (let i = 0; i <= SEG; i++) {
+        const k = i / SEG, w = W0 * (1 - k) * (1 - k * 0.15), y = H * k, bend = 0.09 * k * k;
+        P.push(-w / 2, y, bend, w / 2, y, bend);
+        if (i < SEG) { const a = i * 2; I.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+      }
+      g.setAttribute("position", new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
+      // 法线统一朝上偏外，草丛整体受光更柔和，不会一片亮一片黑
+      const nn = g.attributes.normal; for (let i = 0; i < nn.count; i++) nn.setXYZ(i, 0, 0.85, 0.5);
+      return g;
+    })();
+    const tuftGeo = mergeGeometries([0, 1, 2, 3, 4].map((i) => {
+      const g = blade.clone(); const a = (i / 5) * Math.PI * 2 + (i % 2) * 0.4;
+      g.rotateX(-0.12 - (i % 3) * 0.08); g.rotateY(a); g.scale(1, 0.75 + ((i * 37) % 5) * 0.1, 1);
+      return g;
+    }));
+    const grassMat = toon(0xffffff, { side: THREE.DoubleSide });
+    const windU = { value: 0 };
+    grassMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWind = windU;
+      sh.uniforms.uSnow = snowU;
+      sh.fragmentShader = "uniform float uSnow;\nvarying float vH;\n" + sh.fragmentShader.replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal = normalize(vNormal); // 正反面都朝上受光").replace("#include <color_fragment>",
+        "#include <color_fragment>\n diffuseColor.rgb *= mix(0.6, 1.12, smoothstep(0.0, 1.0, vH));\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.22, 1.15, 0.72), vH * vH * 0.55);\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.96, 1.0), uSnow * (0.4 + 0.6 * vH));");
+      // v41：草叶的法线一律朝上（和地面一样受光）。以前用叶片自己的弯曲法线，柔和光一照一条亮一条暗，像塑料片
+      sh.vertexShader = "uniform float uWind;\nvarying float vH;\n" + sh.vertexShader.replace("#include <beginnormal_vertex>", "vec3 objectNormal = vec3(0.0, 1.0, 0.0);\n#ifdef USE_TANGENT\nvec3 objectTangent = vec3(1.0, 0.0, 0.0);\n#endif").replace("#include <begin_vertex>", `#include <begin_vertex>
+        vH = clamp(position.y / 0.3, 0., 1.);
+        vec3 ip = vec3(0.);
+        #ifdef USE_INSTANCING
+          ip = instanceMatrix[3].xyz;
+        #endif
+        float hh = max(position.y, 0.) * 4.0;
+        transformed.x += sin(uWind*1.9 + ip.x*1.7 + ip.z*1.1) * hh*hh * 0.035;
+        transformed.z += cos(uWind*1.5 + ip.z*1.9) * hh*hh * 0.02;`);
+    };
+    const TUFTS = 1730;
+    // v47：草丛换成 Blender 做的 6 片叶（长短宽窄不一、带一点扭、往外弯），面数和原来差不多
+    // v71：草叶的法线一律朝上，叶片中间那条弯曲的棱看不出来，只留两边和叶尖：一丛 216 面 → 近处 108、远处 36，
+    // 画面外的草丛不画。近 / 远各一个 InstancedMesh，镜头动了才重新分（cullGrass）
+    const nearGeo = grassLite(models && models.grass_tuft, [0, 1, 2, 3, 4]) || tuftGeo, farGeo = grassLite(models && models.grass_tuft, [0, 2]) || tuftGeo;
+    const grass = new THREE.InstancedMesh(nearGeo, grassMat, TUFTS), grassFar = new THREE.InstancedMesh(farGeo, grassMat, TUFTS);
+    const tuftM = new Float32Array(TUFTS * 16), tuftC = new Float32Array(TUFTS * 3), tc = new THREE.Color();
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3();
+    const gc = [0x63b45a, 0x72c264, 0x84cc6c, 0x58a852, 0x8fd073].map((c) => new THREE.Color(c));
+    let n = 0, seed = 1;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    // Reserve a few tufts for windblown patches on the upper beach.
+    const dunes = [[-3.14,5.62],[-3.82,5.89],[-1.96,5.71],[0.12,5.79],
+      [2.96,5.38],[3.55,5.75],[4.23,5.92],[-5.26,2.29],[-5.58,1.57]];
+    while (n < TUFTS) {
+      const dune = n < 108,
+        centre = dunes[Math.floor(rnd() * dunes.length)];
+      const x = dune ? centre[0] + (rnd() - 0.5) * 0.78 : (-5.6 + rnd() * 11.2) * K;
+      const z = dune ? centre[1] + (rnd() - 0.5) * 0.39 : (-7.1 + rnd() * 11.6) * K;
+      const h = mainHeight(x, z);
+      if (!clearSite(x,z,h)) continue;
+      // 成片地长：噪声低的地方空着（草坪），高的地方一丛挨一丛；小路、踏脚石、小木屋周围不长
+      const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
+      if (!dune && (clump < 0.40 || (clump < 0.54 && rnd() < 0.5))) continue;
+      if (!meadowSite(x,z)) continue;
+      ps.set(x, h - 0.014, z);
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
+      const s = 0.61 + rnd() * 0.61;
+      sc.set(s, s * (0.86 + rnd() * 0.68), s);
+      // v70：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
+      if (!offFarm(x,z)) continue;
+      m4.compose(ps, q, sc).toArray(tuftM, n * 16);
+      tc.copy(gc[n % gc.length]);
+      if (!CLASSIC) {
+        // 跟着地面的明暗走：一片一片深浅不同，不再是均匀的一层绿
+        const k = Math.max(0, Math.min(1, vnoise2(x * 0.55 + 11, z * 0.55) * 0.7 + rnd() * 0.3));
+        tc.multiplyScalar(0.62 + k * 0.45);
+        tc.r *= 0.92 + k * 0.3;
+      }
+      if (dune || h < -0.19) tc.lerp(new THREE.Color(0xe0cd70), 0.56);
+      tc.toArray(tuftC, n * 3);
+      n++;
+    }
+    for (const g of [grass, grassFar]) {
+      g.receiveShadow = true; g.frustumCulled = false; g.raycast = () => {}; g.count = 0;
+      g.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      g.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(TUFTS * 3), 3).setUsage(THREE.DynamicDrawUsage);
+      env.add(g);
+    }
+    const cullPos = new THREE.Vector3(1e9, 0, 0), cullQ = new THREE.Quaternion(), camQ = new THREE.Quaternion(), sph = new THREE.Sphere(new THREE.Vector3(), 1.1);
+    let cullProj = 0;
+    const NEAR_GRASS = 11;
+    updaters.push((t) => { windU.value = t; });
+    return camera => {
+      camera.getWorldQuaternion(camQ);
+      const pr = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[5] * 7;
+      if (camP.distanceToSquared(cullPos) < 0.09 && camQ.angleTo(cullQ) < 0.03 && Math.abs(pr - cullProj) < 1e-3) return; // 包围球留了余量，小动不用重分
+      cullPos.copy(camP); cullQ.copy(camQ); cullProj = pr;
+      env.updateWorldMatrix(true, false);
+      fr.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(env.matrixWorld));
+      env.worldToLocal(camP);
+      let a = 0, b = 0;
+      for (let i = 0; i < n; i++) {
+        const o = i * 16;
+        sph.center.set(tuftM[o + 12], tuftM[o + 13], tuftM[o + 14]);
+        if (!fr.intersectsSphere(sph)) continue;
+        const near = sph.center.distanceToSquared(camP) < NEAR_GRASS * NEAR_GRASS, g = near ? grass : grassFar, j = near ? a++ : b++;
+        const M = g.instanceMatrix.array, C = g.instanceColor.array;
+        for (let k = 0; k < 16; k++) M[j * 16 + k] = tuftM[o + k];
+        C[j * 3] = tuftC[i * 3]; C[j * 3 + 1] = tuftC[i * 3 + 1]; C[j * 3 + 2] = tuftC[i * 3 + 2];
+      }
+      for (const [g, c] of [[grass, a], [grassFar, b]]) {
+        g.count = c; g.visible = c > 0;
+        for (const [at, s] of [[g.instanceMatrix, 16], [g.instanceColor, 3]]) { at.clearUpdateRanges(); at.addUpdateRange(0, c * s); at.needsUpdate = true; }
+      }
+    };
+  }
+
 
   /* ------------------------------------------------------------ 小灌木 */
   for (const [x, z, s] of [[-3.72, 0.8, 0.95], [3.6, -0.6, 0.8], [-1.35, 3.1, 0.8], [2.1, 2.9, 0.7], [-2.5, -3.9, 0.85], [-1.87, -3.94, 0.7], [2.85, -4.05, 0.7], [3.3, -2.2, 0.6]].map(([x, z, r]) => [x * K, z * K, r])) {
@@ -921,7 +988,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   // 花田：一小块翻过的土，四排郁金香（一排一个颜色），旁边一块小木牌。茎和花各一个 InstancedMesh。
   {
     const f = new THREE.Group();
-    const soil = new THREE.Mesh(new THREE.CircleGeometry(1, 28), toon(0xb98e63));
+    const soilGeo = new THREE.CircleGeometry(1, 28);
+    paint?.assign("soil", soilGeo);
+    const soil = new THREE.Mesh(soilGeo, paint ? toon(0x98613d, { vertexColors: true }) : toon(0xb98e63));
     soil.rotation.x = -Math.PI / 2; soil.scale.set(FIELD.w / 2 + 0.12, FIELD.d / 2 + 0.12, 1); soil.position.y = 0.006;
     soil.receiveShadow = true;
     f.add(soil);
