@@ -1,4 +1,4 @@
-import { HOME } from "./scale3d.js?v=78";
+import { HOME } from "./scale3d.js?v=79";
 // The valley floor doubles as the level building area. Elevations in world units.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
@@ -39,8 +39,8 @@ const RIVER = [[POOL.x, POOL.z], ...k2([[-1.95, -2.75], [-2.6, -2.35], [-3.1, -1
 // 高台上的小泉眼 → 瀑布口
 const CREEK = [...k2([[-1.94, -5.36], [-1.6, -4.5], [-1.4, -4.05]]), [FALL_TOP.x, FALL_TOP.z - 0.01]];
 export const BRIDGE = { x: -3.1 * ISLE_K, z: -1.75 * ISLE_K };
-export const FARM = { x: 1.3 * ISLE_K, z: -5.0 * ISLE_K }; // 高台上的菜地中心（高度 = 高台顶）
-export const FARM2 = { x: 2.55 * ISLE_K, z: -4.97 * ISLE_K, half: 0.86 }; // v70：右边的第二块菜地（扩到 9 块以上才出现），half = 半边长
+export const FARM = { x: 2.05, z: -7.98 }; // 高台上的菜地中心（高度 = 高台顶）
+export const FARM2 = { x: 2.12, z: -5.92, y: 1.12, half: 0.86 }; // 第二块菜地（扩到 9 块以上才出现）：在第一块前面，手机默认镜头里不会被房子、果树和屏幕边挡住；half = 半边长
 // 圆润的石头：球体按噪声轻轻鼓包、压扁一点（和树、云一个"软"风格，不要棱角分明的多面体）
 // 所有石头同一个描边粗细（世界单位），不再随石头大小 / 缩放变
 export const ROCK_LINE = 0.016;
@@ -208,6 +208,9 @@ function landH(x, z) {
     h += (UPPER_H - h) * landing;
     const stairs = smooth(1.22, 0.48, stairX) * smooth(-4.63, -5.53, z) * smooth(-6.4, -5.87, z);
     h += (UPPER_H * smooth(-5.18, -5.84, z) - h) * stairs;
+    // 第二块菜地脚下的平台：高台前面低一级的小梯田，前面的菜不会挡住后面的
+    const terrace = smooth(0.72, 0.06, Math.hypot(Math.max(0, Math.abs(x - FARM2.x) - FARM2.half) * (x < FARM2.x ? 1.9 : 1), Math.max(0, Math.abs(z - FARM2.z) - FARM2.half) * (z < FARM2.z ? 1.9 : 1)));
+    h += (FARM2.y - h) * terrace;
     const valley = smooth(1.47, 0.46, riverD(x, z)) * smooth(-5.46, -4.98, z);
     h *= 1 - valley * smooth(0.35, 1.2, inland);
     h *= smooth(0.89, 1.55, Math.hypot(x - BRIDGE.x, z - BRIDGE.z));

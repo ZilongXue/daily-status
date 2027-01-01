@@ -1,4 +1,4 @@
-import { KITTEN_SCALE } from "./scale3d.js?v=78";
+import { KITTEN_SCALE } from "./scale3d.js?v=79";
 // v69 Blender 做的角色身体（小猫 / 小恐龙）：一整张带骨骼的网格 + 站立、走路两段动画（tools/blender/char_*.py）。
 // 眼睛、嘴、项圈、泳圈这些贴在表面上的小件仍由 her3d.js / dino3d.js 拼；它们先把关节（head / arms / ears / tail / feet）摆好，
 // 再交给 rigChar() 把骨骼接上去。每个关节分三层：

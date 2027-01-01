@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=78";
-import { TREE, nearHome } from "./scale3d.js?v=78";
+import { cullStrips } from "./static3d.js?v=79";
+import { TREE, nearHome } from "./scale3d.js?v=79";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=78";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=79";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=78";
-import { cloudGeometry } from "./weather3d.js?v=78";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=78";
-import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=78";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=79";
+import { cloudGeometry } from "./weather3d.js?v=79";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=79";
+import { CLASSIC, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=79";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -508,7 +508,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     for (const [x,z,r] of [
       [-3.48,-5.51,.39],[-3.81,-4.69,.34],[-4.5,-4.27,.45],[-5.14,-3.97,.36],
       [-5.93,-3.22,.36],[-6.6,-3.42,.49],[-6.97,-3.4,.38],[-6.23,-2.04,.31],
-      [0.41,-5.42,.39],[0.96,-5.56,.35],[1.61,-5.67,.33],[4.19,-4.33,.49],
+      [0.41,-5.42,.39],[0.96,-5.56,.35],[3.62,-5.02,.33],[4.19,-4.33,.49],
       [5.2,-4.07,.36],[6.31,-2.46,.51],[7.31,.51,.45],[7.19,1.5,.52],
       [6.89,1.85,.39],[5.52,5.41,.48],[5.07,5.83,.37], [4.69,5.99,.41],
       [-4.81,5.51,.44],[-4.45,6.19,.49],[-6.46,2.24,.42],[-6.99,2.32,.54],
