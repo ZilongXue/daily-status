@@ -386,15 +386,31 @@ const flowerMeshes = [
   flowers.add(im);
   return { im, list };
 });
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
-function syncFlowers() {
+
+// Compact whole blooms together so a swaying petal never pops at a screen edge.
+const flowerFrustum = new THREE.Frustum(), flowerVP = new THREE.Matrix4();
+const flowerBound = new THREE.Sphere(new THREE.Vector3(), 0.65), petalColor = new THREE.Color();
+function syncFlowers(cam) {
+  flowers.updateWorldMatrix(true, false);
+  flowerVP.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse).multiply(flowers.matrixWorld);
+  flowerFrustum.setFromProjectionMatrix(flowerVP);
+  for (const { f } of flowerList) {
+    flowerBound.center.copy(f.position);
+    flowerBound.center.y += 0.25;
+    f.visible = flowerFrustum.intersectsSphere(flowerBound);
+  }
   flowerRig.updateMatrixWorld(true);
   for (const { im, list } of flowerMeshes) {
-    list.forEach((o, i) => {
-      let vis = true;
-      for (let p = o; p; p = p.parent) if (!p.visible) { vis = false; break; }
-      im.setMatrixAt(i, vis ? o.matrixWorld : ZERO);
-    });
+    let count = 0;
+    for (const o of list) {
+      const flower = o.parent.parent === flowerRig ? o.parent : o.parent.parent;
+      if (!flower.visible || !o.visible) continue;
+      if (im.instanceColor) im.setColorAt(count, petalColor.setHex(o.userData.color));
+      im.setMatrixAt(count++, o.matrixWorld);
+    }
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.count = count;
+    im.visible = count > 0;
     im.instanceMatrix.needsUpdate = true;
   }
 }
@@ -1271,7 +1287,7 @@ function animate(t, dt) {
     x.bud.visible = x.open < 0.5;
     x.f.rotation.z = Math.sin(t * 1.5 + x.f.userData.phase) * 0.08;
   }
-  syncFlowers();
+
 
   // ---- Zzz / 星星 / 爱心
   zzz.forEach((s, i) => {
@@ -1348,7 +1364,7 @@ function loop(now) {
     oldLight.hemi.intensity = SKY_OLD[skyKind].hemi[2] * (hemi.intensity / lightBase.hemi); oldLight.sun.intensity = SKY_OLD[skyKind].sun[1] * (sun.intensity / lightBase.sun); // 台风压暗照样跟着走
     oldLight.fog.color.copy(scene.fog.color);
     const old = CLASSIC, S = old ? oldLight : { hemi, sun, fill, fog: scene.fog };
-    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, shadow: QUALITY[quality].shadow, shadowK: sun.shadow.intensity, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
+    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, quality, shadow: QUALITY[quality].shadow, shadowK: sun.shadow.intensity, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
     camera.updateMatrixWorld();
     drawMain(isleNow.scene);
   } else drawMain();
@@ -1370,7 +1386,7 @@ const QUALITY = [
 const bloom = CLASSIC || params.has("nobloom") ? null : createBloom(renderer);
 function drawMain(sc = scene, cam = camera) {
   lookSet.set(false);
-  if (sc === scene) W.cull(camera);
+  if (sc === scene) { W.cull(cam); syncFlowers(cam); }
   const b = SKY[skyKind].bloom;
   if (bloom && b && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, b[0], b[1]);
   else renderer.render(sc, cam);

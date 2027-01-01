@@ -8,6 +8,7 @@ import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=77";
 //   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildFarIsland } from "./events3d.js?v=77";
 import { buildNav } from "./navgrid.js?v=77";
 import { ISLES } from "./lifedata.js?v=77";
@@ -69,6 +70,19 @@ export function createIsle(kind, ctx) {
     else {
       const pile = mk(new THREE.SphereGeometry(0.34, 12, 8), 0xffc4d8, 0.02); pile.scale.set(1, 0.32, 1); pile.position.y = 0.05; g.add(pile);
       for (let i = 0; i < 6; i++) { const p = mk(new THREE.SphereGeometry(0.07, 6, 4), [0xffb7d0, 0xf7a1c0, 0xffd6e4][i % 3], 0.006); p.scale.set(1, 0.3, 0.7); p.position.set(Math.cos(i) * 0.25, 0.14, Math.sin(i * 1.7) * 0.22); g.add(p); }
+    }
+    // A pickup moves and shrinks as one unit. Bake the petals into its mesh.
+    if (kind === "sakura" && ctx.look && g.children.every(o => !o.children.length)) {
+      const mat = toon(0xffffff);
+      mat.vertexColors = true;
+      const parts = g.children.map(o => {
+        o.updateMatrix();
+        const geo = o.geometry.applyMatrix4(o.matrix);
+        const colors = new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
+        for (let i = 0; i < colors.count; i++) o.material.color.toArray(colors.array, i * 3);
+        return geo.setAttribute("color", colors);
+      });
+      g.clear().add(new THREE.Mesh(mergeGeometries(parts), mat));
     }
     g.position.set(x, y, z);
     g.traverse((o) => { o.userData.what = "islenode"; o.userData.id = id; });
@@ -255,6 +269,7 @@ export function createIsle(kind, ctx) {
     mod.root.traverse((o) => { if (o.isMesh && o.userData.what === "isleground" && o.material && o.material.side !== THREE.BackSide) groundMeshes.push(o); });
     let nightK = 0;
     return {
+      setQuality: mod.setQuality, setupShadows: mod.setupShadows,
       heightAt, TOP: heightAt(0, 0), PIER_TIP: S2.pierTip, PIER_MID: S2.pierMid, blockers: mod.blockers, waterAt: mod.waterAt, deckAt: mod.deckAt,
       FISH_AT: cfg.fishAt ? cfg.fishAt(S2) : null, BOB_AT: cfg.bobAt ? cfg.bobAt(S2) : null, fishLabel: cfg.fishLabel,
       bounds: { x0: -7.5, z0: -7.5, x1: 7.5, z1: 8.6 }, groundMeshes,
@@ -371,18 +386,24 @@ export function createIsle(kind, ctx) {
     bd = NEW.backdrop(shoreAt);
     bd.sea.userData.what = "islesea"; sea.visible = false;
     root.add(bd.sea); scene.add(bd.sky);
-    const moving = (o) => /^(islenpc|islepuppet)$/.test(o.userData.what || "");
+    const moving = (o) => /^(islenpc|islepuppet|islenode)$/.test(o.userData.what || "");
     NEW.autoSurf(root, moving); NEW.castAll(root);
+    land.setupShadows?.(NEW.sunPos);
     sun.position.set(...NEW.sunPos);
     Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
     sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.03;
     sun.position.multiplyScalar(1.7);
     scene.add(sun.target);
   }
-  let frame = 0;
+  let frame = 0, lastQuality = -1;
   function syncLights(m) {
     if (NEW) {
       const q = m.shadow || 0;
+      if (lastQuality !== m.quality) {
+        land.setQuality?.(m.quality);
+        lastQuality = m.quality;
+        frame = 0;
+      }
       sun.castShadow = q > 0;
       if (q && sun.shadow.mapSize.x !== q) { sun.shadow.mapSize.set(q, q); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
       sun.shadow.intensity = m.shadowK;

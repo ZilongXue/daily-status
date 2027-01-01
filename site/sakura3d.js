@@ -10,6 +10,7 @@
 //     setEmaCount, setOmikujiTied, burstPetals, canopy, pier, bridge, stats() }
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
+import { cullStrips, staticShadow } from "./static3d.js?v=77";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { createFoliage } from "./foliage3d.js?v=77";
 
@@ -1502,7 +1503,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
 
   /* ---------------- 神社（本殿）：入母屋顶 + 朱红柱子 + 白墙 + 注连绳 */
   const shrineSpots = { front: new THREE.Vector3(SHRINE.x, 0, SHRINE.z + 1.82) };
-  const tagged = [];
+  const tagged = [], casters = new Set();
   if (shrine) {
     const base = new THREE.Vector3(SHRINE.x, HILL_H, SHRINE.z);
     for (const { geometry, matrix, map, paper } of shrine) {
@@ -1535,6 +1536,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       const mesh = new THREE.Mesh(shell, mat);
       mesh.position.add(base);
       mesh.name = paper ? "sk3_shrine_paper" : "sk3_shrine";
+      if (!paper) casters.add(mesh);
       mesh.userData.what = "sk:shrine";
       root.add(mesh);
       tagged.push(mesh);
@@ -2179,6 +2181,12 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
       M = L("big");
     const leaf = new THREE.IcosahedronGeometry(1, 1);
     leaf.computeVertexNormals();
+    // The hedge bases sit below the turf. Keep the rim for sloping beds.
+    const top = [], p = leaf.attributes.position;
+    for (let i = 0; i < p.count; i += 3) {
+      if (Math.max(p.getY(i), p.getY(i + 1), p.getY(i + 2)) > -0.4) top.push(i, i + 1, i + 2);
+    }
+    leaf.setIndex(top);
     // Five lobed petals around a warm centre. Rotate the blooms toward the edge of each plant.
     const flower = surface();
     const center = flower.vertex(0, 0, 0, 0xffffff);
@@ -2483,15 +2491,22 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     if (!list || !list.length) return null;
     const m = new THREE.Mesh(merge(list), mat);
     m.name = "sk-" + name;
-    if (line > 0) outlined(m, line);
+    if (line > 0) { outlined(m, line); casters.add(m); }
     if (tag) { m.traverse((o) => { o.userData.what = tag; }); tagged.push(m); }
     root.add(m);
     return m;
   };
-  emit("big", 0.026);
+  // Fine details share the parent material and tap target in the soft style.
+  const bigMesh = emit("big", 0.026);
+  if (!bigMesh.children.length) {
+    for (const key of Object.keys(BK)) if (key.endsWith("Fine") && BK[key.slice(0, -4)]) {
+      BK[key.slice(0, -4)].push(...BK[key]);
+      delete BK[key];
+    }
+  }
   emit("small", 0.012);
   emit("flat", 0);
-  emit("ground", 0.014, "isleground");
+  const groundMesh = emit("ground", 0.014, "isleground");
   emit("groundFine", 0, "isleground");
   for (const [name, tag, line] of [["shrine", "sk:shrine", 0.024], ["omikuji", "sk:omikuji", 0.014], ["ema", "sk:ema", 0.016], ["tea", "sk:tea", 0.024], ["koi", "sk:koi", 0.016], ["picnic", "sk:picnic", 0.016], ["shop", "sk:shop", 0.02]]) {
     emit(name, line, tag);
@@ -2520,6 +2535,39 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   const canopyMesh = emit("canopy", 0.034, null, canopyMat);
   if (atlas) canopyMesh.raycast = noRay;
   const canopyLine = canopyMesh.children[0] ? canopyMesh.children[0].material : {}; // 柔和画风（不描边）下没有外壳子网格，以前这里直接报错、整座岛进不去
+  // Keep whole quads and spread each density across every tree. No rebuild
+  // when adaptive quality changes, and the fade shader still covers all cards.
+  const cards = canopyMesh.geometry;
+  const levels = [];
+  if (atlas) {
+    const src = cards.index.array, order = new src.constructor(src.length);
+    let end = 0;
+    for (const residue of [0, 4, 2, 6, 1, 5, 3, 7]) {
+      for (let i = residue * 6; i < src.length; i += 48) {
+        order.set(src.subarray(i, i + 6), end);
+        end += 6;
+      }
+      levels.push(end);
+    }
+    cards.index.array = order;
+  }
+  let visibleCards = levels[7];
+  function setQuality(q = 0) {
+    if (atlas) { visibleCards = levels[7 - q]; cards.setDrawRange(0, visibleCards); }
+  }
+  function setupShadows(sun) {
+    cullStrips(terrain);
+    root.traverse(o => {
+      if (!o.castShadow) return;
+      if (o === canopyMesh && atlas) {
+        o.onBeforeShadow = () => cards.setDrawRange(0, levels[2]);
+        o.onAfterShadow = () => cards.setDrawRange(0, visibleCards);
+      } else if (casters.has(o)) {
+        staticShadow(o, sun, o.name === "sk3_shrine" ? 0 : 0.00035);
+        if (o === bigMesh || o === groundMesh) cullStrips(o);
+      } else if (o.name !== "sk-bamboo") o.castShadow = false;
+    });
+  }
   let fadeK = 1;
 
   /* ---------------- 绘马（InstancedMesh，0..12 块）+ 求签纸条（0..10 条） */
@@ -2575,6 +2623,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     const stalkGeo = merge(sp);
     const NB = bamboo.length;
     const stalks = new THREE.InstancedMesh(stalkGeo, skMat, NB);
+    stalks.name = "sk-bamboo";
     stalks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     stalks.frustumCulled = false;
     bamboo.forEach((b, i) => stalks.setColorAt(i, _c.setRGB(0.9 + (i % 3) * 0.05, 0.95 + (i % 2) * 0.05, 0.82 + (i % 4) * 0.05)));
@@ -2824,7 +2873,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     root.traverse((o) => {
       if (!o.isMesh && !o.isPoints) return;
       meshes++;
-      const g = o.geometry, n = g.index ? g.index.count / 3 : g.attributes.position.count / 3;
+      const g = o.geometry, n = Math.min(g.drawRange.count, g.index ? g.index.count : g.attributes.position.count) / 3;
       const k = o.isInstancedMesh ? n * o.count : o.isPoints ? 0 : n;
       tris += k;
       per.push([(o.name || (o.parent && o.parent.name + ">") || o.type), Math.round(k)]);
@@ -2834,7 +2883,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   }
 
   return {
-    root, heightAt: walkHeight, waterAt, deckAt, blockers, spots, nativeRot,
+    root, setupShadows, setQuality, heightAt: walkHeight, waterAt, deckAt, blockers, spots, nativeRot,
     update, setNight, setKoi, feedKoi, setPicnic, setEmaCount, setOmikujiTied, burstPetals,
     canopy: canopyList.map(({ x, z, r }) => ({ x, z, r })),
     pier: { x: PIER.x, z0: PIER.z0, z1: PIER.z1, half: PIER.half, deckY },

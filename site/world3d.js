@@ -1,3 +1,4 @@
+import { cullStrips } from "./static3d.js?v=77";
 import { TREE, nearHome } from "./scale3d.js?v=77";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
@@ -243,6 +244,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
   const isl = buildMainIsland({ material: terrainMaterial(toon, snowU) });
   const ground = isl.mesh;
+  cullStrips(ground);
   env.add(tag(ground, "ground"));
   // 沙滩：几小堆大小不一的圆石（不是一圈等距的碎石），几枚贝壳、海星，两根浮木。都顺着真实的海岸线摆，避开码头和河口。
   const shellCols = [0xffc4d0, 0xfff1e0, 0xffd9a8];
@@ -320,7 +322,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     [-5.59,-4.36,14],[-6.27,-2.56,12],[5.93,2.56,14],[-2.45,1.41,12]
   ];
   drifts.forEach(([cx, cz, count], j) => {
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < count * 1.48; i++) {
       const seed = i * 139 + j * 879,
         a = seed * 2.4,
         d = hash1(seed + 2);
@@ -328,7 +330,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         z = cz + Math.sin(a) * d * 0.53;
       const y = mainHeight(x, z),
         r = 0.048 + 0.043 * hash1(seed + 7),
-        h = 0.12 + 0.15 * hash1(seed + 1);
+        h = 0.13 + 0.15 * hash1(seed + 1);
       if (
         isl.riverD(x, z) < 0.5 ||
         y < -0.28 ||
@@ -362,14 +364,23 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       faces.push(foot, b, l, foot, l, b);
     }
   });
-  const blooms = new THREE.BufferGeometry();
-  blooms.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
-  blooms.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  blooms.setIndex(faces);
-  blooms.computeVertexNormals();
-  const daisies = new THREE.Mesh(blooms, toon(0xffffff, { vertexColors: true }));
-  daisies.receiveShadow = true;
-  env.add(daisies);
+  // Three cupped leaflets per clover, also used along trailing cliff runners.
+  const leafGreen = new THREE.Color();
+  function leaflet(x,y,z,a,r,drop) {
+    const u=Math.cos(a)*r,v=Math.sin(a)*r;
+    const base=flowerPoint(x,y,z,leafGreen.setHex(0x378354));
+    for (const [d,w] of [[.45,-.44],[.91,-.36],[1,0],[.91,.36],[.45,.44]]) {
+      const k=flowerPoint(x+u*d-v*w,y+r*(.24*Math.abs(w)+d*drop),z+v*d+u*w,
+        leafGreen.setHex(d>.7 ? 0x99d455 : 0x62b444));
+      if(k>base+1) faces.push(base,k,k-1,base,k-1,k);
+    }
+  }
+  for (const [x,z] of [[-3.7,3.69],[-2.42,1.42],[1.36,-2.42],[3.43,4.25],[3.11,3.99],[-4.46,1.81],[4.3,-3.4],[-.89,3.48]]) {
+    for(let k=0;k<29;k++) {
+      const a=k*2.4,d=.54*hash1(k+x), px=x+d*Math.sin(a),pz=z+d*Math.cos(a);
+      for(let j=0;j<3;j++) leaflet(px,mainHeight(px,pz)+.024,pz,a+j*2.094,.06+.069*hash1(k+z),.31);
+    }
+  }
 
   // Broken outcrops. Each mass has a buried foot, a tilted crown and an
   // irregular moss line. Satellite stones follow the local slope.
@@ -404,22 +415,93 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const crags = [
     [-2.88,-5.21,0.63,0.81],[-3.45,-5.17,0.62,0.44],[-3.84,-4.8,0.49,0.51],
     [-4.44,-4.55,0.43,0.32],[-1.28,-5.34,0.37,0.56],[-2.82,-5.52,0.59,0.61],[-3.67,-5.43,0.59,0.55],[0.48,-5.46,0.47,0.52],[0.79,-5.38,0.45,0.41],
-    [-8.36,-3.46,0.81,1.16],[-7.61,-3.12,0.72,0.83],[-7.85,2.27,0.63,0.81],
-    [-7.21,3.22,0.55,0.68],[-5.02,5.91,0.61,0.5],[-4.88,6.75,0.72,0.59],[-4.53,7.47,0.56,0.41],[-7.23,2.71,0.73,0.47],
-    [5.73,6,0.83,0.64],[5.25,6.35,0.53,0.39],[5.42,6.91,0.49,0.52],[6.83,4.22,0.43,0.65],[8.83,1.32,0.86,1.32],
-    [8.19,2.26,0.66,0.83],[8.37,-1.91,0.57,0.87],[7.16,-6.5,0.81,1.03],
-    [-6.48,-8.14,0.76,0.81],[2.21,-10.51,0.66,1.05]
+    // Low, partially buried meadow stones leave furniture pads open.
+    [-4.10,4.08,.32,.22],[3.62,4.46,.37,.27],[-5.44,1.91,.27,.19],
+    [4.81,-3.44,.44,.29],
   ];
-  crags.forEach(([x, z, r, h], i) => {
-    outcrop(x, z, r, h, i + 3);
-    for (let j = 0; j < (i < 9 ? 0 : 4); j++) {
-      const a = 1.6 * j + 2.1 * i,
-        s = r * (0.27 + hash1(i * 7 + j) * 0.45);
-      const bx = x + Math.cos(a) * r,
-        bz = z + Math.sin(a) * r;
-      if (Math.hypot(bx, bz) > 5.55 && isl.riverD(bx, bz) > 0.5) outcrop(bx, bz, s, s * 0.72, 13 * i + j, j % 2 === 0);
+  crags.forEach(([x,z,r,h],i) => outcrop(x,z,r,h,i+3));
+
+  // A stack of broad sedimentary shelves with offset seams and rounded lips.
+  // The long axis follows the shore. The bottom course extends into the seabed.
+  const rockShelves = [];
+  function ledge(x,z,width,depth,top,angle,seed) {
+    const pos = [], col = [], idx = [], sides = 16;
+    const trails = [];
+    const layers = Math.max(2,Math.ceil((top-SEA_Y)/.53));
+    const stone = new THREE.Color(), moss = new THREE.Color(0x8db953);
+    for (let level=0;level<layers;level++) {
+      const shade = [0x847878,0xa08b7e,0x8a8081,0xbaa08b][(level+seed)%4];
+      const f = level/layers, step = (top-SEA_Y)/layers;
+      const rings = [[0,.89,.62],[.16,.99,.88],[.68,1,1],[.96,.93,1.08],[1,.75,1.03],[1.02,0,1]];
+      rings.forEach(([t,scale,light],j)=>{
+        for(let k=0;k<sides;k++) {
+          const a=k*2*Math.PI/sides, r=scale*(1-.26*f)*(.91+.14*hash1(seed*41+k)+.08*Math.cos(a*3+level));
+          const u=r*Math.sign(Math.cos(a))*Math.abs(Math.cos(a))**.7, v=r*Math.sign(Math.sin(a))*Math.abs(Math.sin(a))**.7;
+          const y=SEA_Y+(level+t)*step+(.12+.095*Math.sin(seed))*u+.08*v+(j===0 ? level===0 ? -.68 : -.09 : 0);
+          const n=pos.length/3;
+          pos.push(width*(u+.09*Math.sin(seed+level)), y, depth*(v-.27*f));
+          // Trace the exposed lip down through each actual course.
+          if (seed>=9 && k>=2 && k<=6 && j>0 && j<5) {
+            const [dx,dy,dz]=pos.slice(-3);
+            (trails[k] ||= []).push(new THREE.Vector3(dx,dy,dz+.023)
+              .applyAxisAngle(new THREE.Vector3(0,1,0),angle).add(new THREE.Vector3(x,0,z)));
+          }
+          stone.setHex(shade).lerp(moss, level===layers-1 ? (j>=4 ? .86 : j===3 ? .08+.68*hash1(seed+k) : 0) : 0);
+          stone.multiplyScalar(light*(.89+.16*hash1(k+seed))).toArray(col,n*3);
+          if(j) {
+            const m=k===sides-1?n-sides+1:n+1;
+            idx.push(n-sides,n,m-sides,m-sides,n,m);
+          }
+        }
+      });
     }
-  });
+    trails.forEach((path,k)=>{
+      if(hash1(seed*13+k)<.36) return;
+      const curve=new THREE.CatmullRomCurve3(path.reverse());
+      const length=.29+.51*hash1(seed+k*7);
+      for(let j=0;j<length*22;j++) {
+        const v=curve.getPointAt(j/22);
+        const dir=angle+(j%2 ? .49 : 2.65);
+        leaflet(v.x,v.y,v.z,dir,.158*(1-j/30),-.72);
+        leaflet(v.x,v.y,v.z,dir+.49,.104*(1-j/30),-1);
+      }
+    });
+    const g=new THREE.BufferGeometry();
+    g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute("color",new THREE.Float32BufferAttribute(col,3));
+    g.setIndex(idx);g.computeVertexNormals();
+    const m=new THREE.Mesh(tagSurf("cliff_shelf",g),toon(0xffffff,{vertexColors:true}));
+    m.rotation.y=angle;m.position.set(x,0,z);
+    m.receiveShadow=m.castShadow=true;
+    env.add(m);
+    rockShelves.push(m);
+    m.updateWorldMatrix(true,false);
+    obstacles.push({x,z,r:depth*.75});
+  }
+  const shelves = [
+    [-8.12,-3.62,1.13,.87,.18,.14],[-7.51,-3.21,.72,.52,-.25,.25],
+    [-7.36,2.49,1.12,.86,.16,-.77],[-7.81,2.91,.79,.7,-.24,-.35],
+    [-4.47,6.38,1.16,.71,.02,1.08],[-4.01,7.27,.82,.61,-.39,.32],
+    [5.51,6.07,1.04,.81,.06,1.49],[5.53,6.96,.86,.66,-.26,.98],
+    [8.58,1.24,1.36,.96,.47,1.18],
+    [8.29,2.06,.89,.81,-.18,.89],[8.29,-1.57,1.18,.71,.06,1.81],
+    [6.9,-4.12,.83,.72,.1,1.1],[7.06,-6.15,1.44,.73,.92,1.76],
+    [6.48,-7.63,1.22,.77,.35,2.32],[5.36,-9.15,1.29,.82,.94,2.61],
+    [3.65,-10.05,1.45,.84,.5,2.82],[2.12,-10.72,.95,.58,-.21,2.98],
+    [-.84,-11.32,1.57,.91,.99,3.29],[-2.21,-11.52,.96,.73,.17,3.03],
+    [-4.73,-10.14,1.25,.74,.64,3.99],[-6.35,-8.16,1.13,.82,.42,4.23]
+  ];
+  shelves.forEach((args,i)=>ledge(...args,i));
+
+  const blooms = new THREE.BufferGeometry();
+  blooms.setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3));
+  blooms.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  blooms.setIndex(faces);
+  blooms.computeVertexNormals();
+  const daisies = new THREE.Mesh(blooms, toon(0xffffff, { vertexColors: true }));
+  daisies.receiveShadow = true;
+  env.add(daisies);
+
   // Banks of flowering shrubs gather on the moist side of each outcrop.
   if (models?.sk2_azalea) {
     tagSurf("bush_flowers",models.sk2_azalea);
@@ -444,10 +526,19 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   scene.fog = new THREE.Fog(0xc4e9ff, (CLASSIC ? 24 : 12) * K, (CLASSIC ? 46 : 40) * K);
 
   /* ------------------------------------------------------------ 海 */
-  const SHORE_N = 512;
-  const shoreData = new Float32Array(SHORE_N);
-  for (let i = 0; i < SHORE_N; i++) shoreData[i] = isl.shoreR((i / SHORE_N) * Math.PI * 2 - Math.PI);
-  const shoreTex = new THREE.DataTexture(shoreData, SHORE_N, 1, THREE.RedFormat, THREE.FloatType);
+  // Signed distance in island coordinates. Unlike a polar radius, this
+  // stays continuous across sheltered bays and the backs of headlands.
+  // Pack into two normalized bytes so filtering needs no float extension.
+  const size = 384, shoreData = new Uint8Array(size * size * 2);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const x = ((i + 0.5) / size - 0.5) * 36, z = ((j + 0.5) / size - 0.5) * 36;
+    const d = Math.round(65535 * THREE.MathUtils.clamp((isl.coastSD(x, z) + 2) / 10, 0, 1));
+    const k = (j * size + i) * 2;
+    shoreData[k] = d >> 8;
+    shoreData[k + 1] = d & 255;
+  }
+  const shoreTex = new THREE.DataTexture(shoreData, size, size, THREE.RGFormat);
+  shoreTex.minFilter = shoreTex.magFilter = THREE.LinearFilter;
   shoreTex.needsUpdate = true;
   // 太阳 / 月亮在天上的"画面位置"（低低地挂在天边），海面上的倒影光带、天空里的日月都用它
   const SUN_DIR = new THREE.Vector3(-0.42, 0.26, -1).normalize();
@@ -486,15 +577,18 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       void main(){
         float r = length(vP), a = atan(vP.y, vP.x);
         float n = sin(vP.x*1.3 + uT*0.7)*0.5 + sin(vP.y*1.6 - uT*0.55)*0.5;
-        float d = r - texture2D(uShore, vec2((a + 3.14159265) / 6.2831853, 0.5)).r;
+        vec2 coast = texture2D(uShore, vP / 36.0 + 0.5).rg;
+        float d = dot(coast, vec2(256.0, 1.0)) * (10.0 / 257.0) - 2.0;
+        float aa = max(0.027, 0.7 * fwidth(d));
         float depth = clamp((d + n*0.35) / 5.0, 0., 1.);
-        depth = floor(depth*5.0 + 0.5) / 5.0;             // 卡通色阶
+        depth = mix(depth, (floor(depth*5.) + smoothstep(.22,.78,fract(depth*5.))) / 5., .58);             // 卡通色阶
         vec3 col = mix(uShallow, uDeep, depth);
         float edge = 0.18 + 0.07*sin(a*9.0 + uT*1.4) + 0.04*sin(a*23.0 - uT);
-        float foam = (1.0 - step(edge, d)) * step(-0.05, d); // 贴着沙滩的白浪
+        float mouth = smoothstep(.23,.83,length((vP-vec2(-6.29,-1.1))*vec2(.8,1.)));
+        float foam = (1.0 - smoothstep(edge-aa,edge+aa,d)) * smoothstep(-.13,.02,d) * mouth * .91; // 贴着沙滩的白浪
         // 第二道浅浪线：离岸一点、跟着呼吸一进一退
         float ph = 0.5 + 0.5 * sin(uT * 0.8);
-        float foam2 = (1.0 - step(0.035, abs(d - 0.34 - ph * 0.22 - 0.05 * sin(a * 13.0 + uT)))) * (0.35 + 0.4 * (1.0 - ph));
+        float foam2 = (1.0 - smoothstep(.01,.045+aa, abs(d - 0.34 - ph * 0.22 - 0.05 * sin(a * 13.0 + uT)))) * (0.35 + 0.4 * (1.0 - ph));
         // v32 小波纹：和画面水平方向平行的一道道短线（像手绘的水纹），每道慢慢出现、消失；远处淡掉免得闪
         float ca = cos(uCamAz), sa = sin(uCamAz);
         vec2 q = vec2(vP.x * ca - vP.y * sa, vP.x * sa + vP.y * ca);   // 转到"画面水平 = x"
@@ -503,7 +597,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         float camD = length(vW.xz - cameraPosition.xz);
         wav *= (1.0 - smoothstep(8.0 + uNear * 4.0, 18.0 + uNear * 6.0, camD)) * step(0.3, d);
         col = mix(col, uFoam, wav * 0.22 * (0.5 + 0.5 * uGlint));
-        col = mix(col, uFoam, max(foam, foam2 * step(0.0, d)));
+        col = mix(col, uFoam, max(foam, foam2 * mouth));
         // 日 / 月的倒影：一条朝着日月、碎成一片片的光带（宽一点的柔光 + 闪烁的亮片）
         vec3 nw = normalize(vec3(cos(vP.x*2.3 + uT*1.2)*0.2 + cos(vP.y*3.1 - uT*0.8)*0.14 + cos(vP.x*7.1 - uT*2.1)*0.07, 1.0, cos(vP.y*2.1 + uT)*0.2 + cos((vP.x+vP.y)*2.7 - uT*1.3)*0.12 + cos(vP.y*6.3 + uT*1.7)*0.07));
         vec3 V = normalize(vW - cameraPosition), R = reflect(V, nw);
@@ -520,7 +614,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         col = mix(col, uFar, smoothstep(14.0, 40.0, r) * 0.75);
         col += uSpec * soft * 0.16 * uSpecK;
         col = mix(col, uSpec, sparkle * uSpecK);
-        float a0 = max(foam, mix(0.42, 0.95, smoothstep(0.0, 3.0, d)));
+        float a0 = max(foam, mix(0.42, 1.0, smoothstep(0.0, 1.18, d)));
         gl_FragColor = vec4(col, max(sparkle * uSpecK, (1.0 - smoothstep(30.0, 46.0, r)) * a0));
       }`,
   }));
@@ -589,6 +683,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     return g;
   };
   const MOOD_PINES = [[-2.48, -6.18, "p", 0.9], [0.76, -6.48, "p", 1.1], [1.72, -6.13, "p", 0.9], [-3.3, -4.6, "p", 0.85]].map(([x, z, k, s]) => [x * K, z * K, k, s]);
+  // The cap stone can stand above the sampled terrain at the headlands.
+  const down = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0));
   for (const [x, z, kind, s] of [[-2.55, -4.4, "r", 1.0], [-2.17, -6.38, "r", 1.05], [2.75, -5.9, "r", 0.85], [-3.2, -5.25, "p", 1.0],
     [2.26, -6.04, "p", 1.1], [3.12, -5.78, "p", 0.9], [-2.75, -6.1, "r", 0.8],[-4.43,-3.04,"p",1.08],[-4.09,-3.63,"r",0.91],
     [4.02,-2.13,"p",1.12],[4.86,-0.3,"p",1.38],[4.55,0.47,"p",0.94],[5.15,0.72,"p",0.65],[3.28,3.58,"p",0.87],[-4.52,1.74,"r",0.7],
@@ -601,7 +697,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     const y = mainHeight(x, z),
       foot = 0.13 * s;
     const low = Math.min(y, mainHeight(x - foot, z), mainHeight(x + foot, z), mainHeight(x, z - foot), mainHeight(x, z + foot));
-    t.position.set(x, Math.max(y - 0.24, low - 0.035), z);
+    down.ray.origin.set(x, 4, z);
+    const cap = down.intersectObjects(rockShelves, false)[0];
+    t.position.set(x, Math.max(y - 0.24, low - 0.035, cap ? cap.point.y - .08 : -Infinity), z);
     obstacles.push({ x, z, r: 0.22 * s });
     t.scale.setScalar(s * TREE);
     t.rotation.y = x * 3;
@@ -736,7 +834,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     if (isl.riverD(x, z) < 0.65 || Math.hypot(x - POOL.x, z - POOL.z) < 1.0) continue;
     // 成片地长：噪声低的地方空着（草坪），高的地方一丛挨一丛；小路、踏脚石、小木屋周围不长
     const clump = vnoise2(x * 0.9 + 3, z * 0.9 - 1) * 0.75 + vnoise2(x * 2.3, z * 2.3) * 0.25;
-    if (!dune && (clump < 0.465 || (clump < 0.58 && rnd() < 0.5))) continue;
+    if (!dune && (clump < 0.40 || (clump < 0.54 && rnd() < 0.5))) continue;
     if (lineD(x, z, STONE_PATH) < 0.49 || PATH_LINES.some((pl) => lineD(x, z, pl) < 0.3)) continue;
     if (nearHome(x, z, 0.62) || (Math.abs(x - LADDER.x) < 0.62 && z < -4 && z > -6.4)) continue;
     if (Math.hypot(x - 0.35 * K, z - 0.75 * K) < 0.7) continue; // 小伙伴的家
@@ -744,8 +842,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     if (Math.abs(x - FIELD.x) < FIELD.w / 2 + 0.25 && Math.abs(z - FIELD.z) < FIELD.d / 2 + 0.25) continue; // 花田
     ps.set(x, h - 0.014, z);
     q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6.3);
-    const s = 0.54 + rnd() * 0.54;
-    sc.set(s, s * (0.8 + rnd() * 0.5), s);
+    const s = 0.61 + rnd() * 0.61;
+    sc.set(s, s * (0.86 + rnd() * 0.68), s);
     // v70：两块菜地里不长草（以前会从土里穿出来）。放在随机数都用完以后再跳过，别处的草位置不变
     if (
       Math.hypot(Math.max(0, Math.abs(x - FARM.x) - 0.85), Math.max(0, Math.abs(z - FARM.z) - 0.85)) < 0.15 ||
@@ -773,8 +871,10 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const cullPos = new THREE.Vector3(1e9, 0, 0), cullQ = new THREE.Quaternion(), camP = new THREE.Vector3(), camQ = new THREE.Quaternion(), fr = new THREE.Frustum(), sph = new THREE.Sphere(new THREE.Vector3(), 1.1);
   let cullProj = 0;
   const NEAR_GRASS = 11;
+  let cullTulips;
   function cullGrass(camera) {
     camera.updateMatrixWorld();
+    cullTulips(camera);
     camera.getWorldPosition(camP); camera.getWorldQuaternion(camQ);
     if (!CLASSIC) { const f = Math.max(12 * K, camP.length() + 4 * K); scene.fog.near = f; scene.fog.far = f + 28 * K; } // 雾只罩远处：拉远看全岛时跟着退后，主岛不会被罩白
     const pr = camera.projectionMatrix.elements[0] + camera.projectionMatrix.elements[5] * 7;
@@ -846,7 +946,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         i++;
       }
     });
-    for (const im of [stems, cups, lvs]) { im.castShadow = false; f.add(im); }
+    for (const im of [stems, cups, lvs]) { im.castShadow = false; im.computeBoundingSphere(); f.add(im); }
     // 小木牌
     const post = mk(new THREE.CylinderGeometry(0.025, 0.03, 0.45, 6), 0x9a6f4a, 0.012);
     post.position.set(FIELD.w / 2 + 0.22, 0.22, FIELD.d / 2 - 0.05);
@@ -858,6 +958,37 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     f.position.set(FIELD.x, 0, FIELD.z);
     f.rotation.y = -0.12;
     env.add(tag(f, "field"));
+    // Each tulip has three meshes sharing one transform. Keep source arrays
+    // intact so the next camera can restore every stem and its petal colour.
+    const parts = [stems, cups, lvs];
+    const matrices = stems.instanceMatrix.array.slice(), colours = cups.instanceColor.array.slice();
+    const bounds = new THREE.Sphere(new THREE.Vector3(), .32);
+    let previous = null;
+    cullTulips = camera => {
+      f.updateWorldMatrix(true, false);
+      fr.setFromProjectionMatrix(m4.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(f.matrixWorld));
+      let mask = 0;
+      for (let j = 0; j < n; j++) {
+        bounds.center.fromArray(matrices, j * 16 + 12);
+        bounds.center.y += .17;
+        if (fr.intersectsSphere(bounds)) mask |= 1 << j;
+      }
+      if (mask === previous) return;
+      previous = mask;
+      let count = 0;
+      for (let j = 0; j < n; j++) if (mask & (1 << j)) {
+        m4.fromArray(matrices, j * 16);
+        for (const part of parts) part.setMatrixAt(count, m4);
+        cups.setColorAt(count++, cc.fromArray(colours, j * 3));
+      }
+      cups.instanceColor.needsUpdate = true;
+      for (const part of parts) {
+        part.frustumCulled = false;
+        part.count = count;
+        part.visible = count > 0;
+        part.instanceMatrix.needsUpdate = true;
+      }
+    };
   }
   // 小树林：右边草地边上一排圆树 + 两棵松树，树下几朵蘑菇、一截树桩（不能走进去，见 scene3d navBlockers）
   const GROVE = [[4.45, -2.05, "r", 0.95], [4.85, -1.3, "p", 1.0], [4.4, -0.55, "r", 1.05], [4.85, 0.2, "r", 0.85], [4.5, 0.95, "p", 0.9], [3.95, -1.45, "r", 0.75]]

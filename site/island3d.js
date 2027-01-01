@@ -227,6 +227,11 @@ function carve(x, z, h) {
     const channel = 1 - smooth(0.16 + 0.23 * fan, 0.42 + 0.41 * fan, dr);
     h += (Math.min(h - 0.3, streamLevel(x) - 0.19) - h) * channel;
   }
+  // A low spit curls off the south bank, leaving the channel open.
+  if (x < -5.85 && x > -7.55 && z > -1.3 && z < .6) {
+    const bar = bell((x+6.46)/.72, (z+.32+.26*(x+6.46)**2)/.24);
+    h += Math.max(0, SEA_Y-.09+.19*bar-h)*smooth(.01,.35,bar);
+  }
   // 高台上的小溪
   const dk = creekD(x, z);
   if (dk < 0.45) h -= 0.18 * (1 - smooth(0.14, 0.34, dk)) * smooth(0.95, 1.35, h);
@@ -252,7 +257,7 @@ export function waterAt(x, z) {
 /* ---------------------------------------------------------------- 网格 */
 const C = (h) => new THREE.Color(h);
 const PAL = {
-  grassShade: C(0x6fb970), grassSun: C(0xafdf6c), grassTop: C(0xaedc86), grassEdge: C(0x65ad57),
+  grassShade: C(0x449e62), grassSun: C(0xa7dc53), grassTop: C(0x91ce60), grassEdge: C(0x65ad57),
   grassDamp: C(0x509e79), grassWorn: C(0xc8ad72), clover: C(0xddee98),
   path: C(0xead2a0), rock: [C(0xc79a72), C(0xdcb486), C(0xb08a6e), C(0xd1a47a), C(0xa89486)],
   sand: C(0xf6e0ab), wet: C(0xdcc38c), shallow: C(0xbfcf9e), deep: C(0x76aea6),
@@ -312,7 +317,7 @@ export function buildMainIsland({ material }) {
       const patch = fbm(x * 0.55 + 11, z * 0.55);
       const mottle = vnoise(x * 2.6 + z * 1.5, z * 2.6 - x * 1.5 + 13);
       const grain = hash2(x, z);
-      c.copy(PAL.grassShade).lerp(PAL.grassSun, smooth(-0.82, 0.82, patch + mottle * 0.35));
+      c.copy(PAL.grassShade).lerp(PAL.grassSun, smooth(-0.62, 0.68, patch + mottle * 0.27));
       if (y > 1.0) c.lerp(PAL.grassTop, 0.4);
       c.multiplyScalar(1 + (grain - 0.5) * 0.055);
       if (grain > 0.94) c.lerp(PAL.clover, smooth(0.94, 1, grain) * (0.22 + mottle * 0.2));
@@ -341,8 +346,9 @@ export function buildMainIsland({ material }) {
       if (Math.abs(y) < 0.02) {
         for (const f of pathDs) dp = Math.min(dp, f(x, z));
       }
+      dp += 0.072 * mottle + 0.08 * patch;
       const wear = Math.max(smooth(0.56, 0.21, dp), smooth(0.47, 0.16, stoneD(x, z)));
-      if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.72 + mottle * 0.23));
+      if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.66 + mottle * 0.29));
       if (dp < 0.24) c.lerp(PAL.path, (1 - smooth(0.12, 0.24, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.95);
       sn = 1;
     }
@@ -447,7 +453,7 @@ export function buildWater({ toon, outlined, models = null }) {
   // 入海口从哪儿开始：河道上第一个到沙滩（地面低于海面 +0.2）的点，往前多留一点
   const coastI = riverPoly.findIndex(([x, z], i) => i > 4 && landH(x, z) < SEA_Y + 0.2);
   const mouthFrac = coastI > 0 ? Math.min(0.6, 1 - coastI / (riverPoly.length - 1) + 0.06) : 0.2;
-  g.add(ribbon(riverPoly, 0.75, 1.35, streamLevel, flow(0.55, 0.9, 0.14, 1.6, mouthFrac)));
+  g.add(ribbon(riverPoly, 0.75, 1.35, streamLevel, flow(0.55, 0.76, 0.14, 1.6, mouthFrac)));
   // 高台上的小溪
   g.add(ribbon(creekPoly, 0.56, 0.64, () => UPPER_H - 0.08, flow(0.8, 0.92, 0.18)));
   // 水潭
@@ -461,7 +467,7 @@ export function buildWater({ toon, outlined, models = null }) {
         float ring = step(0.82, fract(r * 3.0 - uT * 0.6)) * (1.0 - smoothstep(0.2, 0.68, r));
         c = mix(c, vec3(0.9, 0.97, 1.0), ring * 0.7 + (1.0 - smoothstep(0.52, 0.68, r)) * 0.0);
         c = mix(c, vec3(1.0), smoothstep(0.58, 0.68, r) * 0.9);
-        gl_FragColor = vec4(nightTint(c), 0.93);
+        gl_FragColor = vec4(nightTint(c), 0.87);
       }`,
   }));
   pool.rotation.x = -Math.PI / 2;
@@ -534,6 +540,22 @@ export function buildWater({ toon, outlined, models = null }) {
   };
   bank(riverPoly, 0.5, 0.8, 3, (x, z) => heightAt(x, z));
   bank(creekPoly, 0.56, 0.61, 2, (x, z) => heightAt(x, z));
+  // Pebble shoals near bends, with a few stones breaking the surface.
+  if (PB) {
+    for(const i of [6,10,13,19,24,36,40,43]) {
+      const [x,z]=riverPoly[i];
+      for(let j=0;j<6;j++) {
+        const px=x+(rnd()-.5)*.54, pz=z+(rnd()-.5)*.55;
+        if(riverD(px,pz)>.34) continue;
+        pebble(px,pz,.055+.079*rnd(),(a,b)=>Math.max(heightAt(a,b),streamLevel(a)-.093),i+j);
+      }
+    }
+  }
+  for(const [dx,dz,r] of [[-.56,.35,.17],[-.47,.48,.14],[-.38,.57,.1],[.62,.22,.18],[.58,.37,.13],[.41,.54,.088],[-.66,-.15,.22]]) {
+    const stone=new THREE.Mesh(softRock(r,dx*52,.78),toon(dx>0?0xb1a397:0x8c897d,{vertexColors:true}));
+    stone.position.set(POOL.x+dx,-.088,POOL.z+dz);
+    g.add(stone);
+  }
   const reedGeo = new THREE.ConeGeometry(0.018, 0.42, 4); reedGeo.translate(0, 0.21, 0);
   const reedMat = toon(0x6fae55), tipMat = toon(0x9a6a43);
   const reeds = (x, z, n) => {
@@ -551,9 +573,9 @@ export function buildWater({ toon, outlined, models = null }) {
       g.add(r);
     }
   };
-  for (const [x, z, n] of [[POOL.x + 0.65, POOL.z + 0.4, 6], [POOL.x - 0.6, POOL.z + 0.6, 5], [POOL.x - 1.0, POOL.z - 0.1, 4], [-3.6 * ISLE_K, -1.65 * ISLE_K, 5], [-2.75 * ISLE_K, -1.45 * ISLE_K, 4], [-4.15 * ISLE_K, -1.05 * ISLE_K, 4]]) reeds(x, z, n);
-  const padMat = toon(0x6cc06a, { side: THREE.DoubleSide });
-  for (const [dx, dz, s, flower] of [[0.18, 0.12, 1, 1], [-0.22, 0.05, 0.8, 0], [0.02, -0.25, 0.9, 0]]) {
+  for (const [x, z, n] of [[POOL.x + 0.65, POOL.z + 0.4, 6], [POOL.x - 0.54, POOL.z + 0.55, 7], [POOL.x - 1.0, POOL.z - 0.1, 4], [-3.6 * ISLE_K, -1.65 * ISLE_K, 5], [-2.75 * ISLE_K, -1.45 * ISLE_K, 4], [-5.84,-1.77,5],[-5.49,-.82,4]]) reeds(x, z, n);
+  const padMat = toon(0x69ba48);
+  for (const [dx, dz, s, flower] of [[0.24, 0.23, 1.26, 1], [-0.28, 0.22, 1.04, 0], [0.36, -0.05, 0.89, 0],[-.13,.42,.74,0]]) {
     const pad = new THREE.Mesh(new THREE.CircleGeometry(0.12, 14, 0.3, Math.PI * 2 - 0.6), padMat);
     pad.rotation.x = -Math.PI / 2; pad.rotation.z = dx * 9;
     pad.position.set(POOL.x + dx, -0.095, POOL.z + dz);
@@ -600,12 +622,12 @@ export function buildWater({ toon, outlined, models = null }) {
   fall.renderOrder = 3;
   g.add(fall);
   // 瀑布脚下的水花 + 水雾
-  const foam = Array.from({ length: 9 }, (_, i) => {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false }));
-    b.userData.p = i / 9; b.raycast = () => {};
-    g.add(b);
-    return b;
-  });
+  const foam = new THREE.InstancedMesh(new THREE.SphereGeometry(.11,8,6),
+    new THREE.MeshBasicMaterial({transparent:true,opacity:.76,depthWrite:false}), 11);
+  const bubble = new THREE.Matrix4();
+  foam.raycast = () => {};
+  foam.renderOrder = 4;
+  g.add(foam);
   const foot = new THREE.Vector3(FALL_TOP.x + Math.sin(fall.rotation.y) * 0.45, -0.1, FALL_TOP.z + Math.cos(fall.rotation.y) * 0.45);
   const mistTex = (() => {
     const cv = document.createElement("canvas"); cv.width = cv.height = 64;
@@ -650,17 +672,19 @@ export function buildWater({ toon, outlined, models = null }) {
   function setNight(k) {
     U.uNight.value = k;
     foamCol.setRGB(1, 1, 1).lerp(new THREE.Color(0x8e9ccc), k);
-    for (const b of foam) b.material.color.copy(foamCol);
+    foam.material.color.copy(foamCol);
     for (const s of mist) s.material.color.copy(foamCol);
   }
   function update(t) {
     U.uT.value = t;
-    foam.forEach((b, i) => {
-      const p = (t * 0.9 + b.userData.p) % 1, a = i * 2.1;
-      b.position.set(foot.x + Math.cos(a) * p * 0.5, -0.08 + Math.sin(p * Math.PI) * 0.22, foot.z + Math.sin(a) * p * 0.4);
-      b.scale.setScalar(0.5 + p * 1.1);
-      b.material.opacity = (1 - p) * 0.95;
-    });
+    for (let i=0;i<foam.count;i++) {
+      const p=(t*.84+i/foam.count)%1, a=i*2.4;
+      const r=Math.sin(Math.PI*p)**.65;
+      bubble.makeScale(r,r*.76,r);
+      bubble.setPosition(foot.x+Math.cos(a)*(.19+p*.25),-.075+Math.sin(p*Math.PI)*.12,foot.z+Math.sin(a)*p*.26);
+      foam.setMatrixAt(i,bubble);
+    }
+    foam.instanceMatrix.needsUpdate=true;
     mist.forEach((s, i) => {
       const p = (t * 0.25 + s.userData.p) % 1;
       s.position.set(foot.x + Math.sin(i * 2) * 0.2, 0.05 + p * 0.9, foot.z + Math.cos(i * 2) * 0.15);
