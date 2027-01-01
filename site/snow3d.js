@@ -239,7 +239,7 @@ const HOLE = { x: 0.95, z: -0.5 };
 // 上山的坡道：从小木屋右边斜着爬上山顶（路面是光滑的缓坡，上面横着半埋的原木台阶）
 const RAMP = [[-2.45, -1.35], [-2.25, -2.15], [-1.7, -2.8], [-0.9, -3.3], [-0.15, -3.75]];
 // 雪橇道：山顶起点 → 顺着右边的山坡斜着滑下来 → 停在冰湖右边的空地上
-const RUN = [[1.45, -4.6], [2.05, -3.98], [2.7, -3.25], [3.25, -2.4], [3.5, -1.4], [3.4, -0.4], [3.05, 0.45]];
+const RUN = [[1.45, -4.6], [2.05, -3.98], [2.58, -3.38], [3.19, -2.78], [3.52, -1.72], [3.31, -0.62], [2.81, 0.48]];
 // 踩实的雪路（只是地面颜色）
 const PATHS = [
   [[0.4, 4.75], [0.35, 3.7], [0.25, 2.55], [0.3, 1.35]], // 码头 → 冰湖前
@@ -277,6 +277,18 @@ function makeTerrain(SY) {
     const dC = coastSD(x, z);
     const bw = 0.62 + 0.4 * smooth(1.5, 3.8, z); // 前面雪滩宽一点，两侧和后面是矮崖
     let h = dC <= 0 ? SY + (0 - SY) * smooth(0, bw, -dC) : SY - Math.min(1.4, 0.45 * dC + 0.35 * dC * dC);
+    if (z > -1.8 && dC < -0.42) {
+      let path = 1;
+      for (const f of pathLines) path = Math.min(path, f(x, z).d);
+      const clearing = Math.min(
+        Math.hypot(x - CABIN.x, z - CABIN.z) - 1.4,
+        Math.hypot(x - FIRE.x, z - FIRE.z) - 0.87,
+        Math.hypot(x - SHOP.x, z - SHOP.z) - 0.96,
+        Math.hypot(x - IGLOO.x, z - IGLOO.z) - 1,
+      );
+      const drift = 0.088 + 0.139 * fbm(x * 1.2, z * 1.2) + 0.041 * Math.cos(x * 4 + z * 2);
+      h += smooth(-1.8, -0.84, z) * smooth(-0.42, -1, dC) * smooth(-0.18, 0.49, clearing) * (smooth(0.14, 0.56, path) * drift - 0.028);
+    }
     // 后山：平顶 + 一圈坡
     const dH = hillSD(x, z) + fbm(x * 1.1 + 4, z * 1.1) * 0.12;
     if (dH < 1.35) {
@@ -307,7 +319,7 @@ function makeTerrain(SY) {
       const apron = r * (1 - smooth(0.55, 1.35, d));
       if (apron > h) h = apron;
       const bk = smooth(0.1, 0.45, ui.s) * (1 - smooth(UL - 0.8, UL - 0.1, ui.s));
-      const prof = d < 0.3 ? -0.045 * (1 - (d / 0.3) ** 2) : 0.265 * Math.exp(-(((d - 0.45) / 0.138) ** 2));
+      const prof = d < 0.3 ? -0.045 * (1 - (d / 0.3) ** 2) : (0.21 + 0.15 * smooth(2.5, 3.85, x)) * Math.exp(-(((d - 0.45) / 0.138) ** 2));
       h += (r + prof * bk - h) * (1 - smooth(0.55, 0.72, d));
     }
     return h;
@@ -331,8 +343,8 @@ function makeTerrain(SY) {
 
 /* ================================================================ 颜色 */
 const COL = {
-  snow: 0xe7eaf4, snowB: 0xa2b8ec, snowS: 0x8799d6, snowD: 0xb4b9dd, // 雪：亮面 / 稍暗 / 背阴（淡紫）/ 更深的阴影（白天的光会把亮面推到接近纯白）
-  packed: 0x938bc3, // 踩实的雪路（偏暖的淡紫灰）
+  snow: 0xe9f4ff, snowB: 0xadcafa, snowS: 0x8896e6, snowD: 0xb4b9dd, // 雪：亮面 / 稍暗 / 背阴（淡紫）/ 更深的阴影（白天的光会把亮面推到接近纯白）
+  packed: 0x899bdb, // 踩实的雪路（偏暖的淡紫灰）
   rock: [0x8d95aa, 0x7f879c, 0x9ba3b6, 0x747c92], shingle: 0xb3b8c7, wet: 0x8e98ad,
   ice: 0xc6ecf7, iceD: 0x8ccbe2,
   wood: 0xa8724a, woodD: 0x6b4530, woodL: 0xcf9e6c, log: 0xb27c4d, log2: 0xa26e43, logEnd: 0xe9c592, bark: 0x6e4a36,
@@ -402,6 +414,14 @@ function iceMat(U) {
     fragmentShader: `varying float vE; varying vec2 vP; uniform float uT; uniform float uNight; uniform float uAur; uniform float uBoost;
       ${NIGHT_TINT}
       ${NOISE_GLSL}
+      // Project a virtual lamp below the ice onto the viewing ray. Rough
+      // facets broaden its image along the view direction.
+      float lamp(vec3 source, vec2 p, vec2 dir){
+        float t = source.y / (source.y + max(cameraPosition.y + .1, .2));
+        vec2 delta = p - mix(source.xz, cameraPosition.xz, t);
+        vec2 q = vec2(dot(delta,dir)*1.8, dot(delta,vec2(-dir.y,dir.x))*6.7);
+        return 1.0 / (1.0 + dot(q,q)*2.0);
+      }
       void main(){
         float n = vn(vP * 2.3) * 0.6 + vn(vP * 5.1 + 3.0) * 0.4;
         vec3 c = mix(vec3(0.8, 0.94, 0.985), vec3(0.23, 0.69, 0.915), smoothstep(0.05, 0.95, vE + (n - 0.5) * 0.35));
@@ -427,7 +447,13 @@ function iceMat(U) {
           float back = 0.6 + 0.4 * smoothstep(1.2, -1.2, vP.y - ${LAKE_C.z.toFixed(2)}); // 湖的后半边亮一点
           float ice = smoothstep(0.05, 0.3, vE);
           c = mix(c, c * vec3(0.62, 0.72, 0.78), uAur * 0.7 * ice); // 夜里冰面先压暗一点，绿光才显得出来
-          c += ac * uAur * (band * back * (0.62 + 0.5 * uBoost) + 0.05) * ice;
+          c += ac * uAur * (band * back * (0.81 + 0.5 * uBoost) + 0.07) * ice;
+          vec2 dir = normalize(cameraPosition.xz - vP + .0001);
+          float shard = vn(vec2(dot(vP,dir)*42.,vP.x*7.)+uT*.22);
+          vec2 p = vP + vec2(shard-.5,n-.5)*.139;
+          float gold = lamp(vec3(-.86,.64,-1.34),p,dir) + lamp(vec3(1.69,.64,-1.09),p,dir)
+                     + lamp(vec3(-1.36,.62,2.48),p,dir) + lamp(vec3(-.20,.43,1.55),p,dir);
+          c += vec3(1.,.57,.225)*gold*(.49+.84*shard)*ice;
         }
         c += vec3(1.0) * tw * (0.5 - 0.15 * uNight) * smoothstep(0.1, 0.3, vE);
         gl_FragColor = vec4(c, 1.0);
@@ -464,7 +490,7 @@ const AUR_FS = `uniform float uT; uniform float uK; uniform float uBoost;
     vec3 col = mix(base, vi, smoothstep(0.28, 0.85, v));
     col = mix(col, pk, smoothstep(0.7, 1.0, v) * (0.25 + 0.5 * uBoost));
     float a = edge * (body * (0.28 + 0.72 * rays) + lip * 0.7) * ends * pulse;
-    gl_FragColor = vec4(col, a * uK * (0.62 + uBoost * 0.6));
+    gl_FragColor = vec4(col, a * uK * (0.76 + uBoost * 0.6));
   }`;
 // 雪花：一个 Points，下落、左右飘全在顶点着色器里算（不用每帧改缓冲）
 const SNOW_VS = `attribute vec4 aSeed; uniform float uT; uniform float uScale; uniform float uH; uniform float uY0; uniform float uSpeed;
@@ -775,7 +801,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       const p = fbm(x * 0.55 + 11, z * 0.55);
       if (y < SY - 0.02) c.setHex(COL.wet).lerp(c2.setHex(0x7fa9c4), clamp01((SY - y) / 0.5));
       else {
-        c.setHex(COL.snowB).lerp(c2.setHex(COL.snow), smooth(-0.32, 0.34, p));
+        c.setHex(COL.snowB).lerp(c2.setHex(COL.snow), smooth(-0.3, 0.32, p+y*.85));
         // 背光的坡、坑：淡淡的蓝紫
         c.lerp(c2.setHex(COL.snowS), clamp01((0.8 - lit) / 0.35) * 0.75 + clamp01((0.9 - ny) / 0.3) * 0.25);
         // 雪滩：靠海的一圈露出灰色碎石
@@ -785,7 +811,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
         // 踩实的雪路
         let dp = 9;
         for (const f of T.pathLines) dp = Math.min(dp, f(x, z).d);
-        if (dp < 0.4 && y > SY + 0.2) c.lerp(c2.setHex(COL.packed), (1 - smooth(0.175, 0.392, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.8);
+        if (dp < 0.4 && y > SY + 0.2) c.lerp(c2.setHex(COL.packed), (1 - smooth(0.145, 0.36, dp + vnoise(x * 5, z * 5) * 0.05)) * 0.84);
+        if (dp > .18 && dp < .5) c.lerp(c2.setHex(0xf6fbff), .64*Math.exp(-(((dp-.34)/.078)**2)));
         // 上山坡道：路面压实
         const rd = T.ramp(x, z).d;
         if (rd < 0.5) c.lerp(c2.setHex(COL.packed), (1 - smooth(0.32, 0.5, rd)) * 0.75);
@@ -816,7 +843,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
         const rock = smooth(coast ? -0.08 : -0.71, 0.33, pocket) * smooth(-0.03, -0.115, d) * smooth(-0.52, -0.29, d);
         c.lerp(c2.setHex(d > -0.22 ? 0x737f99 : 0x626e89), rock * k * (coast ? 0.78 : 0.86));
       }
-      if (y > SY + 0.1) { const sh = shade(x, z); if (sh > 0) c.lerp(c2.setHex(0xb7bde0), sh * 0.55); }
+      if (y > SY + 0.1) { const sh = shade(x, z); if (sh > 0) c.lerp(c2.setHex(0x9195e1), sh * 0.69); }
       if (models?.sn2_ledge && z > -4.4 && z < -1.95 && y > 0.03) {
         for (const [cx, cy, cz, r] of contacts) {
           const d = Math.hypot((x - cx) * 0.76, (y - cy + r * 0.35) * 0.65, (z - cz) * 0.51) / r;
@@ -1134,6 +1161,22 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       const w = GP.to(sx * 0.58, 0, 0); block(w.x, w.z, 0.08);
     }
     GP(M, new THREE.BoxGeometry(1.12, 0.2, 0.02, 10, 2, 1), { face: (x, y) => ((Math.floor((x + 1) * 9) + (y > 1.05 ? 1 : 0)) % 2 ? COL.white : COL.red) }, [0, 1.05, 0]);
+    // Follow the crest of each bank. Leave the start and landing open.
+    for (const side of [-1, 1]) {
+      const rail = [];
+      for (let i = 0; i <= 32; i++) {
+        const p = T.run.at(lerp(0.78, T.UL - 0.79, i / 32));
+        const x = p.x + side * 0.45 * p.tz,
+          z = p.z - side * 0.45 * p.tx;
+        const y = gy(x, z);
+        rail.push(new THREE.Vector3(x, y + 0.116, z));
+        if (!(i % 4)) {
+          G0(M, new THREE.CylinderGeometry(0.042, 0.049, 0.34, 7), COL.redD, [x, y + 0.04, z]);
+          G0(M, dome(7, 2), COL.snow, [x, y + 0.21, z], 0, [0.063, 0.04, 0.063]);
+        }
+      }
+      G0(M, new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rail), 40, 0.047, 7), 0xe32a20);
+    }
     // 道两边的小彩旗
     let fi = 0;
     for (let s = 1.2; s < T.UL - 0.6; s += 0.85) {
@@ -1481,22 +1524,24 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const canopyList = [];
   // Strata follow a common eroded footprint. Narrow ledges of blue ice
   // sit below the cornice, with deeper slate under the exposed headlands.
+  const _slopeRock = new THREE.Color(0x454c71);
   const shelf = (x, z, base, rx, rz, h, seed, ice, peak = false) => {
     const deep = ice ? 0x245a96 : 0x424466,
       mid = ice ? 0x3995cb : 0x65658b;
     const rings = peak
       ? [
-          [0, 1, deep],
-          [0.36, 0.82, mid],
-          [0.44, 0.71, 0x91bced],
-          [0.47, 0.74, COL.snow],
-          [0.55, 0.58, 0x85a4d4],
-          [0.57, 0.56, deep],
-          [0.71, 0.45, mid],
-          [0.74, 0.46, COL.snowS],
-          [0.79, 0.39, COL.snow],
-          [0.96, 0.12, 0xdbeaff],
-          [1, 0.045, COL.snow],
+          [0, 1],
+          [0.36, 0.82],
+          [0.44, 0.71],
+          [0.47, 0.74],
+          [0.55, 0.58],
+          [0.57, 0.56],
+          [0.71, 0.45],
+          [0.74, 0.46],
+          [0.79, 0.35],
+          [0.9, 0.158],
+          [0.965, 0.083],
+          [1, 0.045],
         ]
       : [
           [0, 0.94, deep],
@@ -1509,19 +1554,23 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
           [0.945, 0.78, COL.snow],
           [1, 0.43, 0xe5efff],
         ];
-    const n = peak ? 21 : 10,
+    const n = peak ? 56 : 12,
       pos = [],
       colors = [],
       idx = [];
     rings.forEach(([t, r, color], j) => {
       for (let i = 0; i < n; i++) {
         const a = (2 * Math.PI * i) / n + seed;
-        const q = r * (0.83 + 0.27 * hash2(i, seed) + 0.06 * Math.sin(3 * a + t * 5));
-        const lift = (0.5 - hash2(i, seed + 3)) * (peak ? 0.22 : 0.17) * Math.sin(t * Math.PI);
+        const rib = peak ? 0.5 + 0.29 * Math.cos(6 * a + 3 * t) + 0.16 * Math.cos(11 * a - 6 * t) + 0.12 * Math.sin(3 * a + 14 * t) : 0;
+        const q = peak ? r * (0.76 + 0.385 * rib + 0.095 * hash2(i, seed)) : r * (0.83 + 0.27 * hash2(i, seed) + 0.06 * Math.sin(3 * a + t * 5));
+        const lift = (0.5 - hash2(i, seed + 3)) * (peak ? 0.17 : 0.12) * Math.sin(t * Math.PI);
         pos.push(x + rx * (q * Math.cos(a) + t * (peak ? 0.24 : 0.08) * Math.sin(seed)), base + h * (t + lift), z - rz * q * Math.sin(a));
-        _c.setHex(color)
-          .multiplyScalar(0.78 + 0.22 * hash2(i, seed))
-          .toArray(colors, colors.length);
+        if (peak) {
+          const snowline = 0.76 + 0.105 * Math.sin(4 * a + seed) + 0.055 * Math.sin(9 * a);
+          const rock = smooth(0.18, 0.65, rib) * smooth(snowline + 0.055, snowline - 0.04, t) * (j === 4 ? 0.16 : 1);
+          _c.setHex(t > 0.78 ? 0xecf6ff : 0xbcd8ff).lerp(_slopeRock, rock);
+        } else _c.setHex(color);
+        _c.multiplyScalar(0.78 + 0.22 * hash2(i, seed)).toArray(colors, colors.length);
         const b = j * n + i,
           d = j * n + ((i + 1) % n);
         if (j) idx.push(b - n, d - n, b, b, d - n, d);
@@ -1535,30 +1584,44 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     g.computeVertexNormals();
     G0(L("big"), g, "keep");
   };
-  for (let i = 0; i < 240; i += 3 + Math.floor(hash2(i, 16) * 6)) {
-    const [x, z] = T.coastPoly[i];
-    if ((z > 3.9 && x > -0.55 && x < 2.25) || Math.sin(i * 0.235) < -0.71 || (z > 3.8 && Math.abs(x + 2.04) < 0.83)) continue;
-    const scale = 0.29 + hash2(i, 9) ** 2 * 0.65,
-      ice = Math.sin(i * 0.14) > -0.2;
-    shelf(x, z, SY - 0.14, scale * (1.05 + 0.37 * Math.cos(i)), scale * 0.79, 0.24 + scale * (0.55 + 0.59 * hash2(i, 15)), i, ice);
-    for (let k = 0; k < 1 + 2 * hash2(i, 32); k++) {
-      const r = 0.09 + hash2(i, k) * 0.28;
-      shelf(x * 1.09 + 0.37 * Math.cos(k * 2), z * 1.09 + 0.35 * Math.sin(k * 2), SY - 0.06, r, r * 0.82, 0.15 + hash2(i, k + 15) * 0.26, i + k, k !== 1);
-    }
+  // Broad shelves interlock at sea level. Keep both the berth and spillway clear.
+  for (const [x, z, w, d, h] of [
+    [-3.47, 4.29, 1.07, 0.78, 0.91],
+    [-4.69, 3.56, 0.86, 0.83, 1.06],
+    [-5.41, 2.46, 0.88, 1.29, 0.68],
+    [-5.88, 0.64, 0.77, 1.51, 0.94],
+    [-5.83, -1.57, 0.61, 1.46, 0.71],
+    [-5.48, -3.18, 0.69, 1.14, 0.99],
+    [-4.46, -4.88, 1.27, 0.81, 0.83],
+    [-2.69, -6.13, 1.34, 0.88, 0.69],
+    [-0.65, -6.49, 1.52, 0.76, 0.94],
+    [1.68, -6.45, 1.22, 0.64, 0.73],
+    [3.77, -5.67, 1.52, 0.82, 0.88],
+    [5.26, -4.11, 0.99, 1.34, 0.98],
+    [5.87, -2.04, 0.85, 1.63, 0.73],
+    [5.97, -0.31, 0.77, 1.14, 1.07],
+    [5.8, 1.49, 0.92, 1.17, 0.69],
+    [5.05, 3.14, 1.07, 1.12, 0.98],
+    [3.79, 4.29, 1.15, 0.77, 0.72],
+    [2.65, 4.83, 0.74, 0.58, 0.98],
+    [-1.02, 4.91, 0.73, 0.66, 0.82],
+  ]) {
+    const seed = x * 9 + z;
+    shelf(x, z, SY - 0.09, w, d, h, seed, Math.sin(seed) > -0.68);
+    const offset = 0.079 + 0.055 * Math.sin(z * 6);
+    shelf(x * (1 + offset), z * (1 + offset), SY - 0.09, w * (0.72 + 0.22 * Math.sin(seed)), d * 0.79, h * (0.46 + 0.123 * Math.cos(seed)), seed + 4, true);
   }
   for (const [x, z, r, h, i] of [
-    [4, -4.96, 1.8, 5.31, 8],
-    [5.13, -4.05, 1.29, 4.1, 5],
-    [3.14, -5.85, 1.23, 4.6, 3],
-    [-4.35, -4.6, 1.86, 3.83, 11],
-    [-3.27, -5.53, 1.36, 3.19, 10],
+    [3.87, -4.93, 1.83, 5.48, 8],
+    [5.14, -3.91, 1.39, 4.59, 7],
+    [-4.28, -4.72, 1.96, 4.96, 11],
   ]) {
-    shelf(x, z, SY, r, r, h, i, true, true);
+    shelf(x, z, SY, r, r, h, i, false, true);
   }
   // A suspended lip, slanted ice chute, then a fan of frozen spray.
   for (const [x, z, r, h, i] of [
-    [1.71, -2.92, 0.62, 2.53, 4],
-    [0.12, -2.95, 0.6, 2.16, 7],
+    [1.79, -2.96, 0.52, 2.53, 4],
+    [0.04, -3.02, 0.5, 2.16, 7],
     [0.97, -3.15, 0.57, 2.15, 18],
     [0.38, -2.58, 0.56, 1.09, 19],
     [1.72, -2.36, 0.74, 1.75, 3],
@@ -1575,11 +1638,11 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     [
       [1.27, 2.07, -3.49],
       [1.13, 2.14, -2.92],
-      [0.92, 2.01, -2.66],
-      [0.72, 1.18, -2.37],
-      [0.56, 0.94, -2.08],
-      [0.33, 0.85, -1.97],
-      [0.1, 0.06, -1.74],
+      [0.94, 2.01, -2.56],
+      [0.78, 1.18, -2.27],
+      [0.56, 0.98, -2.01],
+      [0.33, 0.86, -1.9],
+      [0.24, 0.06, -1.68],
       [-0.04, -0.12, -1.34],
     ].map((p) => new THREE.Vector3(...p)),
   );
@@ -1592,15 +1655,15 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
         f = hash2(i, 4),
         t = j / 28;
       const edge = Math.max(0, Math.abs(i - 24) - 22) / 2;
-      const r = 1.16 + 0.19 * Math.cos(t * 12) + 0.25 * t;
+      const r = 1.88 + 0.23 * Math.cos(t * 12) + 0.16 * t;
       curtain.attributes.position.setXYZ(
         49 * j + i,
         p.x + u * r * (1 - 0.34 * edge),
         p.y + 0.045 * f + 0.028 * Math.cos(i * 2 + t) - 0.46 * edge,
-        p.z + 0.073 * f - 0.48 * u * u - 0.43 * edge,
+        p.z + 0.112 * f - 0.47 * u * u - 0.43 * edge,
       );
-      _c.setHex(0x178bcc)
-        .lerp(_pale, 0.08 + 0.64 * f ** 3 + 0.22 * Math.cos(t * 13) ** 6)
+      _c.setHex(0x075cbb)
+        .lerp(_pale, 0.032 + 0.54 * f ** 2 + 0.37 * Math.cos(t * 12) ** 8)
         .toArray(iceColors, iceColors.length);
     }
   });
@@ -1608,18 +1671,18 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   curtain.computeVertexNormals();
   G0(L("big"), curtain, "keep", [0, 0, 0], 0, 1, 0.35);
   for (const [x, y, z, w] of [
-    [1.11, 2.105, -2.57, 0.58],
-    [0.45, 0.954, -1.86, 0.54],
+    [.97, 2.085, -2.43, .85],
+    [0.39, 0.904, -1.758, 0.83],
     [1.73, 1.33, -1.76, 0.36],
   ]) {
     for (let i = 0; i < 13; i++) {
-      const h = 0.18 + hash2(i, z) * 0.79,
+      const h = 0.192 + hash2(i, z) ** 1.55 * 0.807,
         dx = w * (i / 6 - 1);
       G0(
         L("big"),
-        new THREE.CylinderGeometry(0.048 + 0.042 * hash2(i, y), 0.004, h, 6, 2, true),
-        (x, v) => (v > 0 ? 0xb9edff : 0x62bbf7),
-        [x + dx, y - h * 0.5, z + 0.04 - (x > 1.5 ? 1.1 : 0.59) * dx * dx],
+        new THREE.CylinderGeometry(0.068 + 0.061 * hash2(i, y), 0.004, h, 6, 2, true),
+        (x, v) => (v > 0 ? 0xd4faff : 0x4aaffb),
+        [x + dx, y - h * 0.5, z + 0.04 - (x > 1.5 ? 1.1 : 0.184) * dx * dx],
         0,
         1,
         0.44,
@@ -1786,20 +1849,12 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     }
   }
 
-  // Taper the glacier into clusters of small floes.
-  for (let i=0;i<19;i++) {
-    const r=.058+.123*hash2(i,38);
-    shelf(-2.09+1.54*(hash2(i,41)-.5),4.97+.51*hash2(i,18),SY-.06,r,r*.84,.108+.079*hash2(i,82),i,true);
+  // Frozen spray at the mouth of the brook.
+  for (let i = 0; i < 9; i++) {
+    const r = 0.067 + 0.108 * hash2(i, 38);
+    G0(L("big"), dome(7, 3), snowCol, [-2.04 + 0.84 * Math.sin(i * 5), SY, 5 + 0.34 * hash2(i, 21)], i, [r * 1.48, r * 0.72, r]);
   }
-  // Outcrops on either side of the spillway and the back ridge.
   for (const [x, z, r, h] of [
-    [-2.87, 4.81, 0.43, 0.71],
-    [-2.56, 5.03, 0.21, 0.33],
-    [-1.17, 4.91, 0.51, 0.65],
-    [-1.46, 5.13, 0.24, 0.39],
-    [-0.72, 5.14, 0.32, 0.38],
-    [2.83, 4.6, 0.61, 0.81],
-    [3.35, 4.67, 0.28, 0.45],
     [-1.27, -2.29, 0.46, 1.04],
     [-1.72, -2.01, 0.37, 0.59],
     [-0.91, -2.16, 0.36, 0.78],
@@ -1807,18 +1862,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     [-2.99, -2.4, 0.46, 1.27],
     [-3.17, -1.95, 0.36, 0.8],
   ]) {
-    const coast = z > 4;
-    shelf(x, z, coast ? SY - 0.08 : -0.26, r, r * 0.89, h, x * 5, coast);
-  }
-  for (const [x, z, r, h] of [
-    [4.68, -4.32, 0.9, 4.16],
-    [3.78, -4.24, 0.66, 4.34],
-    [4.94, -4.99, 0.88, 4.51],
-    [3.61, -5.42, 0.91, 4.88],
-    [-4.52, -4.41, 0.91, 4.46],
-    [-3.94, -4.91, 0.78, 3.95],
-  ]) {
-    shelf(x, z, SY, r, r, h, x * 7, false, true);
+    shelf(x, z, -0.26, r, r * 0.89, h, x * 5, false);
   }
   // Silver birches and winterberry thickets at breaks in the spruce line.
   for (const [x, z, h] of [
@@ -1945,6 +1989,31 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       G0(L("big"), new THREE.BoxGeometry(0.116, 0.054, 0.085), COL.red, [x, bridgeY(x) + 0.29, bridgeZ + side * 0.354], [0, 0, -0.52 * (x - bridgeX)]);
       if (hash2(i, side) > 0.32) G0(L("big"), dome(6, 3), snowCol, [x, bridgeY(x) + 0.31, bridgeZ + side * 0.354], 0, [0.087, 0.039, 0.051]);
     }
+  }
+  // Sun glints along the drift crests and the path edges.
+  const glints = mulberry(2938),
+    crystal = new THREE.OctahedronGeometry(1);
+  for (let i = 0; i < 670; i++) {
+    const x = glints() * 11 - 5.5,
+      z = glints() * 6 - 1.45;
+    if (T.lakeSD(x, z) < 0.08 || (z > 0.12 && T.bank(x, z) < 0.12) || T.coastSD(x, z) > -0.53) continue;
+    const r = 0.008 + 0.021 * glints() ** 3;
+    G0(L("flat"), crystal, 0xebfaff, [x, gy(x, z) + 0.013, z], i, [r, r * 1.34, r], 0.4);
+  }
+  // Low amber lamps on the far bank and on the bridge.
+  for (const [x, y, z] of [
+    [-.86, 0.54, -1.34],
+    [1.69, 0.54, -1.09],
+    [-1.35, 0.52, 2.49],
+  ]) {
+    const foot = z > 2 ? bridgeY(x) : gy(x, z);
+    const h = y - foot - 0.12;
+    G0(L("big"), new THREE.CylinderGeometry(0.045, 0.058, h, 7), COL.woodD, [x, foot + h / 2, z]);
+    G0(L("big"), new THREE.CylinderGeometry(0.092, 0.08, 0.23, 7), 0xffb344, [x, y, z], 0, 1, 1.75);
+    G0(L("big"), new THREE.ConeGeometry(0.152, 0.12, 7), COL.redD, [x, y + 0.16, z]);
+    G0(L("big"), dome(7, 3), snowCol, [x, y + 0.18, z], 0, [0.115, 0.07, 0.115]);
+    halo(new THREE.Vector3(x, y, z), 0.94, 0xffac44);
+    if (z < 0) block(x, z, 0.09);
   }
   paintTerrain();
 

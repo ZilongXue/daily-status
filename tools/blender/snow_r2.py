@@ -130,7 +130,7 @@ for s in signs:
     rod((s * 1.154, 1.15, 1.05), (s * 1.154, 1.53, 1.39), 0.065, wood)
     for z in [-1.19, 1.46]:
         rod((0, 3.11, z), (s * 1.58, 1.55, z), 0.129, dark, 8)
-        rod((0, 3.12, z + np.sign(z) * 0.105), (s * 1.58, 1.56, z + s * 0.105), 0.048, red)
+        rod((0, 3.12, z + np.sign(z) * 0.105), (s * 1.58, 1.56, z + np.sign(z) * 0.105), 0.048, red)
         for i in range(1, 10):
             x = i * 0.155
             disc(s * x, 3.11 - x, z + np.sign(z) * 0.156, 0.03, cream, 7)
@@ -138,20 +138,58 @@ for s in signs:
     patch(wood, 1, 1, lambda u, v: (1.63 * s * (1 - u), 3.12 - 1.62 * (1 - u), 0.16 + s * (v - 0.5) * 2.72))
 
     def roof(u, v):
-        t = pi * (u - 0.5)
-        x = 1.69 * sin(t)
-        z = 0.17 + 1.455 * sin((0.5 - v) * pi)
-        y = 3.435 - 0.989 * (x * x + 0.017) ** 0.5 + 0.035 * sin(6 * z + 2 * x) + 0.022 * cos(9 * x - 4 * z)
-        y -= 0.19 * (abs(2 * u - 1) ** 9 + abs(2 * v - 1) ** 10)
+        # Roll the outer rows under the eaves. Uneven wind-packed snow
+        # thickens along the ridge and hangs in lobes between the rafters.
+        a, b = 3.55 * (u - 0.5), 3.54 * (0.5 - v)
+        x, z = 1.79 * sin(a), 0.15 + 1.565 * sin(b)
+        side, end = abs(2 * u - 1) ** 6, abs(2 * v - 1) ** 6
+        x *= 1 - 0.046 * end + 0.017 * sin(8 * z) * side
+        z += 0.038 * cos(7 * x + 0.7) * end
+        y = 3.665 - 0.976 * (x * x + 0.072) ** 0.5
+        y += 0.047 * cos(4 * z + 2 * x) + 0.026 * cos(8 * x - 5 * z)
+        y -= side * (0.34 + 0.065 * cos(11 * z)) + end * (0.275 + 0.046 * sin(12 * x)) - 0.19 * side * end
         return x, y, z
 
     if s == 1:
-        patch(snow, 32, 18, roof)
-    for i in range(9):
-        z = -1.16 + i * 0.325
+        patch(snow, 44, 28, roof)
+        for end in signs:
+
+            def underlip(u, v):
+                x, y, z = roof(u if end > 0 else 1 - u, 0 if end > 0 else 1)
+                return x * (0.9 + 0.1 * v), y * v + (1 - v) * (3.135 - 0.88 * abs(x)), z - end * 0.29 * (1 - v)
+
+            patch("bed4fa", 44, 1, underlip)
+
+    def eave(u, v):
+        x, y, z = roof(1 if s > 0 else 0, u if s > 0 else 1 - u)
+        return x - s * 0.26 * (1 - v), y * v + 1.62 * (1 - v), z
+
+    patch("adc7ed", 28, 1, eave)
+    for i in range(14):
+        z = -1.21 + i * 0.212
         lathe(
-            1.56 * s, 1.562, z, [(-0.15 - 0.18 * sin(i * 8) ** 2, 0.002), (0, 0.052), (0.14, 0.075)], "a7dcfc", 6
+            1.712 * s,
+            1.59,
+            z,
+            [(-0.183 - 0.425 * sin(i * 7.4) ** 4, 0.003), (-0.05, 0.045), (0.15, 0.071)],
+            "93d6ff",
+            7,
         )
+    for i in range(4):
+        x = 1.34 + i * 0.103
+        lathe(
+            x * s,
+            3.15 - x,
+            1.564,
+            [(-0.18 - 0.21 * sin(i * 5 + s) ** 2, 0.003), (0, 0.047), (0.12, 0.06)],
+            "aadaff",
+            7,
+        )
+    for i in range(6):
+        x = s * (0.24 + i * 0.25)
+        rod((x, 3.047 - abs(x), 1.03), (x, 3.047 - abs(x), 1.467), 0.076, wood, 8)
+        disc(x, 3.047 - abs(x), 1.47, 0.076, "efb568")
+        disc(x, 3.047 - abs(x), 1.472, 0.045, "b96132")
 disc(0, 2.703, 1.51, 0.191, pine, 18)
 for i in range(8):
     a = i * pi / 4
