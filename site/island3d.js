@@ -299,6 +299,7 @@ export function buildMainIsland({ material }) {
   geo.computeVertexNormals();
 
   // 顶点色
+  const lawn = paint && new Float32Array(nx * nz * 4);
   const col = new Float32Array(nx * nz * 3), snow = new Float32Array(nx * nz), c = new THREE.Color();
   for (let v = 0; v < nx * nz; v++) {
     const x = pos[v * 3], y = pos[v * 3 + 1], z = pos[v * 3 + 2], ny = nrm.getY(v);
@@ -350,6 +351,12 @@ export function buildMainIsland({ material }) {
       if (Math.abs(y) < 0.02) {
         for (const f of pathDs) dp = Math.min(dp, f(x, z));
       }
+      if (lawn) {
+        lawn[4*v] = smooth(-.48,-.04,dune);
+        lawn[4*v+1] = Math.min(.7, dp);
+        lawn[4*v+2] = Math.min(.55, stoneD(x,z));
+        lawn[4*v+3] = shade;
+      }
       dp += 0.072 * mottle + 0.08 * patch;
       const wear = Math.max(smooth(0.56, 0.21, dp), smooth(0.47, 0.16, stoneD(x, z)));
       if (wear > 0) c.lerp(PAL.grassWorn, wear * (0.66 + mottle * 0.29));
@@ -360,6 +367,7 @@ export function buildMainIsland({ material }) {
     snow[v] = sn;
   }
   geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  if (lawn) geo.setAttribute("lawn", new THREE.BufferAttribute(lawn, 4));
   geo.setAttribute("snowable", new THREE.BufferAttribute(snow, 1));
   const mesh = new THREE.Mesh(geo, material);
   mesh.receiveShadow = true;
@@ -382,7 +390,7 @@ export function buildMainIsland({ material }) {
     }
     return 0;
   }
-  return { mesh, height: heightAt, shoreR, meadowSD, upperSD, riverD, coastSD };
+  return { mesh, height: heightAt, shoreR, meadowSD, upperSD, riverD, creekD, coastSD };
 }
 
 /* ---------------------------------------------------------------- 水：瀑布、水潭、小河、小溪 */

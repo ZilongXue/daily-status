@@ -19,7 +19,7 @@ import { loadChars, tickChars, dropChar } from "./chars3d.js?v=80";
 import { loadIsleModels, loadModels, ISLE_EXTRA } from "./models3d.js?v=80";
 import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=80";
 import { glowSprite, season, HOME } from "./home3d.js?v=80";
-import { CLASSIC, SKY, SKY_OLD, SUN_POS, softGradient, installTone, createLook, createBloom, loadSurf, surfMaterial, tagSurf, autoSurf, castAll } from "./look3d.js?v=80"; // v71 主岛新光影
+import { CLASSIC, MOOD, paint, SKY, SKY_OLD, SUN_POS, softGradient, installTone, createLook, createBloom, loadSurf, surfMaterial, tagSurf, autoSurf, castAll } from "./look3d.js?v=80"; // v71 主岛新光影
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -491,8 +491,8 @@ sun.castShadow = true;
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -7 * K, right: 7 * K, top: 7 * K, bottom: -7 * K, near: 1, far: 34 });
 sun.shadow.camera.updateProjectionMatrix();
-sun.shadow.bias = -0.0015;
-sun.shadow.normalBias = 0.02;
+sun.shadow.bias = paint ? -.00055 : -0.0015;
+sun.shadow.normalBias = paint ? .013 : 0.02;
 // 影子：小伙伴、树、床、装饰投影（描边、草、花这些小东西不投，省性能）
 function castShadows() {
   for (const o of [tree, bed, ...(pet ? [pet.root] : []), ...extraCasters, ...castActors]) o.traverse((m) => {
@@ -511,6 +511,7 @@ function addRim(root) {
       const prev = mat.onBeforeCompile, prevKey = mat.customProgramCacheKey;
       mat.onBeforeCompile = function (sh, r) {
         prev.call(this, sh, r);
+        paint?.actorLight(sh);
         sh.uniforms.uRimC = RIM.color; sh.uniforms.uRimK = RIM.k;
         sh.fragmentShader = "uniform vec3 uRimC; uniform float uRimK;\n" + sh.fragmentShader.replace("#include <opaque_fragment>",
           "float rimF = 1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);\noutgoingLight += uRimC * uRimK * smoothstep(0.55, 0.85, rimF);\n#include <opaque_fragment>");
@@ -578,8 +579,15 @@ let fogBase = null;
 function applySky(h) {
   const k = h >= 5 && h < 7.5 ? "dawn" : h >= 7.5 && h < 17 ? "day" : h >= 17 && h < 19.5 ? "dusk" : "night";
   skyKind = k;
-  const s = SKY[k], old = SKY_OLD[k];
-  lookSet.exposure(s.exp, old.exp);
+  paint?.evening.value.set(k === "dusk" || k === "dawn" ? 1 : 0, k === "night" ? 1 : 0);
+  if (paint && !MOOD) {
+    sun.position.set(...SUN_POS);
+    if (k === "dusk") sun.position.y = 4.55;
+    sun.position.add(sun.target.position);
+  }
+  const old = SKY[k];
+  const s = paint && !MOOD ? { ...SKY[k], ...paint.sky[k] } : SKY[k];
+  lookSet.exposure(s.exp, SKY_OLD[k].exp);
   oldLight.hemi.color.setHex(old.hemi[0]); oldLight.hemi.groundColor.setHex(old.hemi[1]); oldLight.sun.color.setHex(old.sun[0]); oldLight.fill.intensity = old.fill;
   // v40：月光的影子又大又糊（夜里地上一团团灰影），夜里只留很淡的一点；黄昏的长影子也收一点
   sun.shadow.intensity = s.shadow;
@@ -1361,12 +1369,15 @@ function loop(now) {
   if (!REDUCED) tickChars(t, dt); // v69：角色的骨骼动画
   if (isleNow) { // 在远方小岛上：只画那座岛（v20）
     isleNow.update(t, dt, camera.getWorldPosition(new THREE.Vector3()));
-    oldLight.hemi.intensity = SKY_OLD[skyKind].hemi[2] * (hemi.intensity / lightBase.hemi); oldLight.sun.intensity = SKY_OLD[skyKind].sun[1] * (sun.intensity / lightBase.sun); // 台风压暗照样跟着走
+    oldLight.hemi.intensity = SKY[skyKind].hemi[2] * (hemi.intensity / lightBase.hemi); oldLight.sun.intensity = SKY[skyKind].sun[1] * (sun.intensity / lightBase.sun); // 台风压暗照样跟着走
     oldLight.fog.color.copy(scene.fog.color);
-    const old = CLASSIC, S = old ? oldLight : { hemi, sun, fill, fog: scene.fog };
-    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, quality, shadow: QUALITY[quality].shadow, shadowK: sun.shadow.intensity, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
+    const S = CLASSIC || paint ? oldLight : { hemi, sun, fill, fog: scene.fog };
+    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, quality, shadow: QUALITY[quality].shadow, shadowK: SKY[skyKind].shadow, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
     camera.updateMatrixWorld();
+    const exposure = renderer.toneMappingExposure;
+    if (paint) renderer.toneMappingExposure = SKY[skyKind].exp;
     drawMain(isleNow.scene);
+    renderer.toneMappingExposure = exposure;
   } else drawMain();
   syncTags();
   syncNear();
@@ -1386,13 +1397,15 @@ const QUALITY = [
 const bloom = CLASSIC || params.has("nobloom") ? null : createBloom(renderer);
 function drawMain(sc = scene, cam = camera) {
   lookSet.set(false);
-  if (sc === scene) { W.cull(cam); syncFlowers(cam); }
+  if (paint) paint.mainView.value = sc === scene;
+  if (sc === scene) { if (pet && paint) paint.character.value.copy(pet.root.position); W.cull(cam); syncFlowers(cam); }
   const b = SKY[skyKind].bloom;
   if (bloom && b && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, b[0], b[1]);
   else renderer.render(sc, cam);
 }
 // 小木屋室内（v75）：灯光不跟天色走，用自己的曝光
 function drawInside(sc, cam) {
+  if (paint) paint.mainView.value = false;
   lookSet.set(false);
   const e = renderer.toneMappingExposure; renderer.toneMappingExposure = 0.8;
   if (bloom && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, 0.26, 0.86); else renderer.render(sc, cam);
@@ -2105,7 +2118,7 @@ function editMove(e) {
   selRing.position.set(p.x, edit.sel.position.y + 0.03, p.z);
   edit.changed[edit.sel.userData.item] = true;
 }
-function editUp() { if (edit) { edit.drag = false; controls.enabled = true; } }
+function editUp() { if (edit) { paint?.placeDecor(decor.groups()); edit.drag = false; controls.enabled = true; } }
 
 /* ---------------------------------------------------------------- 给 social.js 用的接口 */
 window.NEST3D = {
@@ -2113,7 +2126,7 @@ window.NEST3D = {
   setAngry(on) { angry = !!on; if (pet && pet.bandage) pet.bandage.visible = angry; },
   setFlowers(n) { vase.visible = n > 0; roses.forEach((r, i) => { r.visible = i < n; }); },
   headScreen() { return pet ? screenOf(headWorld()) : null; },
-  setDecor: (list) => decor.setDecor(list),
+  setDecor: (list) => paint ? decor.setDecor(list).then(() => paint.placeDecor(decor.groups())) : decor.setDecor(list),
   setSnow: (on) => decor.setSnow(on),
   setLevel: (n) => decor.setLevel(n),
   hasDecor: (id) => decor.has(id),
@@ -2201,7 +2214,7 @@ window.NEST3D = {
   setXmas: (on) => extras && extras.setXmas(on),
   setOutfits: (m) => extras && extras.setOutfits(m),
   setWorld: (st) => extras && extras.setWorld(st),
-  setDecorPos: (m) => decor.setPositions(m),
+  setDecorPos: (m) => { decor.setPositions(m); paint?.placeDecor(decor.groups()); },
   // 小游戏：藏宝 / 钓鱼大赛 / 默契罐
   playReady: castReady.then(async (c) => {
     if (!c) return null;

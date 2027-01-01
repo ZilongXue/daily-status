@@ -255,6 +255,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   root.add(ladder);
 
   /* ---------------- 踏脚石：家 → 木梯脚；还有高台上 木梯顶 → 门口 */
+  const stones = [];
   const stoneCols = [0xe9dfd2, 0xddd2c4, 0xf0e8dc];
   const stoneMat = stoneCols.map((c) => toon(c, { vertexColors: true }));
   let si = 0;
@@ -273,6 +274,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
         st.rotation.y = si * 1.3;
         st.receiveShadow = true;
         root.add(st);
+        if (paint) stones.push(st);
         si++;
       }
     }
@@ -337,5 +339,5 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     lanternBulb.material.color.setHex(lit > 0.5 ? 0xffe08a : 0xf3eee0);
   }
   // 地图 / 走路要避开的范围
-  return { root, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop, half: 0.32 } };
+  return { root, stones, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop, half: 0.32 } };
 }

@@ -1,5 +1,7 @@
 // Main island only. See tools/textures/paint*.py for channel packing and part UVs.
 import * as THREE from "three";
+import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=80";
+export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=80";
 
 // surf 0..4 retain their original meaning. Painted surfaces start at 10.
 // Wet stones and stair tops use extra IDs, sharing stone and oak layers.
@@ -24,6 +26,11 @@ const layers = {
 const paint = { value: null },
   height = { value: null };
 const parts = new Map();
+export const sky = {
+  day: { hemi: [0xa6ccff, 0x93785e, 1.05], sun: [0xffefd4, 4.26], fill: 0.25, exp: 0.62, shadow: 0.96, rim: [0xfff1cd, 0.39] },
+  dusk: { hemi: [0x949cfd, 0x785b87, 1.24], sun: [0xffad7a, 3.79], fill: 0.31, exp: 0.735, shadow: 0.98, rim: [0xffc579, 0.51] },
+  night: { hemi: [0x6789e9, 0x504897, 0.88], sun: [0x80a7ff, 1.49], fill: 0.315, exp: 0.97, shadow: 0.86, rim: [0x8fcaff, 0.39] },
+};
 export const windowLight = { value: 0 };
 
 function array(data, size, format) {
@@ -82,6 +89,7 @@ function attribute(g, name, size) {
 }
 
 export function assign(name, g) {
+  if (name === "tree_peach" || name === "pine") leafFans(g, name === "pine");
   const data = parts.get(name);
   if (data && data.length === g.attributes.position.count * 6 && (name !== "cabin" || g.userData.atlas)) {
     const id = attribute(g, "surf", 1),
@@ -223,6 +231,7 @@ if (vSurf >= 10. || vSurf == 3.) {
       t.r=.5+1.28*(t.r-.5);
       pBump*=1.28;
       pRough=.72;
+      base*=mix(vec3(.66,.54,.45),vec3(1.),smoothstep(.18,.89,pN.y));
     }
     if (layer==10.) {
       base *= vec3(.91,.79,.72);
@@ -258,7 +267,7 @@ if (vSurf >= 10. || vSurf == 3.) {
         float wrap = saturate(-dot(normal,directionalLights[0].direction));
         if (leaf) {
           float grazing=1.-saturate(dot(normal,normalize(vViewPosition)));
-          base *= 1.+.07*max(pN.y,0.);
+          base *= mix(vec3(.68,.8,.95),vec3(1.34,1.14,.91),smoothstep(-.48,.8,pN.y));
           totalEmissiveRadiance += (.015+.093*grazing)*(.17+.83*wrap)*sqrt(base)*directionalLights[0].color*vec3(1.,.92,.42);
         }
       #endif
@@ -281,13 +290,13 @@ if (vSurf >= 10. || vSurf == 3.) {
         vec2 d = vec2(abs(e.x)-.758,e.y+.01)*vec2(32.,6.5);
         float radius = length(d);
         float nail = 1.-smoothstep(.64,1.02,radius);
-        value *= .80+.18*e.y+.165*edge-.27*(1.-smoothstep(.93,1.57,radius));
+        value = (.81+.46*(value-1.))*(.86+.13*e.y+.12*edge-.27*(1.-smoothstep(.93,1.57,radius)));
         base = mix(base,vec3(.75,.38,.09),nail);
         // Bright convex nosing, polished by foot traffic.
         float nose=smoothstep(.44,.93,e.y);
-        pPolish=nose;
+        pPolish=nose*.46;
         pMetal = .73*nail;
-        value+=.22*nose;
+        value+=.145*nose;
         slope.y+=.49*nose;
         pRough = mix(mix(pRough,.32,nose),.29,nail);
         slope = mix(slope,d*.81,nail);
@@ -311,7 +320,7 @@ if (vSurf >= 10. || vSurf == 3.) {
         pRough=.53;
       }
     } else if (layer==3.) {
-      base=vec3(1.06,.804,.536)*(1.-.18*uWindowLight);
+      base=vec3(1.35,.975,.59)*(1.-.18*uWindowLight);
       value=.99+.74*(value-1.);
       slope*=1.04;
     } else if (layer==1.) {
@@ -376,7 +385,7 @@ if (vSurf >= 10. || vSurf == 3.) {
         pPolish=.23+rim*catchLight;
         float spot=1.-smoothstep(.06,.89,length(vec2(along-centre,6.*(depth-.91))));
         #if NUM_DIR_LIGHTS > 0
-          totalEmissiveRadiance += vec3(.078,.038,.021)*spot*directionalLights[0].color;
+          totalEmissiveRadiance += vec3(.039,.018,.011)*spot*directionalLights[0].color;
         #endif
         pRough=.395-.065*rim+.04*(.5-h);
         slope *= .28;
@@ -429,13 +438,13 @@ if (vSurf >= 10. || vSurf == 3.) {
     vec3 L=mat3(viewMatrix)*lamp*inversesqrt(d2);
     vec3 V=normalize(vViewPosition);
     vec3 warm=vec3(1.,.41,.117)*uWindowLight*(1.-smoothstep(2.,8.,d2))/(d2+.55);
-    if(layer==13. || layer==16.) warm*=2.7;
-    if(layer==1.) warm*=2.55;
+    if(layer==13. || layer==16.) warm*=1.71;
+    if(layer==1.) warm*=1.25;
     if(vSurf==34.) warm*=.12;
     float rake=saturate(.12+.87*dot(normal,L));
     float gleam=saturate(dot(normal,normalize(V+L)));
     totalEmissiveRadiance+=warm*(base*(.51*rake+.037)+
-      (.6*pClay+.61*pWater+.20*pMetal+.045)*pow(gleam,14.));
+      (.39*pClay+.61*pWater+.20*pMetal+.045)*pow(gleam,14.));
   }
   #ifdef USE_MAP
     // Attic and lower casements. Two soft pools supplement the existing
@@ -479,7 +488,7 @@ function illuminate(sh) {
     "vec3 irradiance =",
     `
     if (pActive>0. && directLight.visible)
-      reflectedLight.directSpecular += directLight.color * min(vec3(.21+1.55*pMetal+pPolish*.22+pWater*.24-.155*pClay),directPaint(geometryNormal,geometryViewDir,directLight.direction));
+      reflectedLight.directSpecular += directLight.color * min(vec3(.21+1.55*pMetal+pPolish*.14+pWater*.24-.19*pClay),directPaint(geometryNormal,geometryViewDir,directLight.direction));
     vec3 irradiance =`,
   );
   sh.fragmentShader = sh.fragmentShader.replace("#include <lights_toon_pars_fragment>", lighting + triplanar + toon).replace(
@@ -491,6 +500,19 @@ if (pActive>0.) outgoingLight += reflectedLight.directSpecular + environmentPain
 }
 export function surface(sh) {
   illuminate(sh);
+  bindField(sh);
+  sh.fragmentShader = fieldShader + sh.fragmentShader;
+  sh.fragmentShader = sh.fragmentShader.replace(
+    "#include <opaque_fragment>",
+    `
+    if (vSurf==23.) outgoingLight=shadeGround(vSurfP,outgoingLight,-1.);
+    if ((vSurf==27. || vSurf==10.) && vSurfP.z > -6.2) {
+      float lamp=min(1.21,lamplight(vSurfP));
+      outgoingLight+=vec3(1.,.416,.125)*(.23*uEvening.x+uEvening.y)*lamp*(diffuseColor.rgb+.092)*.84;
+      outgoingLight+=vec3(.145,.046,.019)*uEvening.y*(diffuseColor.rgb+.13);
+    }
+    #include <opaque_fragment>`,
+  );
   sh.uniforms.uWindowLight = windowLight;
   sh.vertexShader =
     "attribute vec4 paintUV;\nvarying vec4 vPaint;\n" + sh.vertexShader.replace("vSurf = surf;", "vPaint = paintUV; vSurf = surf;");
@@ -500,42 +522,73 @@ export function surface(sh) {
       .replace("if ( vSurf > 0.5 ) {", "if ( vSurf > 0.5 && vSurf < 10. && vSurf != 3. ) {")
       .replace("#include <lights_toon_fragment>", samplePaint + "\n#include <lights_toon_fragment>");
 }
-
 export const ground = `
   vec3 n = normalize(vWN);
   vec3 dx = dFdx(vWPos), dy = dFdy(vWPos);
   vec3 base = diffuseColor.rgb;
   if (rockK > .5) {
-    vec4 t = triPaint(vWPos,n,dx,dy,8.,.64,surfBump);
-    // Soft darkening in fissures and traces of moss below the turf lip.
-    float moss = smoothstep(.50,.69,n.y+.11*(.45-t.r))*(1.-smoothstep(.29,.58,t.r));
-    base *= 2.*t.r*mix(mix(vec3(.85,.92,1.08),vec3(1.1,1.02,.93),smoothstep(.21,.76,t.r)),vec3(.62,1.04,.43),moss);
-    pRough = t.a;
-    float wet = 1.-smoothstep(.28,.78,distance(vWPos.xz,vec2(-1.94,-5.38)));
-    pWater = wet;
-    pRough = mix(pRough,.29,wet);
-    base *= mix(vec3(1.),vec3(.41,.55,.64),wet);
+    // Restore the cut sandstone texture. A broken seam at the back of
+    // each shelf catches less skylight than its exposed front fillet.
+    vec4 detail = surfDetail(vWPos,n,0.,.62);
+    vec3 plane = normalize(cross(dx,dy));
+    vec2 face = vec2(vWPos.x+vWPos.z*.63,vWPos.y);
+    float rise = (face.y+.85)/.27 + tn(vWPos.xz*1.6)*.55 + tn(vWPos.xz*5.)*.12;
+    float band = floor(rise), along = fract(rise);
+    float joint = face.x*1.06+band*.437 + .15*tn(face*4.)+.19*along;
+    float cut = min(fract(joint),1.-fract(joint));
+    float seam = (1.-smoothstep(.003,.024,cut))*smoothstep(.16,.62,th(vec2(floor(joint+.5),band)));
+    float top = smoothstep(.63,.95,along);
+    float foot = smoothstep(0.,.19,along);
+    base *= (.72+.31*foot+.17*top-.34*seam)*mix(.86,1.11,th(vec2(floor(joint),band)));
+    base *= mix(vec3(.51,.55,.78),vec3(1.09,1.04,.94),smoothstep(.04,.94,vWPos.y));
+    base *= .35+.72*detail.a;
+    surfBump=detail.rgb*1.21 + .51*(plane-n);
+    pRough=.89;
+    // A broken turf overhang, following the farm bench and upper plateau.
+    float farm=smoothstep(-5.73,-5.04,vWPos.z)*smoothstep(.76,1.19,vWPos.x);
+    float lip=mix(1.5,1.12,farm)-vWPos.y;
+    lip+=.124*(tn(vWPos.xz*6.)-.52)+.05*(detail.a-1.);
+    float moss=1.-smoothstep(.098,.163,lip);
+    float shade=1.-smoothstep(.04,.25,abs(lip-.165));
+    base*=mix(vec3(1.),vec3(.36,.4,.51),shade);
+    base=mix(base,vec3(.14,.345,.044)*(.39+.72*detail.a),moss);
+    float wet=1.-smoothstep(.28,.78,distance(vWPos.xz,vec2(-1.94,-5.38)));
+    base*=mix(vec3(1.),vec3(.56,.65,.79),wet);
   } else {
-    float green = smoothstep(-.015,.16,base.g-base.r);
-    vec2 uv = vWPos.xz*.74;
-    vec4 grass = textureGrad(uPaint,vec3(uv,11.),dx.xz*.74,dy.xz*.74);
-    vec4 dirt = textureGrad(uPaint,vec3(uv*1.42,10.),dx.xz*1.05,dy.xz*1.05);
-    dirt.r = .51+.46*(dirt.r-.46);
-    vec4 a = mix(dirt,grass,green);
-    vec4 b = textureGrad(uPaint,vec3(uv.yx*.32,11.),dx.zx*.237,dy.zx*.237);
-    base *= (a.r*1.50+.25)*(b.r*1.31+.345);
-    base *= mix(vec3(1.),mix(vec3(.72,.94,1.19),vec3(1.30,1.07,.8),saturate(b.r*2.4-.7)),green);
-    surfBump.xz = (a.gb-.502)*mix(1.9,1.15,green);
-    pRough = a.a;
-    pSheen = green*.065;
+    vec2 uv = vWPos.xz;
+    vec4 field = texture2D(uField,lawnUV(uv));
+    vec4 grass = textureGrad(uPaint,vec3(uv*.83,11.),dx.xz*.83,dy.xz*.83);
+    vec4 dirt = textureGrad(uPaint,vec3(uv*1.26,10.),dx.xz*1.26,dy.xz*1.26);
+    float grain = grass.r-.5;
+    float edge = grain*.29+.119*(tn(uv*3.)-.5)+.073*(tn(uv*12.)-.5);
+    float trail = vLawn.y+edge;
+    float stone = vLawn.z+edge;
+    float wear = min(trail,stone+.018);
+    vec3 soil = mix(vec3(.54,.291,.106),vec3(.93,.683,.344),1.-smoothstep(.09,.285,wear));
+    soil *= .63+.79*dirt.r;
+    vec3 green = turf(field.a)*(.89+1.39*grain);
+    green *= 1.-.52*vLawn.a;
+    float verge = smoothstep(.214,.326,wear);
+    vec3 lawn = mix(soil,green,verge);
+    base = mix(base,lawn,vLawn.x);
+    base *= 1.-field.r;
+    surfBump.xz = (mix(dirt.gb,grass.gb,verge)-.502)*1.25;
+    pRough = .9;
   }
   finishPaint(base);
   diffuseColor.rgb = base;
 `;
 export function terrain(sh) {
+  bindField(sh);
+  sh.vertexShader =
+    "attribute vec4 lawn; varying vec4 vLawn;\n" + sh.vertexShader.replace("vSnow = snowable;", "vSnow = snowable; vLawn=lawn;");
+  sh.fragmentShader = fieldShader + "varying vec4 vLawn;\n" + sh.fragmentShader;
   illuminate(sh);
+  sh.fragmentShader = sh.fragmentShader.replace(
+    "#include <opaque_fragment>",
+    "outgoingLight=shadeGround(vWPos,outgoingLight,-vLawn.x*(1.-smoothstep(.186,.316,min(vLawn.y,vLawn.z))));\n#include <opaque_fragment>",
+  );
 }
-
 // Preserve the original emissive animation. A soft diagonal sky reflection
 // shifts on the golden glass with the eye, fading as the windows light up.
 export function glaze(m) {
@@ -560,28 +613,14 @@ export function glaze(m) {
     normal = normalize(normal+vec3(t.gb-.502,0.));
     diffuseColor.rgb *= .64+pane.y*.37;
     float sky = smoothstep(.46,.94,pane.y+.2*r.y-.06*pane.x);
-    pPolish=.85;
+    pPolish=.23;
     #if NUM_HEMI_LIGHTS > 0
-      totalEmissiveRadiance += vec3(.23,.58,.92)*hemisphereLights[0].skyColor*sky*.48*(1.-saturate(emissive.r));
+      totalEmissiveRadiance += vec3(1.,.39,.004)*(.26+sky*.19)*(1.-saturate(emissive.r));
     #endif
     finishPaint(diffuseColor.rgb);
-    totalEmissiveRadiance += vec3(1.,.91,.54)*streak*.32*(1.-saturate(emissive.r));
+    totalEmissiveRadiance += vec3(1.,.76,.27)*streak*.22*(1.-saturate(emissive.r));
     #include <lights_toon_fragment>`,
       );
   };
   m.customProgramCacheKey = () => "window-paint";
-}
-
-// The instanced blades retain their wind animation and shared up normals.
-export function velvet(sh) {
-  sh.fragmentShader = sh.fragmentShader.replace(
-    "#include <opaque_fragment>",
-    `
-  #if NUM_HEMI_LIGHTS > 0
-    float edge=1.-saturate(dot(normal,normalize(vViewPosition)));
-    vec3 tip=hemisphereLights[0].skyColor*vec3(.56,.47,.16);
-    outgoingLight+=tip*smoothstep(.22,.88,vH)*(.13+.24*edge)*(1.-uSnow);
-  #endif
-  #include <opaque_fragment>`,
-  );
 }
