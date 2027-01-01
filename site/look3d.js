@@ -15,6 +15,18 @@ export const CLASSIC = (() => {
   } catch { return q === "classic"; }
 })();
 
+// 环境基调试验：?mood=seattle = 西雅图（阴天、海湾薄雾、雪山、针叶林、湿地面）；不带参数时和原来完全一样
+export const MOOD = !CLASSIC && new URLSearchParams(location.search).get("mood") === "seattle" ? "seattle" : "";
+// 湿地面：k = 多湿（0–1），sky = 映在水里的天光（线性）
+export const WET = { k: { value: 0.45 }, sky: { value: new THREE.Color(0xb9c6d0) } };
+const WET_HEAD = "uniform float uWet; uniform vec3 uWetSky;\n";
+export const wetLight = (n, puddle) => `float wetUp = smoothstep( 0.55, 0.95, ${n}.y ) * uWet;
+  outgoingLight *= 1.0 - 0.3 * wetUp;
+  float wetF = 0.08 + 0.92 * pow( 1.0 - clamp( dot( normalize( vViewPosition ), normalize( vNormal ) ), 0.0, 1.0 ), 2.5 );
+  outgoingLight = mix( outgoingLight, uWetSky, clamp( wetUp * wetF * ( ${puddle} ), 0.0, 0.85 ) );
+`;
+export function bindWet(sh) { sh.uniforms.uWet = WET.k; sh.uniforms.uWetSky = WET.sky; sh.fragmentShader = WET_HEAD + sh.fragmentShader; }
+
 /* ---------------------------------------------------------------- 1. 受光曲线、色调 */
 const curve = (lo) => Uint8Array.from({ length: 32 }, (_, i) => { const x = i / 31, k = x * x * (3 - 2 * x); return Math.round(lo + (255 - lo) * k); });
 const CURVE_OLD = curve(120), CURVE_NEW = curve(36); // 数字 = 完全背光的地方还剩多少主光（/255）
@@ -35,6 +47,7 @@ export function installTone(renderer) {
 	color *= toneMappingExposure;
 	color = clamp( ( color * ( 2.51 * color + 0.03 ) ) / ( color * ( 2.43 * color + 0.59 ) + 0.14 ), 0.0, 1.0 );
 	float l = dot( color, vec3( 0.3, 0.6, 0.1 ) );
+${MOOD ? "	color = mix( vec3( l ), color, mix( 0.66, 1.05, smoothstep( 0.02, 0.22, color.r - max( color.g, color.b ) ) ) ) * vec3( 0.95, 1.0, 1.05 );" : ""}
 	return color * mix( vec3( 0.86, 0.94, 1.14 ), vec3( 1.07, 1.01, 0.89 ), smoothstep( 0.03, 0.5, l ) );
 }`);
   renderer.toneMapping = THREE.CustomToneMapping;
@@ -112,6 +125,7 @@ if ( vSurf > 0.5 ) {
   surfBump = sD.rgb * ( sK < 1.5 ? 1.5 : sK < 2.5 ? 0.9 : sK < 3.5 ? 0.8 : 0.9 );
 }`)
     .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nif ( vSurf > 0.5 ) normal = normalize( normal + mat3( viewMatrix ) * surfBump );");
+  if (MOOD) { bindWet(sh); sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "{\n" + wetLight("normalize( vSurfN )", "vSurf > 0.5 && vSurf < 2.5 ? 0.9 : 0.25") + "}\n#include <opaque_fragment>"); }
 }
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
 // 别的模块拿到材质后可能再换成自己的 onBeforeCompile，这时缓存键要跟着变，不能还叫 surf
@@ -136,6 +150,56 @@ export function tagSurf(name, geo) {
   for (let i = 0; i < n; i++) { c.setRGB(col.getX(i), col.getY(i), col.getZ(i)).getHSL(hsl); a[i] = rule[1](hsl.h, hsl.s, hsl.l); }
   geo.setAttribute("surf", new THREE.BufferAttribute(a, 1));
   return geo;
+}
+
+// 外岛 / 室内：零件是几百块合在一起的，没有 surf 属性，改成在像素里按顶点颜色猜材质（灰 = 石头，棕 = 木头，绿 = 草叶，亮白 = 细颗粒）。
+// 接在材质原来的 onBeforeCompile 后面，不用改各岛自己的模块。场景搭好以后调一次
+function AUTO_OBC(sh, indoor) {
+  bindSurf(sh);
+  sh.vertexShader = "varying vec3 vSurfP;\nvarying vec3 vSurfN;\n" + sh.vertexShader.replace("#include <project_vertex>",
+    `#include <project_vertex>
+{ vec4 sp = vec4( transformed, 1.0 );
+#ifdef USE_INSTANCING
+  sp = instanceMatrix * sp;
+#endif
+  vSurfP = ( modelMatrix * sp ).xyz; vSurfN = inverseTransformDirection( transformedNormal, viewMatrix ); }`);
+  sh.fragmentShader = "varying vec3 vSurfP;\nvarying vec3 vSurfN;\n" + SURF_GLSL + sh.fragmentShader
+    .replace("#include <color_fragment>", `#include <color_fragment>
+vec3 surfBump = vec3( 0.0 );
+{
+  vec3 sc = sqrt( clamp( diffuseColor.rgb, 0.0, 1.0 ) ), sn = normalize( vSurfN );
+  float hi = max( sc.r, max( sc.g, sc.b ) ), lo = min( sc.r, min( sc.g, sc.b ) ), sat = ( hi - lo ) / max( hi, 0.001 );
+  float layer = 3.0, sz = 0.7, amt = 0.0, bmp = 0.0;
+  if ( sc.g > sc.r + 0.015 && sc.g > sc.b + 0.03 ) { ${indoor ? "" : "if ( sn.y > 0.75 ) { amt = 0.85; bmp = 1.0; } else { layer = 2.0; sz = 0.9; amt = 1.1; bmp = 0.7; }"} }
+  else if ( sat < 0.2 && hi < 0.86 ) { layer = 0.0; sz = 0.62; amt = 0.95; bmp = 1.3; }
+  else if ( sat < 0.16 ) { ${indoor ? "" : "amt = 0.16; bmp = 0.6; diffuseColor.rgb *= vec3( 1.06, 1.12, 1.22 );"} } // 雪、白墙：新色调偏暖，补一点冷白
+  else if ( sc.r > sc.g && sc.g > sc.b && sat < 0.72 && hi < 0.88 ) { layer = 1.0; sz = 1.1; amt = 0.8; bmp = 0.8; }
+  if ( amt > 0.0 ) { vec4 sD = surfDetail( vSurfP, sn, layer, sz ); diffuseColor.rgb *= mix( 1.0, sD.a, amt ); surfBump = sD.rgb * bmp; }
+}`)
+    .replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\nnormal = normalize( normal + mat3( viewMatrix ) * surfBump );");
+  if (MOOD) { bindWet(sh); sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", "{\n" + wetLight("normalize( vSurfN )", "0.4") + "}\n#include <opaque_fragment>"); }
+}
+// indoor：室内的绿色是布和漆，不是草叶，不加叶子纹理
+export function autoSurf(root, skip = () => false, indoor = false) {
+  if (!surfU.value) return;
+  root.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || !m || !m.isMeshToonMaterial || !m.vertexColors || m.map || m.transparent || !o.geometry.attributes.color || m.userData.auto || skip(o)) return;
+    const prev = m.onBeforeCompile === DEFAULT_OBC || m.onBeforeCompile === SURF_OBC ? null : m.onBeforeCompile, key = prev ? m.customProgramCacheKey() : "";
+    m.userData.auto = true;
+    m.onBeforeCompile = function (sh, r) { if (prev) prev.call(m, sh, r); AUTO_OBC(sh, indoor); };
+    m.customProgramCacheKey = () => (indoor ? "auto-in|" : "auto|") + key;
+  });
+}
+// 不动的大件投影子、接影子；太薄的、半透明的、背面壳不投
+export function castAll(root, skip = () => false) {
+  root.traverse((o) => {
+    const m = o.material;
+    if (!o.isMesh || !m || Array.isArray(m) || skip(o)) return;
+    if (!m.isMeshToonMaterial) return;
+    o.receiveShadow = true;
+    o.castShadow = !m.transparent && m.side !== THREE.BackSide;
+  });
 }
 
 /* ---------------------------------------------------------------- 3. 泛光 */
@@ -213,3 +277,11 @@ export const SKY = CLASSIC ? SKY_OLD : {
   dusk: { hemi: [0x9a8cd0, 0x44385c, 0.85], sun: [0xff9c62, 3.4], lamp: 1.6, fill: 0.14, rim: [0xffb98a, 0.36], exp: 0.72, shadow: 0.9, bloom: [0.42, 0.8] },
   night: { hemi: [0x3c56c4, 0x141c44, 0.55], sun: [0x6f92ff, 1.35], lamp: 4.2, fill: 0.2, rim: [0x9fb6ff, 0.34], exp: 0.88, shadow: 0.7, bloom: [0.42, 0.62] },
 };
+
+// 西雅图：云层像一块大柔光板，几乎没有方向光；暖色只留给窗户和灯
+if (MOOD) Object.assign(SKY, {
+  dawn: { hemi: [0xb4bccc, 0x4c5258, 1.5], sun: [0xe8d4cc, 1.1], lamp: 1.6, fill: 0.14, rim: [0xdfe4ee, 0.22], exp: 0.74, shadow: 0.55, bloom: [0.34, 0.8] },
+  day: { hemi: [0xb6c6d6, 0x525a54, 1.7], sun: [0xe6ecf2, 1.5], lamp: 1.2, fill: 0.14, rim: [0xe6eef6, 0.2], exp: 0.72, shadow: 0.55, bloom: [0.26, 0.86] },
+  dusk: { hemi: [0x7f8fb4, 0x3a3e50, 1.25], sun: [0xe0b8a8, 0.9], lamp: 3.4, fill: 0.14, rim: [0xb8c4e0, 0.28], exp: 0.78, shadow: 0.5, bloom: [0.46, 0.66] },
+  night: { hemi: [0x4a64a0, 0x1a2238, 0.85], sun: [0x8fa8dc, 1.15], lamp: 4.4, fill: 0.2, rim: [0x9fb6e8, 0.3], exp: 0.9, shadow: 0.45, bloom: [0.46, 0.6] },
+});

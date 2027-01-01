@@ -362,7 +362,31 @@ export function createIsle(kind, ctx) {
   const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(5, 8, 6);
   const fill = new THREE.DirectionalLight(0xffffff, 0.4); fill.position.set(0, 3, 10);
   scene.add(hemi, sun, fill);
+  /* v75：主岛的新光影推过来。同一片天空和海、侧面打过来的太阳、影子、按颜色自动加的材质细节。?look=classic 时 ctx.look 是空的，全都不做 */
+  const NEW = ctx.look || null;
+  let bd = null;
+  if (NEW) {
+    const shoreAt = (a) => { const wet = (r) => heightAt(Math.cos(a) * r, Math.sin(a) * r) < SEA_Y; let r = 11; while (r > 1 && wet(r)) r -= 0.1; let lo = r, hi = r + 0.1; for (let i = 0; i < 8; i++) { const m = (lo + hi) / 2; if (wet(m)) hi = m; else lo = m; } return lo; };
+    bd = NEW.backdrop(shoreAt);
+    bd.sea.userData.what = "islesea"; sea.visible = false;
+    root.add(bd.sea); scene.add(bd.sky);
+    const moving = (o) => /^(islenpc|islepuppet)$/.test(o.userData.what || "");
+    NEW.autoSurf(root, moving); NEW.castAll(root);
+    sun.position.set(...NEW.sunPos);
+    Object.assign(sun.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, near: 1, far: 40 });
+    sun.shadow.bias = -0.0015; sun.shadow.normalBias = 0.03;
+    sun.position.multiplyScalar(1.7);
+    scene.add(sun.target);
+  }
+  let frame = 0;
   function syncLights(m) {
+    if (NEW) {
+      const q = m.shadow || 0;
+      sun.castShadow = q > 0;
+      if (q && sun.shadow.mapSize.x !== q) { sun.shadow.mapSize.set(q, q); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+      sun.shadow.intensity = m.shadowK;
+      sun.shadow.autoUpdate = false; if (!(frame++ % 2)) sun.shadow.needsUpdate = true; // 影子隔一帧更新一次，省一半
+    }
     hemi.color.copy(m.hemi.color); hemi.groundColor.copy(m.hemi.groundColor); hemi.intensity = m.hemi.intensity;
     sun.color.copy(m.sun.color); sun.intensity = m.sun.intensity;
     fill.intensity = m.fill.intensity;
@@ -380,6 +404,7 @@ export function createIsle(kind, ctx) {
   function puppet(model, scale) {
     model.root.scale.setScalar(scale);
     model.root.traverse((o) => { o.userData.what = "islepuppet"; });
+    if (NEW) NEW.castAll(model.root);
     root.add(model.root);
     return { m: model, root: model.root, target: null, path: null, walking: false, speed: 1.6, onArrive: null };
   }
