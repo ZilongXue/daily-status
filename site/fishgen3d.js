@@ -6,10 +6,10 @@
 //       每条鱼 ≤ 8 个 draw call（含描边）。材质按 toon 函数缓存在模块里，多条鱼共用。
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildCatch, CATCH, swim, shine } from "./fish3d.js?v=72";
-import { FISH } from "./fishdata.js?v=72";
-import { buildFishV2 } from "./fishv2.js?v=72";
-import { LOOKS } from "./fishlooks.js?v=72";
+import { buildCatch, CATCH, swim, shine, setFishDetail } from "./fish3d.js?v=75";
+import { FISH } from "./fishdata.js?v=75";
+import { buildFishV2, wetToon } from "./fishv2.js?v=75";
+import { LOOKS } from "./fishlooks.js?v=75";
 
 /* ================================================================ 小工具 */
 const TAU = Math.PI * 2;
@@ -44,14 +44,17 @@ function onSurf(sp, lift = 0, spin = 0, s = 1) {
   m.setPosition(sp.p.clone().addScaledVector(sp.n, lift));
   return m;
 }
-const ell = (rx, ry, rz, ws = 14, hs = 10) => new THREE.SphereGeometry(1, ws, hs).scale(rx, ry, rz);
-const sph = (r, ws = 12, hs = 8) => new THREE.SphereGeometry(r, ws, hs);
-const cone = (r, h, n = 8) => new THREE.ConeGeometry(r, h, n);
-const cyl = (r0, r1, h, n = 10) => new THREE.CylinderGeometry(r0, r1, h, n);
+let DT = 1; // 细节倍数（见 fish3d.js 的 setFishDetail）
+const sg = (n) => Math.round(n * DT);
+const ell = (rx, ry, rz, ws = 14, hs = 10) => new THREE.SphereGeometry(1, sg(ws), sg(hs)).scale(rx, ry, rz);
+const sph = (r, ws = 12, hs = 8) => new THREE.SphereGeometry(r, sg(ws), sg(hs));
+const cone = (r, h, n = 8) => new THREE.ConeGeometry(r, h, sg(n));
+const cyl = (r0, r1, h, n = 10) => new THREE.CylinderGeometry(r0, r1, h, sg(n));
 
 // 渐细的管子（须、触手、尾巴、胡子）
 function taperTube(pts, r0, r1, tub = 12, rad = 6) {
   const curve = new THREE.CatmullRomCurve3(pts.map((p) => V(...p)));
+  tub = sg(tub); rad = sg(rad);
   const g = new THREE.TubeGeometry(curve, tub, 1, rad, false);
   const p = g.attributes.position, c = V(), v = V();
   for (let j = 0; j <= tub; j++) {
@@ -253,6 +256,7 @@ function blobDir(B, dx, dy, dz) {
 /* ================================================================ 小部件 */
 // 黑豆眼 + 两个高光（本地 +z 朝外）；s = -1 时高光镜像，两边的高光都朝前
 function eyeParts(acc, m, r, s = 1, style = "dot") {
+  r *= 0.74; // v74 眼睛整体改小，和新的鱼一致
   if (style === "sleepy" || style === "happy") {
     const arc = new THREE.TorusGeometry(r * 0.8, r * 0.2, 5, 12, Math.PI);
     if (style === "sleepy") arc.rotateZ(Math.PI); // ∪ 闭着眼
@@ -1437,6 +1441,9 @@ function buildGen(id, F, { toon, outlined }) {
 // 和 fish3d.js 的 buildCatch 同一个返回约定：{ root, sway, body, tail, fins, eyes, sparkles, glowMats, swims, size, kind, id, ... }
 // 老的 15 种直接用 buildCatch；未知 id → 小鲫鱼。
 export function buildFish(id, deps) {
+  const hi = deps.lod !== "low"; // 高细节：分段加密 + 湿润的光
+  DT = hi ? 1.7 : 1; setFishDetail(DT);
+  if (hi && !(LOOKS[id] && FISH[id])) deps = { ...deps, toon: wetToon(deps.toon) };
   // v50：真实鱼类的新模型（外观表 fishlooks.js），虾蟹水母、杂物等还走下面的老模型
   if (LOOKS[id] && FISH[id]) {
     const o = buildFishV2(LOOKS[id], deps);
@@ -1511,7 +1518,7 @@ export async function fishThumbs(renderer, ids, deps, size = 128, opts = {}) {
   // 渲染目标里是线性值（three 只对屏幕做 sRGB 输出），读回来自己转 sRGB
   const enc = new Uint8Array(4096);
   for (let i = 0; i < 4096; i++) { const v = i / 4095; enc[i] = Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055)); }
-  const dir = V(0.5, 0.32, 1).normalize();
+  const dir = V(0.22, 0.14, 1).normalize();
   const tmpBox = new THREE.Box3(), tmpS = new THREE.Sphere();
 
   const save = () => ({
@@ -1543,7 +1550,7 @@ export async function fishThumbs(renderer, ids, deps, size = 128, opts = {}) {
       renderer.autoClear = true;
       for (const id of list.slice(i0, i0 + 6)) {
         const o = buildFish(id, deps);
-        swim(o, 0.42, 1);
+        swim(o, 0.69, 1);
         shine(o, 0.35);
         if (o.halo) o.halo.scale.setScalar(0.5); // 缩略图里光晕别被画框切成方块
         if (opts.silhouette) { if (o.halo) o.halo.visible = false; for (const s of o.sparkles) s.visible = false; }

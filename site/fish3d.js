@@ -108,6 +108,7 @@ function put(obj, sp, lift = 0) { obj.position.copy(sp.p).addScaledVector(sp.n, 
 
 // 黑豆眼 + 两个高光（本地 +z 朝外）；s = -1 时高光镜像，鱼两边的高光都朝前
 function eye(r, s = 1) {
+  r *= 0.74; // v74 眼睛整体改小，和新的鱼一致
   const S = shared();
   const g = new THREE.Group();
   const ball = new THREE.Mesh(ell(r, r * 1.12, r * 0.55, 14, 10), S.dark);

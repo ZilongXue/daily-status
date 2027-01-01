@@ -4,7 +4,7 @@
 //     每层的边缘宽度不一样：正面是缓坡沙滩，两侧是矮崖，后面是从海里直接立起来的高崖，高台左端有一条缓坡上去。
 //   - 高台前沿有一道大瀑布，落进水潭，再变成一条弯弯的小河流进海里，河上有一座小木桥。
 //   - 颜色按坡度：平的是草（有深浅色块和小土路），陡的是一层层岩石（顶点带一点起伏），低处是沙子和湿沙。
-import { MOOD } from "./look3d.js?v=72";
+import { MOOD } from "./look3d.js?v=75";
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
