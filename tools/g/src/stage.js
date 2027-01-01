@@ -227,7 +227,7 @@ if (vR > uCut) discard; float snw = smoothstep(${(SEA_Y + 0.14).toFixed(2)}, ${(
   function together(gap = 0.47, mid = 0.16, z = 1.5) {
     gap = Math.max(gap, 0.43);
     if (!sail.done) { sail = { q: 1, on: false, done: true }; place(dino, V(mid + gap, 0, z)); }
-    dino.seat = null; gift.visible = false; cat.look = dino.look = null;
+    dino.seat = null; dino.m.root.rotation.x = dino.m.root.rotation.z = 0; gift.visible = false; cat.look = dino.look = null;
     go(cat, V(mid - gap, 0, z), 2.4); go(dino, V(mid + gap, 0, z), 2.4); cat.face = dino.face = 0;
   }
   function boom(n = 5, o = {}) { for (let i = 0; i < n; i++) at(i * rnd(0.35, 0.6), () => { const wd = Math.min(5.5, 2.2 + 2.6 * (W / H)), z = rnd(-12, -7), x = (i % 2 ? 1 : -1) * rnd(0.3, wd); F.burst(V(x, rnd(5.2, 8.6), z), T, { from: V(x * 0.8, SEA_Y, z), r: rnd(2, 3.1), ...o }); cue("fw"); }); }
@@ -245,11 +245,11 @@ if (vR > uCut) discard; float snw = smoothstep(${(SEA_Y + 0.14).toFixed(2)}, ${(
     nap() { to("nap", 1.5); set(cat, "nap", 0); cat.to = null; if (!sail.done) place(dino, DESK, 0), set(dino, "type"); },
     sail() {
       if (sail.done) return BEATS.near();
-      sail = { q: 0, on: true, t0: T, dur: 10.5 }; dino.to = null; dino.seat = (r) => { const p = boat.root.position; const c = Math.cos(boat.root.rotation.y), n = Math.sin(boat.root.rotation.y); r.position.set(p.x - c * 0.16, p.y + 0.2, p.z + n * 0.16); r.rotation.y = boat.root.rotation.y + Math.PI / 2; }; set(dino, "row");
+      sail = { q: 0, on: true, t0: T, dur: 10.5 }; dino.to = null; dino.seat = (r) => { const p = boat.root.position; const c = Math.cos(boat.root.rotation.y), n = Math.sin(boat.root.rotation.y); r.position.set(p.x - c * 0.16, p.y + 0.2, p.z + n * 0.16); r.rotation.order = "YXZ"; r.rotation.set(-boat.root.rotation.z, boat.root.rotation.y + Math.PI / 2, boat.root.rotation.x); }; set(dino, "row"); // 跟着船一起轻轻晃
       set(cat, "miss"); go(cat, V(MEET.x - 0.25, 0, MEET.z), 1.4); cat.face = 1.0; cue("sail");
       shot = { ...shots.his }; camK = 5; let first = true; follow = () => { const q = sail.q, p = boat.root.position, e = ease((q - 0.55) / 0.4); shot.at = V(p.x, 0.35, p.z).lerp(V(3.5, 0.5, 1.75), e); shot.w = lerp(3.7, 6.0, e); shot.at.x = Math.max(shot.at.x, p.x - shot.w * 0.25); shot.h = lerp(2.9, 3.3, e); shot.el = lerp(0.17, 0.2, e); shot.az = lerp(0.5, 0.06, ease((q - 0.35) / 0.55)); if (first) { first = false; snapCam(); } };
       at(10.5, () => { const r = dino.m.root, a = r.position.clone(), b = LAND.clone().setY(ground(LAND.x, LAND.z)), t0 = T; sail.on = false; sail.done = true; set(dino, "leap"); cue("pop"); cat.look = null;
-        dino.seat = (o) => { const q = clamp01((T - t0) / 0.75); o.position.lerpVectors(a, b, q); o.position.y += Math.sin(q * Math.PI) * 0.75; o.rotation.y = lerpA(o.rotation.y, Math.atan2(MEET.x - b.x, MEET.z - b.z), 0.15); if (q >= 1) { dino.seat = null; follow = null; to("near", 1.1, { at: V(MEET.x, 0.8, MEET.z), w: 2.9, h: 2.1, az: 0.02 }); set(dino, "run"); go(dino, V(MEET.x + 0.45, 0, MEET.z + 0.02), 2.3, () => { set(cat, "hug", 1.25); set(dino, "hug", -1.35); cue("pop"); hearts(cat, 7); hearts(dino, 5); boom(3); }); go(cat, V(MEET.x - 0.43, 0, MEET.z), 1.5); cat.face = 1.25; } }; });
+        dino.seat = (o) => { const q = clamp01((T - t0) / 0.75); o.rotation.x *= 0.8; o.rotation.z *= 0.8; if (q >= 1) o.rotation.x = o.rotation.z = 0; o.position.lerpVectors(a, b, q); o.position.y += Math.sin(q * Math.PI) * 0.75; o.rotation.y = lerpA(o.rotation.y, Math.atan2(MEET.x - b.x, MEET.z - b.z), 0.15); if (q >= 1) { dino.seat = null; follow = null; to("near", 1.1, { at: V(MEET.x, 0.8, MEET.z), w: 2.9, h: 2.1, az: 0.02 }); set(dino, "run"); go(dino, V(MEET.x + 0.45, 0, MEET.z + 0.02), 2.3, () => { set(cat, "hug", 1.25); set(dino, "hug", -1.35); cue("pop"); hearts(cat, 7); hearts(dino, 5); boom(3); }); go(cat, V(MEET.x - 0.43, 0, MEET.z), 1.5); cat.face = 1.25; } }; });
     },
     near() { together(); to("near"); set(cat, "hug", 1.3); set(dino, "hug", -1.3); hearts(cat, 5); },
     photo() { together(0.45); to("both", 1.8); set(cat, "posA", 0.06); set(dino, "posA", -0.06); at(2.3, () => snap()); at(3.6, () => { set(cat, "posB"); set(dino, "posB"); }); at(4.75, () => snap()); at(6, () => { set(cat, "idle"); set(dino, "idle"); }); },
@@ -297,7 +297,8 @@ if (vR > uCut) discard; float snw = smoothstep(${(SEA_Y + 0.14).toFixed(2)}, ${(
     // 船
     { const q = sail.on ? ease(sail.q = clamp01((t - sail.t0) / sail.dur)) * 0.999 : sail.done ? 0.999 : 0, d = SAIL.getTangentAt(q), b = boat.root; b.position.copy(SAIL.getPointAt(q)); b.position.y += Math.sin(t * 1.6) * 0.025; b.rotation.order = "YXZ"; b.rotation.set(Math.sin(t * 1.1) * 0.035, -Math.atan2(d.z, d.x), Math.sin(t * 1.4) * 0.03 + (sail.done ? 0.05 : 0));
       if (sail.on && sail.q > 0.04 && sail.q < 0.96 && Math.floor(t * 9) !== Math.floor((t - dt) * 9)) for (const s of [-1, 1]) puff(dotTex, V(b.position.x - d.x * 1.0 - d.z * s * 0.28, SEA_Y + 0.05, b.position.z - d.z * 1.0 + d.x * s * 0.28), { size: 0.5, up: 0, life: 1.9, dx: -d.z * s * 0.5, dz: d.x * s * 0.5, a: 0.42, flat: true }); }
-    move(cat, dt); move(dino, dt); tickChars(t, dt); pose(cat, dino, t, dt); pose(dino, cat, t, dt);
+    move(cat, dt); move(dino, dt); for (const a of [cat, dino]) if (a.seat && a.m.rig) { a.m.rig.last.copy(a.m.root.position); a.m.rig.speed = 0; } // 坐船、跳下船时是被带着走的，脚不迈步
+    tickChars(t, dt); pose(cat, dino, t, dt); pose(dino, cat, t, dt);
     if (cat.act === "nap" && Math.floor(t * 1.1) !== Math.floor((t - dt) * 1.1)) puff(zTex, headOf(cat).add(V(-0.1, -0.1, 0.2)), { size: 0.24, up: 0.9, life: 2.4, dx: 0.35, dz: 0 });
     for (const s of puffs) { if (!s.visible) continue; const u = s.userData, q = (t - u.t0) / u.life; if (q >= 1) { s.visible = false; continue; } s.position.set(u.at.x + u.dx * q + Math.sin(q * 9 + u.dx * 20) * 0.03, u.at.y + u.up * q, u.at.z + u.dz * q); s.material.opacity = Math.min(1, q * 8) * (1 - q * q) * (u.a || 1); if (u.flat) s.scale.set(u.size * (0.6 + q * 1.4), u.size * (0.16 + q * 0.3), 1); else s.scale.setScalar(u.size * (0.5 + Math.min(1, q * 5) * 0.5)); }
     // 礼物
