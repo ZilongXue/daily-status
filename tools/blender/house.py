@@ -56,6 +56,7 @@ def wood(base, grain_axis=0, scale=1.0, seed=0):
     return f
 
 # =====================================================================  小木屋
+painted = "--painted" in sys.argv
 scene = reset()
 scene.render.threads_mode = "FIXED"
 scene.render.threads = 1
@@ -190,6 +191,8 @@ RIDGE, EAVE, SPAN = 1.356, 0.616, 1.274
 
 
 def roof(x, d, h=0):
+    if painted:
+        return (x*1.075, -d*1.09, 1.417-1.33*d+.59*d*d+.108*(x/.66)**4+h)
     return (x, -d, RIDGE - 0.918*d + 0.177*d*d + 0.056*(x/0.66)**2 + h)
 
 
@@ -232,6 +235,9 @@ def slope():
     profile = [(0, 0), (0.3, 0), (0.592, 0), (0.592, -0.07),
                (0.575, -0.092), (0.53, -0.09), (0.53, -0.062), (0.3, -0.062), (0, -0.062)]
     stations = [-0.65, -0.33, 0, 0.33, 0.65]
+    if painted:
+        stations = [i*.13 for i in range(-5,6)]
+        profile = [(d, h-.026) for d,h in profile]
     colors = [0x954150]*3 + [0x87412c, 0x72352b, 0x66312a, 0x613129, 0x613129, 0x613129]
     loft("eave", [[roof(x, d, h) for d, h in profile] for x in stations],
          [hexc(c) for c in colors]*len(stations), angle=45, caps=(False, False))
@@ -272,11 +278,12 @@ for i in range(8):
     loft("ridge", rings, hexc(0xd95158, random.uniform(0.97, 1.04)), caps=(True, i == 7))
 
 # 烟囱：灰浆、错缝圆角砖和内凹的烟道
-CX, CY = 0.28, 0.12
+CX, CY = (.354, -.193) if painted else (0.28, 0.12)
 
 
 def flue(w, z, r):
-    return [(CX+x, CY+y, z) for x, y in soft_rect(w, w, r)]
+    k = 1.19 if painted else 1
+    return [(CX+k*x, CY+k*y, z) for x, y in soft_rect(w, w, r)]
 
 
 loft("mortar", [flue(0.164, z, 0.011) for z in (1.07, 1.495)], hexc(0xffd1a1))
@@ -286,7 +293,7 @@ for row in range(5):
         dx, dy = (0.044*s, 0) if row%2 else (0, 0.044*s)
         w, d = (0.082, 0.172) if row%2 else (0.172, 0.082)
         brick = hexc(random.choice((0xc76449, 0xd77753, 0xd96f4a, 0xba5949)))
-        loft("brick", [[(CX+dx+x, CY+dy+y, z+t) for x, y in soft_rect(w, d, 0.012)]
+        loft("brick", [[(CX+(dx+x)*(1.19 if painted else 1), CY+(dy+y)*(1.19 if painted else 1), z+t) for x, y in soft_rect(w, d, 0.012)]
                        for t in (0, 0.055)], brick, caps=(False, False))
 loft("chimney pot", [flue(0.204, 1.482, 0.023), flue(0.219, 1.541, 0.022),
                      flue(0.196, 1.556, 0.019), flue(0.119, 1.556, 0.016), flue(0.11, 1.513, 0.014)],
@@ -403,9 +410,10 @@ loft("mat", [[(DX+x, y-0.576, z) for x, y in soft_rect(0.33, 0.16, 0.024)]
 for s in (-1, 1):
     piece("stripe", [(DX+0.128*s+u, v-0.576, 0.136) for u, v in soft_rect(0.013, 0.15, 0.004)],
           [tuple(range(8))], hexc(0xffda87))
-LX, LY = -0.47, -D/2-0.2
-parts.append(col(cyl(0.019, 0.64, (LX, LY, 0.32), v=8), wood(0x844c30, 2)))
-board((LX-0.041, LY, 0.585), (LX+0.121, LY, 0.585), 0.03, 0.03, 0x8c5131, caps=(True, True))
+LX, LY = -0.47, (-.703 if painted else -D/2-0.2)
+if not painted:
+    parts.append(col(cyl(0.019, 0.64, (LX, LY, 0.32), v=8), wood(0x844c30, 2)))
+    board((LX-0.041, LY, 0.585), (LX+0.121, LY, 0.585), 0.03, 0.03, 0x8c5131, caps=(True, True))
 for r, r2, z, h, tint in ((0.056, 0.045, 0.555, 0.034, 0x61393a), (0.041, 0.05, 0.489, 0.102, 0xffc45a),
                       (0.03, 0.049, 0.433, 0.028, 0x684038)):
     parts.append(col(cyl(r, h, (LX+0.082, LY, z), v=6, r2=r2),
@@ -457,6 +465,9 @@ for side in (-1, 1):
     board((DX+side*0.12,-0.642,0.875),(DX+side*0.05,-0.642,0.875),0.014,0.012,cedar,caps=(True,True))
     parts.append(col(ball(0.012,(DX+side*0.15,-0.655,1.091),1),hexc(0xffc56c)))
 parts.append(col(ball(0.032,(DX,-0.7,1.307),2),hexc(0xffb646)))
+if painted:
+    exec(open(__file__.rsplit("/", 1)[0] + "/mn_cabin.py").read())
+    sys.exit(0)
 house = ground_bake(parts, 0.39)
 for v in house.data.vertices:
     v.co.x *= 1.15

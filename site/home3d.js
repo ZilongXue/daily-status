@@ -162,16 +162,19 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     if (surf) for (let i = 0; i < color.count; i++) {
       if (color.getY(i) > color.getX(i) * 1.15 && color.getY(i) > color.getZ(i) * 1.45) surf.setX(i, SURF.leaf);
     }
-    const m = new THREE.Mesh(models.cabin, toon(0xffffff, { vertexColors: true }));
+    const map = models.cabin.userData.atlas;
+    const m = new THREE.Mesh(models.cabin, toon(0xffffff, map ? { map } : { vertexColors: true }));
+    m.name = map ? "mn_cabin_painted" : "mn_cabin";
     m.castShadow = m.receiveShadow = true;
     house.add(m);
     chimTop.position.y = 1.556;
-    lanternBulb.position.set(-0.388 * width, 0.49, 0.61);
+    lanternBulb.position.set(-0.388 * width, 0.49, map ? 0.703 : 0.61);
     lanternBulb.scale.setScalar(0.97);
     lanternGlow.position.copy(lanternBulb.position);
     lanternGlow.position.z += 0.05;
     const attic = new THREE.Mesh(new THREE.CircleGeometry(0.082, 20), winMat);
     panes.push(attic);
+    if (map) panes.push(lanternBulb);
     attic.position.set(-0.18 * width, 1.046, 0.658);
     attic.scale.x = width;
     house.add(attic);
@@ -205,7 +208,8 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     root.add(s);
     return s;
   });
-  const chimWorld = new THREE.Vector3(0.28 * width, chimTop.position.y + 0.04, -0.12).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
+  const painted = models?.cabin?.userData.atlas;
+  const chimWorld = new THREE.Vector3((painted ? 0.354 : 0.28) * width, chimTop.position.y + 0.04, painted ? 0.193 : -0.12).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
 
   // A timber stair follows the same climb corridor as the old ladder.
   // The nav ramp runs through the centres of the treads.
@@ -253,7 +257,7 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
       for (let k = i === 0 ? 1 : 0; k < n; k++) {
         const t = k / n, x = ax + (bx - ax) * t, z = az + (bz - az) * t;
         const ox = -(bz - az) / L, oz = (bx - ax) / L, side = si % 2 ? 1 : -1;
-        const r = 0.12 + ((si * 37) % 10) / 160;
+        const r = (z < -5 ? 0.182 : 0.13) + ((si * 37) % 10) / 160;
         let st;
         if (models && models.step_stone) { st = new THREE.Mesh(models.step_stone, stoneMat[si % 3]); st.scale.set(r, 0.1, r * 0.8); }
         else { st = mk(new THREE.CylinderGeometry(r, r * 1.06, 0.05, 12), stoneCols[si % 3], 0.012); st.scale.z = 0.8; }
@@ -268,6 +272,42 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
   lay(STONE_PATH, () => 0);
   const doorWorld = new THREE.Vector3(-0.18 * width, 0, 0.89).multiplyScalar(HOME.s).applyAxisAngle(new THREE.Vector3(0, 1, 0), HOME.rotY).add(house.position);
   lay([[LADDER.x, zTop - 0.05], [(LADDER.x + doorWorld.x) / 2, (zTop + doorWorld.z) / 2 - 0.05], [doorWorld.x, doorWorld.z]], (x, z) => heightAt(x, z), 0.3);
+
+  // Keep both the path and the farm approach open. All garden parts share one mesh.
+  const garden = [];
+  function plant(geo, x, y, z, tint) {
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    const c = new THREE.Color(tint), a = new Float32Array(g.attributes.position.count * 3);
+    for (let i = 0; i < a.length; i += 3) c.toArray(a, i);
+    g.setAttribute("color", new THREE.BufferAttribute(a, 3));
+    garden.push(g.translate(x, heightAt(x, z) + y, z));
+  }
+  for (const [x, z, count] of [[-3.92, -5.94, 7], [-2.048, -6.947, 2], [-0.534, -6.755, 4]]) {
+    const length = (count - 1) * 0.133;
+    for (const y of [0.1, 0.24]) plant(new THREE.BoxGeometry(length + 0.12, 0.046, 0.035), x + length/2, y, z, 0xb77443);
+    for (let i = 0; i < count; i++) {
+      const px = x + i * 0.133;
+      plant(new THREE.BoxGeometry(0.092, 0.33, 0.042), px, 0.15, z + 0.03, 0xffda9a);
+      plant(new THREE.ConeGeometry(0.065, 0.074, 4).rotateY(Math.PI/4).scale(1,1,0.46), px, 0.35, z + 0.03, 0xffedc9);
+    }
+    for (let i = 0; i < count + 1; i++) {
+      const px = x + i * length/count, pz = z + 0.158 + 0.061 * Math.cos(4*i);
+      const r = 0.125 + 0.048 * Math.cos(i*3);
+      plant(new THREE.SphereGeometry(r, 9, 6), px, r*.65, pz, [0x499b58,0x418742,0x72ba54][i%3]);
+      for (let j = 0; j < 3; j++) {
+        const a = i * 3.3 + j * 2.09;
+        const cx = px + Math.cos(a)*r*.66, cy = 1.38*r, cz = pz + Math.sin(a)*r*.6;
+        for (let k = 0; k < 5; k++) {
+          const b = k * 1.257;
+          plant(new THREE.IcosahedronGeometry(0.034), cx+Math.cos(b)*.039, cy+Math.sin(b)*.03, cz-Math.sin(b)*.023, [0xff677b,0xffecbf,0xffad44,0xff8eae][(i+j)%4]);
+        }
+        plant(new THREE.IcosahedronGeometry(.027), cx, cy+.017, cz+.018, 0xffd238);
+      }
+    }
+  }
+  const border = new THREE.Mesh(mergeGeometries(garden), toon(0xffffff, {vertexColors:true}));
+  border.castShadow = border.receiveShadow = true;
+  root.add(border);
 
   /* ---------------- 每帧：烟、夜灯 */
   let lit = 0, want = 0;
