@@ -2,10 +2,10 @@
 // 借用小岛的 renderer（scene3d.js 的 takeover），不另开一个 WebGL；所有逻辑按 1/120 秒固定步长算，掉帧也一样公平。
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { LOOKS } from "./fishlooks.js?v=80";
-import { buildFishV2 } from "./fishv2.js?v=80";
-import { swim } from "./fish3d.js?v=80";
-import * as SND from "./kingsound.js?v=80";
+import { LOOKS } from "./fishlooks.js?v=82";
+import { buildFishV2 } from "./fishv2.js?v=82";
+import { swim } from "./fish3d.js?v=82";
+import * as SND from "./kingsound.js?v=82";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
