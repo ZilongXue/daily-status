@@ -13,7 +13,7 @@ The second reads the existing cottage and shipping chest GLBs and builds `site/p
 
 ## Applying the library
 
-* Use `?mat=pbr` to enable it. The live `paint` binding from `look3d.js` remains null until both assets decode. Use optional calls so the original path still works.
+* On by default; `?mat=plain` (or the 🎨 button) switches it off per device. The live `paint` binding from `look3d.js` remains null until both assets decode. Use optional calls so the original path still works.
 * For untextured solids, use the existing vertex-color toon material. Call `paint?.board(geometry, seed)` before transforming a box. For soil or wet stones call `paint?.assign("soil", geometry)` or `paint?.assign("wet", geometry)`. Triplanar projections use world coordinates and suit stationary objects.
 * A textured mesh can use an authored `paintUV` attribute and a flat `surf` ID with `surfMaterial`. The ID is 10 plus the tile index listed in `paint3d.js`. IDs 26 through 36 select the variants below. UVs stay attached to moving objects. Use the same ID on all three corners of a triangle.
 * Preserve the attributes when merging geometry. The static and rigid batchers already do this. For manual merges, each input must have the same attributes. All paint variants share textures, lights and the existing tone mapping.

@@ -236,6 +236,14 @@ if (vSurf >= 10. || vSurf == 3.) {
     if (layer==10.) {
       base *= vec3(.91,.79,.72);
       float moisture=1.-smoothstep(.36,.51,t.a);
+      // Furrows run between rows of tulips on the low field.
+      if(vSurfP.z>3.9) {
+        vec2 offset=vSurfP.xz-vec2(-1.054,4.836);
+        float furrow=cos(dot(offset,vec2(-4.,33.43))+.46*t.r);
+        base*=.92+.16*furrow+.52*(t.r-.5);
+        pBump.z+=.17*sin(dot(offset,vec2(-4.,33.43)));
+        moisture=max(moisture,.52-.29*furrow);
+      }
       pRough=mix(.72,.25,moisture);
       pPolish=.82*moisture;
       // Small water films in the hollows of the bed catch the sky.
@@ -271,6 +279,11 @@ if (vSurf >= 10. || vSurf == 3.) {
           totalEmissiveRadiance += (.015+.093*grazing)*(.17+.83*wrap)*sqrt(base)*directionalLights[0].color*vec3(1.,.92,.42);
         }
       #endif
+    }
+    if(leaf){
+      float cap=smoothstep(.12,.67,pN.y+.34*(t.r-.5))*uFrost;
+      base=mix(base,vec3(.82,.91,1.)*(.83+.32*t.r),cap);
+      totalEmissiveRadiance*=1.-cap;
     }
     pBump = mat3(viewMatrix)*pBump;
   } else {
@@ -543,7 +556,6 @@ export const ground = `
     base *= mix(vec3(.51,.55,.78),vec3(1.09,1.04,.94),smoothstep(.04,.94,vWPos.y));
     base *= .35+.72*detail.a;
     surfBump=detail.rgb*1.21 + .51*(plane-n);
-    pRough=.89;
     // A broken turf overhang, following the farm bench and upper plateau.
     float farm=smoothstep(-5.73,-5.04,vWPos.z)*smoothstep(.76,1.19,vWPos.x);
     float lip=mix(1.5,1.12,farm)-vWPos.y;
@@ -570,20 +582,43 @@ export const ground = `
     green *= 1.-.52*vLawn.a;
     float verge = smoothstep(.214,.326,wear);
     vec3 lawn = mix(soil,green,verge);
+    // Sand stays visible under the mown edge. Wetness follows elevation
+    // above the real waterline, with lapping bands broken up by fine grain.
+    if(vWPos.y<-.03) {
+      vec2 sandUV=uv*1.91;
+      vec3 sand=textureGrad(uSurf,vec3(sandUV,3.),dx.xz*1.91,dy.xz*1.91).rgb;
+      float wave=tn(uv*1.25);
+      float damp=1.-smoothstep(.07,.32,vWPos.y+.85+.084*(wave-.52)+.036*grain);
+      float ripple=sin(dot(uv,vec2(3.3,23.)) + 6.*wave + 1.6*grain);
+      float sandK=1.-smoothstep(-.54,-.03,vWPos.y);
+      float speck=(sand.r-.5)*1.04+.47*(dirt.r-.5);
+      vec3 sandColor=vec3(.91,.724,.45)*mix(vec3(1.),vec3(.53,.519,.56),damp);
+      sandColor*=1.+speck+.091*ripple+.14*(wave-.5);
+      base=mix(base,sandColor,sandK);
+      surfBump.xz+=(sand.gb-.502)*1.8*sandK;
+      surfBump.z+=.091*ripple*sandK;
+    }
+    // Keep nearly the same average value when the last blades fade.
+    float distant=smoothstep(10.,17.8,length(vViewPosition));
+    // Taper tiny root shadows to the broad shade of the meadow. Keep
+    // full-strength occlusion under stones, the stairs and the house.
+    float roots=1.-smoothstep(.32,.59,field.r);
+    field.r*=1.-.74*distant*roots;
+    lawn*=1.+verge*distant*(.048+grain*.46);
     base = mix(base,lawn,vLawn.x);
     base *= 1.-field.r;
-    surfBump.xz = (mix(dirt.gb,grass.gb,verge)-.502)*1.25;
-    pRough = .9;
+    surfBump.xz += (mix(dirt.gb,grass.gb,verge)-.502)*1.25;
   }
-  finishPaint(base);
-  diffuseColor.rgb = base;
+  diffuseColor.rgb = base + vec3(.006,.006,.004);
 `;
 export function terrain(sh) {
   bindField(sh);
   sh.vertexShader =
     "attribute vec4 lawn; varying vec4 vLawn;\n" + sh.vertexShader.replace("vSnow = snowable;", "vSnow = snowable; vLawn=lawn;");
-  sh.fragmentShader = fieldShader + "varying vec4 vLawn;\n" + sh.fragmentShader;
-  illuminate(sh);
+  // Very rough ground needs only diffuse lighting and the existing
+  // weather reflections. Avoid the metal/coat BRDF on the whole island.
+  sh.uniforms.uPaint = paint;
+  sh.fragmentShader = fieldShader + "uniform highp sampler2DArray uPaint; varying vec4 vLawn;\n" + sh.fragmentShader;
   sh.fragmentShader = sh.fragmentShader.replace(
     "#include <opaque_fragment>",
     "outgoingLight=shadeGround(vWPos,outgoingLight,-vLawn.x*(1.-smoothstep(.186,.316,min(vLawn.y,vLawn.z))));\n#include <opaque_fragment>",

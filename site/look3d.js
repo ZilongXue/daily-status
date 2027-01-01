@@ -16,7 +16,15 @@ export const CLASSIC = (() => {
 })();
 
 const query = new URLSearchParams(location.search);
-export const PBR = !CLASSIC && !query.has("nomodels") && query.get("mat") === "pbr";
+// 新画面（材质库 + 草地 + 光影，paint3d.js / meadow3d.js）默认打开。操作栏的 🎨 按钮或 ?mat=plain 换回原画面，记在这台设备上；?mat=pbr 换回来
+const PLAIN = (() => {
+  const q = query.get("mat");
+  try {
+    if (q === "plain") localStorage.setItem("nest.mat", "plain"); else if (q) localStorage.removeItem("nest.mat");
+    return (q || localStorage.getItem("nest.mat")) === "plain";
+  } catch { return q === "plain"; }
+})();
+export const PBR = !CLASSIC && !PLAIN && !query.has("nomodels");
 export let paint = null;
 
 // 环境基调试验：?mood=seattle = 西雅图的夏天（蓝天白云、雪山、海湾薄雾、针叶林、雨后的湿地面）；不带参数时和原来完全一样

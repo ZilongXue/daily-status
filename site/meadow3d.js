@@ -6,6 +6,7 @@ const size = 1024,
   scale = size / 20;
 export const character = { value: new THREE.Vector3(50, 0, 50) };
 export const evening = { value: new THREE.Vector2() };
+let frost;
 const field = { value: null },
   clearance = { value: null },
   clock = { value: 0 };
@@ -59,6 +60,7 @@ export function actorLight(sh) {
 }
 
 export const fieldShader = `
+uniform float uFrost;
 uniform vec3 uActive;
 uniform sampler2D uField;
 uniform sampler2D uClear;
@@ -79,7 +81,7 @@ vec3 shadeGround(vec3 p, vec3 color, float blade) {
   vec3 shade=mix(vec3(.20,.37,.7),vec3(.21,.56,.96),uEvening.x);
   color*=mix(vec3(1.),vec3(.96,1.17,1.09),uEvening.x);
   float day=1.-uEvening.x-uEvening.y;
-  color*=mix(vec3(1.),shade,light.x*.96);
+  color*=mix(vec3(1.),shade,light.x*(.96-.48*uFrost));
   color+=day*light.x*vec3(.004,.027,.015);
   color*=1.+day*(1.-light.x)*vec3(.105,.034,-.036);
   color*=1.-.20*texture2D(uClear,uv).r;
@@ -101,6 +103,7 @@ vec3 turf(float k) {
 `;
 export function bindField(sh) {
   sh.uniforms.uField = field;
+  sh.uniforms.uFrost = frost;
   sh.uniforms.uActive = activeLamps;
   sh.uniforms.uEvening = evening;
   sh.uniforms.uActor = character;
@@ -147,6 +150,7 @@ export function placeDecor(groups) {
 }
 
 export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, rocks, ladder }) {
+  frost = snow;
   let seed = 493;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const t = (field.value = map(size, 4));
@@ -183,9 +187,9 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
   ])
     ao(x, z, 0.64, 0.34, 0.83, 0.36);
 
-  // Keep static instance buffers for each patch. Cull only their bounds,
-  // without sorting or uploading grass as the camera follows the player.
-  const plots = Array.from({ length: 10 }, () => ({ roots: [], shapes: [], box: new THREE.Box3() }));
+  // Group roots in metre-sized tiles once. The three blade counts share
+  // the same roots and the same prefix of the ten-blade fan.
+  const cells = new Map();
   const point = new THREE.Vector3();
   for (let z0 = -10.9; z0 < 6.2; z0 += 0.108)
     for (let x0 = -8.5; x0 < 8.5; x0 += 0.108) {
@@ -198,11 +202,19 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
       const patch = noise(x * 1.45 + 4, z * 1.45) * 0.65 + noise(x * 3, z * 3) * 0.35;
       const h = (0.39 + patch * patch * 1.75) * (0.73 + 0.57 * random());
       const a = random() * Math.PI * 2;
-      const { roots, shapes, box } = plots[Math.min(4, Math.floor((x + 8.5) / 3.4)) + (z < -3 ? 0 : 5)];
+      const key = Math.floor(x) + 32 * Math.floor(z);
+      if (!cells.has(key)) cells.set(key, { roots: [], shapes: [], box: new THREE.Box3() });
+      const { roots, shapes, box } = cells.get(key);
+      // Loose sprays on the strand. Use the existing sample to preserve
+      // the seed sequence everywhere inland.
+      const dune = clamp((-y + 0.12 * (noise(x * 3, z * 3) - 0.51)) / 0.34);
+      const sizeVariation = random(),
+        lean = random();
+      if (sizeVariation < dune * (1.28 - 0.44 * patch)) continue;
       box.expandByPoint(point.set(x, y, z));
-      roots.push(x, y - 0.012, z, h * trim);
-      shapes.push(Math.cos(a), Math.sin(a), 0.76 + 0.41 * random(), random());
-      ao(x, z, 0.123, 0.094, 0.34 * h, 0.08);
+      roots.push(x, y - 0.012, z, h * trim * (1 - 0.24 * dune + 0.28 * dune * lean));
+      shapes.push(Math.cos(a), Math.sin(a), 0.76 + 0.41 * sizeVariation, lean);
+      ao(x, z, 0.123, 0.094, 0.34 * h * (1 - dune), 0.08);
     }
   // Soft foliage shadows broken up into overlapping sprays of leaves.
   for (const [x, z, r] of [
@@ -270,6 +282,7 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
   // One opaque triangle per blade. Local bends and rotations differ within
   // the clump. Wind displaces tips only, leaving each base planted.
   const p = [],
+    edges = [],
     shades = [];
   for (let j = 0; j < 10; j++) {
     const a = j * 2.4,
@@ -282,17 +295,22 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
       v = -w * Math.cos(b);
     const h = 0.084 + random() * 0.079;
     p.push(x - u, 0, z - v, x + u, 0, z + v, x * 1.71, h, z * 1.71);
+    edges.push(-u, -v, j, u, v, j, 0, 0, j);
     shades.push(0, 0, 0.65 + 0.35 * random());
   }
+  const ranges = new THREE.Vector3();
   const mat = toon(0xffffff, { side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     bindField(sh);
     sh.uniforms.uSnow = snow;
+    sh.uniforms.uRanges = { value: ranges };
     sh.vertexShader =
       fieldShader +
       `
       attribute vec4 root, shape;
       attribute float tip;
+      attribute vec3 edge;
+      uniform vec3 uRanges;
       varying vec3 vGrass, vGround; varying float vGold;
       uniform float uSnow;
     ` +
@@ -303,16 +321,25 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
       vec4 f=texture2D(uField,uv);
       float keep=1.-texture2D(uClear,uv).r;
       float wind=sin(1.7*uBreeze+root.x*2.+root.z*1.4)+.44*cos(2.25*uBreeze+root.z*3.);
+      // Shrink outgoing blades independently, widen the survivors. Tiles
+      // change draw ranges only after the outgoing triangles have collapsed.
+      float d=length((modelViewMatrix*vec4(root.xyz,1.)).xyz);
+      vec3 fade=smoothstep(uRanges-vec3(2.2,2.5,3.2),uRanges,vec3(d));
+      float gone=edge.z<2.?fade.z:edge.z<4.?fade.y:fade.x;
+      float spread=1.+.55*fade.x+.39*fade.y;
       vec3 transformed=position;
-      transformed.xz=mat2(shape.x,shape.y,-shape.y,shape.x)*position.xz;
-      transformed.y*=root.w*keep;
+      transformed.xz+=edge.xy*(spread*(1.-gone)-1.);
+      transformed.y*=1.-gone;
+      transformed.xz=mat2(shape.x,shape.y,-shape.y,shape.x)*transformed.xz;
+      transformed.y*=root.w*keep*(1.-.31*uSnow);
       transformed.x+=transformed.y*(.18*wind+.09+.16*shape.w);
       transformed+=root.xyz;
       vGround=transformed;
       vGold=tip*(.5+.5*shape.w)*(1.-uSnow);
-      vec3 grass=turf(f.a);
+      vec3 grass=mix(turf(f.a),vec3(.67,.59,.15),.72*smoothstep(.07,.34,-root.y));
       grass=mix(grass*.65,grass*vec3(1.53,1.34,.82)+vec3(.076,.048,.015),tip);
-      vGrass=mix(grass*shape.z,vec3(.91,.96,1.),uSnow)*mix(1.-.83*f.r,1.,tip);
+      float tufts=smoothstep(.38,.85,tip)*smoothstep(.45,.79,shape.w);
+      vGrass=mix(grass*shape.z,vec3(.73,.85,1.),uSnow*(1.-.98*tufts))*mix(1.-(.83-.4*uSnow)*f.r,1.,tip);
     `,
       );
     sh.fragmentShader =
@@ -326,7 +353,7 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
         .replace("#include <color_fragment>", "diffuseColor.rgb=vGrass;")
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal=normalize(vNormal);");
   };
-  const updateLights = lanterns(env, toon, ao);
+  const updateLights = lanterns(env, toon, ao, snow);
   understory(env, toon, random, site, cut, heightAt, ao, snow);
   // Flat, mown flecks on the verge. Only tint is modified here. There are
   // no standing blades in the stone, path or furniture exclusions.
@@ -341,30 +368,77 @@ export function plant({ env, toon, snow, noise, site, cut, heightAt, stones, roc
       stamp(t, 3, x + 0.036 * Math.cos(dir), z - 0.036 * Math.sin(dir), 0.044, 0.021, clamp(k + b), 0.34, dir);
     }
   }
-  const frustum = new THREE.Frustum(),
-    matrix = new THREE.Matrix4();
-  for (const plot of plots) {
-    const { roots, shapes, box } = plot;
+  const tiles = Array.from(cells.values(), ({ box, roots, shapes }) => ({
+    box: box.expandByScalar(0.32),
+    roots: new Float32Array(roots),
+    shapes: new Float32Array(shapes),
+    batch: null,
+  }));
+  const floats = tiles.reduce((n, tile) => n + tile.roots.length, 0);
+  const batches = [10, 4, 2].map((blades) => {
     const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(p, 3));
-    g.setAttribute("tip", new THREE.Float32BufferAttribute(shades, 1));
-    g.setAttribute("root", new THREE.InstancedBufferAttribute(new Float32Array(roots), 4));
-    g.setAttribute("shape", new THREE.InstancedBufferAttribute(new Float32Array(shapes), 4));
-    g.instanceCount = roots.length / 4;
+    g.setAttribute("position", new THREE.Float32BufferAttribute(p.slice(0, 9 * blades), 3));
+    g.setAttribute("tip", new THREE.Float32BufferAttribute(shades.slice(0, 3 * blades), 1));
+    g.setAttribute("edge", new THREE.Float32BufferAttribute(edges.slice(0, 9 * blades), 3));
+    const buffer = () => new THREE.InstancedBufferAttribute(new Float32Array(floats), 4).setUsage(THREE.DynamicDrawUsage);
+    const root = buffer(),
+      shape = buffer();
+    g.setAttribute("root", root);
+    g.setAttribute("shape", shape);
+    g.instanceCount = 0;
     const mesh = new THREE.Mesh(g, mat);
-    mesh.frustumCulled = false;
+    mesh.frustumCulled = mesh.visible = false;
     mesh.receiveShadow = true;
     mesh.raycast = () => {};
     env.add(mesh);
-    box.expandByScalar(0.45);
-    plot.mesh = mesh;
-  }
-  const cull = (camera) => {
-    env.updateWorldMatrix(true, false);
+    return { mesh, root, shape, end: 0, dirty: false };
+  });
+  const frustum = new THREE.Frustum(),
+    matrix = new THREE.Matrix4();
+  const eye = new THREE.Vector3();
+  const cull = (camera, quality) => {
+    if (quality >= 3) ranges.set(0, 0, 11.5);
+    else if (quality === 2) ranges.set(0, 9.8, 14.4);
+    else ranges.set(11.4, 14.7, 17.9);
+    matrix.multiplyMatrices(camera.matrixWorldInverse, env.matrixWorld);
+    eye.setFromMatrixPosition(matrix.invert());
     frustum.setFromProjectionMatrix(
       matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(env.matrixWorld),
     );
-    for (const { mesh, box } of plots) mesh.visible = frustum.intersectsBox(box);
+    let changed = false;
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i],
+        d = tile.box.distanceToPoint(eye);
+      const next = d >= ranges.z || !frustum.intersectsBox(tile.box) ? null : batches[d < ranges.x ? 0 : d < ranges.y ? 1 : 2];
+      if (next === tile.batch) continue;
+      if (tile.batch) tile.batch.dirty = true;
+      if (next) next.dirty = true;
+      tile.batch = next;
+      changed = true;
+    }
+    if (!changed) return;
+    // Whole prebuilt buffers only. No per-root CPU work while moving.
+    for (const tile of tiles) {
+      const batch = tile.batch;
+      if (!batch?.dirty) continue;
+      batch.root.array.set(tile.roots, batch.end);
+      batch.shape.array.set(tile.shapes, batch.end);
+      batch.end += tile.roots.length;
+    }
+    for (const batch of batches) {
+      if (!batch.dirty) continue;
+      const { mesh, root, shape, end } = batch;
+      mesh.visible = end > 0;
+      mesh.geometry.instanceCount = end / 4;
+      if (end)
+        for (const attr of [root, shape]) {
+          attr.clearUpdateRanges();
+          attr.addUpdateRange(0, end);
+          attr.needsUpdate = true;
+        }
+      batch.end = 0;
+      batch.dirty = false;
+    }
   };
   return {
     cull,
@@ -483,6 +557,40 @@ function understory(env, toon, random, site, cut, heightAt, ao, snow) {
       }
     }
   }
+  // Scallops and low pebbles nestled into the slope just above the tide.
+  // Share the flower buffer and follow the terrain at each point on the rim.
+  for (const [cx, cz, tint] of [
+    [-3.71, 6.79, 0xffb48b],
+    [-2.58, 6.28, 0xffedd2],
+    [-1.66, 6.51, 0xffb0a0],
+    [-0.42, 6.39, 0xfff2dc],
+    [0.52, 6.58, 0xf69b79],
+    [2.47, 6.18, 0xffede0],
+    [3.72, 6.72, 0xffc087],
+    [4.46, 7.26, 0xffd5bd],
+  ]) {
+    for (let k = 0; k < 3 + Math.floor((2 * Math.abs(cx)) % 3); k++) {
+      const angle = random() * 6.28,
+        r = k === 0 ? 0.077 + 0.03 * random() : 0.019 + random() * 0.031;
+      const x = cx + (k ? 0.14 + 0.22 * random() : 0) * Math.cos(angle);
+      const z = cz + (k ? 0.14 + 0.18 * random() : 0) * Math.sin(angle);
+      const y = heightAt(x, z);
+      if (y < -0.807 || y > -0.24 || Math.abs(x - 0.246 * z) < 0.56) continue;
+      const shell = k === 0,
+        col = shell ? tint : k % 2 ? 0xd29968 : 0xaca29a;
+      const m = vertex(x, y + r * 0.56, z, col, 1.11);
+      const count = shell ? 14 : 7;
+      for (let j = 0; j <= count; j++) {
+        const a = angle + (j * 6.283185) / count;
+        const w = shell ? 0.92 + 0.46 * Math.cos(a - angle) : 1;
+        const u = x + w * r * Math.cos(a),
+          v = z + 0.69 * w * r * Math.sin(a);
+        vertex(u, heightAt(u, v) + 0.009 + (shell ? (j % 2) * 0.016 : 0), v, col, shell ? 0.78 + (j % 2) * 0.48 : 0.57);
+        if (j > 0) indices.push(m, m + j + 1, m + j);
+      }
+      ao(x + 0.27 * r, z - 0.09 * r, r * 1.76, r * 1.29, 0.68, 0.41);
+    }
+  }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
   geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -504,7 +612,10 @@ function understory(env, toon, random, site, cut, heightAt, ao, snow) {
       fieldShader +
       "uniform float uSnow; varying vec3 vPlant;\n" +
       sh.fragmentShader
-        .replace("#include <color_fragment>", "#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(1.),uSnow*.81);")
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.85,.94,1.),uSnow*.86);",
+        )
         .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>\n normal=normalize(vNormal);")
         .replace("#include <opaque_fragment>", "outgoingLight=shadeGround(vPlant,outgoingLight,0.);\n#include <opaque_fragment>");
   };
@@ -517,7 +628,7 @@ function understory(env, toon, random, site, cut, heightAt, ao, snow) {
 // Small copper garden lights. Revolve the profiles into one indexed mesh.
 // Their illumination lives in the same field as the meadow, so there is no
 // new point light loop on the other island materials.
-function lanterns(env, toon, ao) {
+function lanterns(env, toon, ao, snow) {
   const t = field.value;
   const p = [],
     c = [],
@@ -536,7 +647,7 @@ function lanterns(env, toon, ao) {
           const a = ((j + 0.5) * Math.PI) / 4;
           p.push(x + dx + r * Math.cos(a), base + y, z + dz + r * Math.sin(a));
           rgb.setHex(color || 0xe8b766).toArray(c, c.length);
-          glass.push(color ? 0 : 1);
+          glass.push(!color ? 1 : y >= 0.436 ? -1 : 0);
           if (last != null) {
             const k = (j + 1) % 8;
             idx.push(last + j, start + j, last + k, last + k, start + j, start + k);
@@ -604,17 +715,23 @@ function lanterns(env, toon, ao) {
   const mat = toon(0xffffff, { vertexColors: true, side: THREE.DoubleSide });
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uEvening = evening;
+    sh.uniforms.uSnow = snow;
     sh.vertexShader =
       "attribute float pane; varying float vLamp;\n" +
       sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vLamp=pane;");
     sh.fragmentShader =
-      "uniform vec2 uEvening; varying float vLamp;\n" +
-      sh.fragmentShader.replace(
-        "#include <opaque_fragment>",
-        `
-        outgoingLight+=vec3(1.,.41,.066)*(.055+1.71*uEvening.x+3.62*uEvening.y)*(.029+vLamp);
+      "uniform vec2 uEvening; uniform float uSnow; varying float vLamp;\n" +
+      sh.fragmentShader
+        .replace(
+          "#include <color_fragment>",
+          "#include <color_fragment>\n diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.88,.94,1.),uSnow*max(0.,-vLamp));",
+        )
+        .replace(
+          "#include <opaque_fragment>",
+          `
+        outgoingLight+=vec3(1.,.41,.066)*(.055+1.71*uEvening.x+3.62*uEvening.y)*(.029+max(0.,vLamp));
         #include <opaque_fragment>`,
-      );
+        );
   };
   const lamps = new THREE.Mesh(g, mat);
   lamps.receiveShadow = true;

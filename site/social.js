@@ -235,6 +235,7 @@
       if (pushState !== "unsupported") A.push(pushState === "on" ? `<button data-act="push-test">🔔 通知已开<small>点一下测试</small></button>` : `<button data-act="push">🔔 开启通知</button>`);
     }
     A.push(`<button data-act="mute" class="mini" title="声音">${store.get(MUTE_KEY) === "1" ? "🔇" : "🔈"}</button>`);
+    A.push(`<button data-act="mat">${store.get("nest.mat") === "plain" ? "🎨 换成新画面" : "🎨 换回原画面"}<small>手机卡就用原画面</small></button>`);
     $("#actions").innerHTML = A.join("");
     renderWallet();
 
@@ -515,6 +516,10 @@
     }
     const act = b.dataset.act;
     if (!act || posting) return;
+    if (act === "mat") {
+      try { if (store.get("nest.mat") === "plain") localStorage.removeItem("nest.mat"); else localStorage.setItem("nest.mat", "plain"); } catch {}
+      const u = new URL(location.href); u.searchParams.delete("mat"); location.replace(u); return;
+    }
     if (act === "mute") { store.set(MUTE_KEY, store.get(MUTE_KEY) === "1" ? "0" : "1"); render(); return; }
     if (act === "push") { enablePush(); return; }
 

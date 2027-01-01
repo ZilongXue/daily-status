@@ -212,7 +212,10 @@ vec3 surfBump = vec3( 0.0 );
   #endif
 `}
 }
-diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
+${library ? `float dust = uSnow * vSnow * smoothstep(-.50,-.09,vWPos.y);
+float track = 1.-smoothstep(.16,.34,min(vLawn.y,vLawn.z));
+diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.76,.865,1.)*(.96+.08*diffuseColor.g),dust*(.96-.29*track));` :
+"diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);"}`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
     library?.terrain(sh);
     if (MOOD) { // 湿地面：露土的小路积一点水洼，草地只是暗一些
       bindWet(sh);
@@ -246,7 +249,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const GRASS0 = new THREE.Color(0x9ad978), SNOWC = new THREE.Color(0xf3f7ff);
   const top = { material: { color: GRASS0.clone() } };
   const snowU = { value: 0 };
-  updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
+  if (!paint) updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
   const isl = buildMainIsland({ material: terrainMaterial(toon, snowU, paint) });
   const ground = isl.mesh;
   cullStrips(ground);
@@ -835,16 +838,17 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     fr = new THREE.Frustum();
   const cullBlades = meadow ? meadow.cull : modelGrass();
   let cullTulips;
-  function cullGrass(camera) {
+  function cullGrass(camera, quality) {
     camera.updateMatrixWorld();
     cullTulips(camera);
     camera.getWorldPosition(camP);
     if (!CLASSIC) {
       // Keep the fog beyond the player, including when the camera pulls back.
-      scene.fog.near = meadow ? Math.max(9.4, camP.length() - 2) : Math.max(12 * K, camP.length() + 4 * K);
-      scene.fog.far = scene.fog.near + (meadow ? 31 : 28 * K);
+      const dist = camP.length();
+      scene.fog.near = meadow ? Math.max(9.6, 1.26 * dist - 2.4) : Math.max(12 * K, dist + 4 * K);
+      scene.fog.far = scene.fog.near + (meadow ? 55 : 28 * K);
     }
-    cullBlades(camera);
+    cullBlades(camera, quality);
   }
 
   function modelGrass() {
@@ -984,7 +988,9 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   // 花田：一小块翻过的土，四排郁金香（一排一个颜色），旁边一块小木牌。茎和花各一个 InstancedMesh。
   {
     const f = new THREE.Group();
-    const soil = new THREE.Mesh(new THREE.CircleGeometry(1, 28), toon(0xb98e63));
+    const soilGeo = new THREE.CircleGeometry(1, 28);
+    paint?.assign("soil", soilGeo);
+    const soil = new THREE.Mesh(soilGeo, paint ? toon(0x98613d, { vertexColors: true }) : toon(0xb98e63));
     soil.rotation.x = -Math.PI / 2; soil.scale.set(FIELD.w / 2 + 0.12, FIELD.d / 2 + 0.12, 1); soil.position.y = 0.006;
     soil.receiveShadow = true;
     f.add(soil);

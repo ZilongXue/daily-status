@@ -657,7 +657,7 @@ async function buildIsleDecor(id) {
   return (await import("./volcano3d.js?v=80")).buildTikiDecor(id, { toon, outlined });
 }
 const REVIVE = new Set(["greenhouse", "workshop", "lighthouse", "stone_bridge", "cafe_site", "cafe"]); // v29 小岛复兴 / 咖啡馆
-const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, getPet: () => pet, extra: {
+const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, snowU: paint && W.snowU, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id) || !!ISLE_DECOR[id] || REVIVE.has(id),
   build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=80")).buildReviveDecor(id, { toon, outlined })
     : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=80")).buildGachaDecor(id, { toon, outlined })),
@@ -1395,10 +1395,20 @@ const QUALITY = [
 ];
 // 画主岛（v71）：开着泛光就先画进贴图再合成，最低档 / 像素模式 / ?nobloom 直接画到屏幕，颜色一样只是没有光晕
 const bloom = CLASSIC || params.has("nobloom") ? null : createBloom(renderer);
+// Use the actual render camera for overview, photos and normal play.
+if (paint) scene.onBeforeRender = (r, sc, cam) => {
+  W.cull(cam, quality);
+  syncFlowers(cam);
+};
 function drawMain(sc = scene, cam = camera) {
   lookSet.set(false);
-  if (paint) paint.mainView.value = sc === scene;
-  if (sc === scene) { if (pet && paint) paint.character.value.copy(pet.root.position); W.cull(cam); syncFlowers(cam); }
+  if (paint) {
+    paint.mainView.value = sc === scene;
+    if (sc === scene && pet) paint.character.value.copy(pet.root.position);
+  } else if (sc === scene) {
+    W.cull(cam);
+    syncFlowers(cam);
+  }
   const b = SKY[skyKind].bloom;
   if (bloom && b && QUALITY[quality].bloom && !pixelMode) bloom.render(sc, cam, b[0], b[1]);
   else renderer.render(sc, cam);
