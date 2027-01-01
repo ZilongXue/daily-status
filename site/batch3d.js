@@ -8,6 +8,7 @@
 // 原物件不删：材质换成一个"不画"的材质，点击检测（raycast）照常能点到，代码里对它的引用也不会坏。
 // 标了 userData.dynamic 的物件（和它的子孙）一律跳过。
 import * as THREE from "three";
+import { cullStrips } from "./static3d.js?v=77";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { SURF_OBC, surfMaterial } from "./look3d.js?v=77";
 
@@ -95,6 +96,7 @@ export function createBatcher(root, { enabled = true } = {}) {
       mesh.raycast = () => {};
       mesh.matrixAutoUpdate = false;
       mesh.userData.batched = true;
+      if (map === groups && g.index.count > 30000) cullStrips(mesh);
       root.add(mesh);
       merged.push(mesh);
     }

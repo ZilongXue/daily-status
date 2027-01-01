@@ -386,15 +386,15 @@ const flowerMeshes = [
   flowers.add(im);
   return { im, list };
 });
-const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
+
 function syncFlowers() {
   flowerRig.updateMatrixWorld(true);
   for (const { im, list } of flowerMeshes) {
-    list.forEach((o, i) => {
-      let vis = true;
-      for (let p = o; p; p = p.parent) if (!p.visible) { vis = false; break; }
-      im.setMatrixAt(i, vis ? o.matrixWorld : ZERO);
-    });
+    // Only buds switch visibility. Keep petal slots aligned with instanceColor.
+    let count = 0;
+    for (const o of list) if (o.visible) im.setMatrixAt(count++, o.matrixWorld);
+    im.count = count;
+    im.visible = count > 0;
     im.instanceMatrix.needsUpdate = true;
   }
 }
@@ -1348,7 +1348,7 @@ function loop(now) {
     oldLight.hemi.intensity = SKY_OLD[skyKind].hemi[2] * (hemi.intensity / lightBase.hemi); oldLight.sun.intensity = SKY_OLD[skyKind].sun[1] * (sun.intensity / lightBase.sun); // 台风压暗照样跟着走
     oldLight.fog.color.copy(scene.fog.color);
     const old = CLASSIC, S = old ? oldLight : { hemi, sun, fill, fog: scene.fog };
-    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, shadow: QUALITY[quality].shadow, shadowK: sun.shadow.intensity, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
+    isleNow.syncLights({ hemi: S.hemi, sun: S.sun, fill: S.fill, fog: S.fog, quality, shadow: QUALITY[quality].shadow, shadowK: sun.shadow.intensity, night: skyKind === "night" ? 1 : skyKind === "dusk" ? 0.4 : 0 });
     camera.updateMatrixWorld();
     drawMain(isleNow.scene);
   } else drawMain();
