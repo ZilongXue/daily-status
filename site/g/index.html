@@ -25,7 +25,7 @@ body.flat { background: #14143a url(bg.webp) center 30% / cover no-repeat; }
 body[data-s="open"] #veil { opacity: 1; }
 #flash { position: fixed; inset: 0; background: #fff; opacity: 0; pointer-events: none; z-index: 5; }
 #flash.on { animation: fl .55s ease-out; } @keyframes fl { 0% { opacity: .95; } 100% { opacity: 0; } }
-body::after { content: ""; position: fixed; inset: 0; z-index: 8; background: #fff3dc; opacity: 0; pointer-events: none; transition: opacity .85s ease-in; } body.leave::after { opacity: 1; }
+body::after { content: ""; position: fixed; inset: 0; z-index: 8; background: #fff6ec; opacity: 0; pointer-events: none; transition: opacity .9s ease-in; } body.leave::after { opacity: 1; }
 #load { position: fixed; inset: 0; display: grid; place-items: center; transition: opacity .5s; pointer-events: none; color: var(--gold); }
 #load svg { width: 54px; animation: paw 1.3s ease-in-out infinite; } body:not(.loading) #load { opacity: 0; }
 @keyframes paw { 0%, 100% { transform: scale(.86) rotate(-8deg); opacity: .5; } 50% { transform: scale(1) rotate(6deg); opacity: 1; } }
@@ -93,6 +93,6 @@ body::after { content: ""; position: fixed; inset: 0; z-index: 8; background: #f
 <main id="ui"></main>
 <button id="mute" type="button" aria-label="关掉声音" hidden></button>
 <script>window.G={bin:"a.bin?v=ec0a637f",models:"?v=780e355d"}</script>
-<script defer src="g.js?v=6b65e958"></script>
+<script defer src="g.js?v=7a89ae07"></script>
 </body>
 </html>

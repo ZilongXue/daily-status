@@ -15,7 +15,7 @@ const chars = (s) => window.Intl && Intl.Segmenter ? [...new Intl.Segmenter("zh"
 let S = null, lastBeat = "open", lastPad = {}, pendingLanterns = 0;
 const wide = () => innerWidth > innerHeight && innerWidth >= 700;
 const stage = {
-  beat(n) { lastBeat = n; if (S) S.beat(n); }, pad(n) { lastPad = n; if (S) S.pad(padOf(n)); },
+  beat(n, o) { lastBeat = n; if (S) S.beat(n, o); }, pad(n) { lastPad = n; if (S) S.pad(padOf(n)); },
   lantern(settled) { if (S) S.lantern(settled); else pendingLanterns++; }, loud() { S && S.loud(); }, quietMini() { S && S.quietMini(); }, tap(x, y) { return S ? S.tap(x, y) : null; },
 };
 const padOf = (n) => { const w = wide(), sheet = w ? { r: Math.min(0.48, (Math.min(innerWidth * 0.44, 560) + innerWidth * 0.04) / innerWidth) } : null;
@@ -102,7 +102,7 @@ function list() {
 }
 /* ------------------------------------------------ 05 组队 */
 function ending() {
-  const e = X.end, n = el('<section><div class="win" role="dialog"><h2></h2><p></p><p></p><button class="btn" type="button"></button><button class="no" type="button" aria-disabled="true"></button></div></section>'), p = n.querySelectorAll("p");
+  warm(); const e = X.end, n = el('<section><div class="win" role="dialog"><h2></h2><p></p><p></p><button class="btn" type="button"></button><button class="no" type="button" aria-disabled="true"></button></div></section>'), p = n.querySelectorAll("p");
   txt($("h2", n), e.en); txt(p[0], e.lines[0]); txt(p[1], e.lines[1]); txt($(".btn", n), e.yes).addEventListener("click", success, { once: true });
   const no = txt($(".no", n), e.no); no.addEventListener("click", () => { no.classList.remove("shake"); void no.offsetWidth; no.classList.add("shake"); sound.cue("no"); });
   stage.beat("end"); show("end", n); hot(n);
@@ -110,7 +110,7 @@ function ending() {
 function success(quick) {
   const e = X.end, n = el('<section><h2></h2><p class="l1"></p><div class="lines late"><p></p><p></p></div><div class="row late"><button class="btn" type="button"></button><button class="ghost" type="button"></button></div></section>'), ps = n.querySelectorAll(".lines p"), late = n.querySelectorAll(".late");
   txt($("h2", n), e.ok); txt($(".l1", n), e.okLine); txt(ps[0], e.last[0]); txt(ps[1], e.last[1]); late[1].inert = true;
-  txt($(".btn", n), X.ui.home).addEventListener("click", () => { if (eggSeen) leave(); else egg(true); }); txt($(".ghost", n), X.ui.again).addEventListener("click", () => location.reload());
+  txt($(".btn", n), X.ui.home).addEventListener("click", () => egg(true)); txt($(".ghost", n), X.ui.again).addEventListener("click", () => location.reload());
   stage.beat(quick === true ? "cozy" : "yes"); quick === true || sound.cue("open"); sound.cue("full"); show("ok", n); hot(n);
   setTimeout(() => late[0].classList.add("on"), quick === true ? 300 : REDUCED ? 1500 : 5200); setTimeout(() => { late[1].classList.add("on"); late[1].inert = false; if (eggSeen) stage.quietMini(); }, quick === true ? 600 : REDUCED ? 2500 : 8000);
 }
@@ -119,13 +119,27 @@ function hot(n) { if (S || !body.classList.contains("flat")) return; const b = e
 let dn = null; document.addEventListener("pointerdown", (e) => { dn = [e.clientX, e.clientY]; });
 document.addEventListener("pointerup", (e) => { if (!/^(list|end|ok)$/.test(body.dataset.s) || (e.target.closest && e.target.closest("button, .sheet, .win, form")) || !dn || Math.hypot(e.clientX - dn[0], e.clientY - dn[1]) > 14) return; const w = stage.tap(e.clientX, e.clientY); if (w === "globe") egg(); else if (w) sound.cue("pop"); });
 // home：点「回小岛」时还没看过，就先完整放一遍，放完自己接着回
-function leave() { body.classList.add("leave"); setTimeout(() => { location.href = "../"; }, 900); }
-addEventListener("pageshow", () => body.classList.remove("leave"));
+// 转场：镜头冲进玻璃球，里面天亮，亮到和小岛页面同一个底色再换页；小岛页面看到 nest.in 这个记号，就从同一个底色里用玻璃球把画面展开
+let leaving = false;
+function leave() {
+  if (leaving) return; leaving = true; const go = () => { body.classList.add("leave"); setTimeout(() => { try { sessionStorage.setItem("nest.in", Date.now()); } catch (e) { /* 没有就普通打开 */ } location.href = "../"; }, 950); };
+  cur && cur.classList.remove("in"); if (!S || REDUCED) { go(); return; } stage.pad("none"); let went = false; const once = () => { if (!went) { went = true; go(); } };
+  stage.beat("dive", { hit() { const f = $("#flash"); f.classList.remove("on"); void f.offsetWidth; f.classList.add("on"); }, done: once }); setTimeout(once, 9000);
+}
+addEventListener("pageshow", (e) => { if (!e.persisted) return; leaving = false; body.classList.remove("leave"); again(); });
+// 快回去了：先在后台把小岛页面要用的文件取好，换页时就不用等
+let warmed = false;
+async function warm() {
+  if (warmed || (navigator.connection && navigator.connection.saveData)) return; warmed = true; const seen = new Set(), q = [], root = new URL("../", location.href), add = (u) => { const a = new URL(u, root); if (a.origin === root.origin && !seen.has(a.href)) { seen.add(a.href); q.push(a.href); } };
+  try { const h = await (await fetch(root.href)).text(); for (const m of h.matchAll(/(?:src|href)="([^"#]+\.(?:js|css)\?v=\d+)"/g)) add(m[1]); add("vendor/three.module.min.js"); } catch (e) { return; }
+  const one = async () => { while (q.length) { const u = q.shift(); try { const r = await fetch(u); if (!/\.js/.test(u) || /vendor/.test(u)) { await r.arrayBuffer(); continue; } const s = await r.text(); for (const m of s.matchAll(/from "(\.\/[\w-]+\.js\?v=\d+)"/g)) add(m[1]); if (/three\/addons/.test(s)) for (const m of s.matchAll(/from "three\/addons\/([^"]+)"/g)) add("vendor/addons/" + m[1]); if (/\/models3d\.js/.test(u)) { const v = new URL(u).search; for (const m of ((/const NAMES = \[([^\]]+)\]/.exec(s) || [])[1] || "").matchAll(/"(\w+)"/g)) add(`models/${m[1]}.glb${v}`); } } catch (e) { /* 取不到就算了，换页时再取 */ } } };
+  await Promise.all([one(), one(), one()]); window.WARM = seen.size;
+}
 function egg(home) {
-  if (body.dataset.s === "egg") return; home = home === true; eggSeen = true; stage.quietMini(); const back = body.dataset.s, n = el('<section><button class="hit" type="button"></button></section>'); $(".hit", n).setAttribute("aria-label", X.ui.next); X.egg.forEach((s) => n.append(txt(document.createElement("p"), s)));
-  const ps = [...n.querySelectorAll("p")]; let k = 0, done = false; const tick = () => { if (k < ps.length) ps[k++].classList.add("on"); else if (!done) { done = true; if (home) { clearInterval(t); setTimeout(leave, 1400); } } }, t0 = setTimeout(() => { tick(); t = setInterval(tick, 2300); }, REDUCED ? 400 : 2400); let t = 0;
+  if (body.dataset.s === "egg") return; home = home === true; const brief = home && eggSeen; eggSeen = true; stage.quietMini(); const back = body.dataset.s, n = el('<section><button class="hit" type="button"></button></section>'); $(".hit", n).setAttribute("aria-label", X.ui.next); X.egg.forEach((s) => n.append(txt(document.createElement("p"), s)));
+  const ps = [...n.querySelectorAll("p")]; let k = 0, done = false; const tick = () => { if (k < ps.length) ps[k++].classList.add("on"); else if (!done) { done = true; if (home) { clearInterval(t); setTimeout(leave, 1600); } } }, t0 = setTimeout(() => { tick(); t = setInterval(tick, 2300); }, REDUCED ? 400 : 2400); let t = 0;
   $(".hit", n).addEventListener("click", () => { if (!done) { if (k) tick(); return; } if (home) return; clearTimeout(t0); clearInterval(t); stage.beat("eggOut"); sound.cue("full"); ({ list, end: ending, ok: again }[back] || list)(); });
-  stage.beat("egg"); show("egg", n);
+  stage.beat("egg"); show("egg", n); if (brief) { clearTimeout(t0); k = ps.length; done = true; setTimeout(leave, S && !REDUCED ? 2700 : 300); }
 }
 function again() { success(true); }
 if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) window.GO = { letter, list, ending, success, egg }; // 本地调试直接跳页

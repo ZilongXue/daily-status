@@ -9,3 +9,7 @@
 - 模型是 `site/models/` 的副本（`site/g/models/`），以后主游戏换模型不影响这一页。
 - 打成一个普通脚本、不用 importmap，照顾 QQ / 微信自带的浏览器；没有 WebGL2 时退回静态背景图 `bg.webp`，流程照样能走完。`?flat` 可以强制看这个版本。
 - 字体：霞鹜文楷、ZCOOL KuaiLe、Grand Hotel，都是 SIL OFL 1.1。
+
+## 回小岛的转场
+
+点「回小岛」→ 放玻璃球（没看过就完整放）→ 镜头冲进玻璃球、天亮 → 铺满 `#fff6ec` 后换页。换页前在 sessionStorage 写 `nest.in`，`site/index.html` 开头的小脚本看到它才会铺同一个底色、再从玻璃球里展开；平时打开不执行。换页要用的文件在组队那一页就开始后台预取。
