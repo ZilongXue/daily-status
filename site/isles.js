@@ -7,12 +7,12 @@
 //   场景模块没加载成功时退回到天边模型放大（farLand）。
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
-import { buildFarIsland } from "./events3d.js?v=75";
-import { buildNav } from "./navgrid.js?v=75";
-import { ISLES } from "./lifedata.js?v=75";
-import { buildFish, disposeBuilt } from "./fishgen3d.js?v=75";
-import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=75";
-import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=75";
+import { buildFarIsland } from "./events3d.js?v=76";
+import { buildNav } from "./navgrid.js?v=76";
+import { ISLES } from "./lifedata.js?v=76";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=76";
+import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=76";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=76";
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）

@@ -9,7 +9,7 @@
 // 标了 userData.dynamic 的物件（和它的子孙）一律跳过。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SURF_OBC, surfMaterial } from "./look3d.js?v=75";
+import { SURF_OBC, surfMaterial } from "./look3d.js?v=76";
 
 const HIDDEN = new THREE.MeshBasicMaterial({ visible: false });
 const DEFAULT_OBC = THREE.Material.prototype.onBeforeCompile;
