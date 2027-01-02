@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { illuminate, evening } from "./paint3d.js?v=84";
+import { illuminate, evening } from "./paint3d.js?v=85";
 
 const clamp = (x) => Math.max(0, Math.min(1, x));
 function smooth(a, b, x) {

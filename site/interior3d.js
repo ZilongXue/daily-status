@@ -3,10 +3,10 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=84";
-import { paint } from "./look3d.js?v=84";
+import { glowSprite } from "./home3d.js?v=85";
+import { paint } from "./look3d.js?v=85";
 // The room is imported on entry, after the shared look has loaded.
-const cottage = paint && (await import("./interior_paint3d.js?v=84").catch(() => null))?.cottage;
+const cottage = paint && (await import("./interior_paint3d.js?v=85").catch(() => null))?.cottage;
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
