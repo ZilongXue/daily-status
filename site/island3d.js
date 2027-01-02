@@ -1,5 +1,5 @@
-import { paint } from "./look3d.js?v=84";
-import { HOME } from "./scale3d.js?v=84";
+import { paint } from "./look3d.js?v=86";
+import { HOME } from "./scale3d.js?v=86";
 // The valley floor doubles as the level building area. Elevations in world units.
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
