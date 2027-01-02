@@ -296,6 +296,8 @@ void main(){
   c+=up*vec3(1.,.49,.13)*(night+.57*dusk)*(.28*pool(lamp-vec2(0.,.55),vec2(.55,1.33))+
     pool(lamp-vec2(0.,.77),vec2(.21,1.19))*(.17+.8*smoothstep(-.13,.31,chop.y+.4*w.y)));
   c=mix(c,vec3(.58,.79,.92)*c+.068,rain*.72+.17*uSnow);
+  c=mix(c,dot(c,vec3(.3,.56,.14))*vec3(.84,1.,1.13)+.03,.55*uSnow); // 雪天的海：阴沉沉的灰蓝，远处化进雪里
+  c=mix(c,uFar,.62*uSnow*smoothstep(9.,30.,r));
   #ifdef SEATTLE
     c=mix(c,vec3(.46,.72,.82),.12-.07*night);
   #endif

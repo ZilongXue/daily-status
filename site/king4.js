@@ -1,9 +1,9 @@
 // 鱼王第四章「火烧云：给王鞠躬」（v92）。平时钓鱼那根绿条的进阶版：同样是按住往上、松开往下，
 // 但是线会发烫（一直按着不放，绿条就缩、就变红）；它换气时是收线的好机会；它一跃出水面，就要往下划，低头让线。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=96";
-import { V, clamp, lerp, ss, pick, fin, rnd, rockGeo, ribbon, createStage, ICON, J, damp, FIX } from "./kingstage.js?v=96";
-import * as SND from "./kingsound.js?v=96";
+import { LOOKS } from "./fishlooks.js?v=98";
+import { V, clamp, lerp, ss, pick, fin, rnd, rockGeo, ribbon, createStage, ICON, J, damp, FIX } from "./kingstage.js?v=98";
+import * as SND from "./kingsound.js?v=98";
 
 export const HUOSHAO = { ...LOOKS.arapaima,
   body: { H: 0.155, D: 0.145, W: 0.13, tp: 0.48, ped: 0.5, head: 0.58, nose: 0.13, tailE: 0.7 },

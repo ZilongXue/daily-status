@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=96";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=98";
 
-const V = "?v=96";
+const V = "?v=98";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -244,7 +244,7 @@ export async function createExtras(ctx) {
   const far = W.far;
   let mainW = null, farW = null, lights = null, rainbow = null, label = null;
   if (WX) {
-    mainW = WX.createWeather({ parent: world, center: new THREE.Vector3(0, 0, -0.6 * ISLE_K), radius: 6.5 * ISLE_K, top: 8.5, seaY: W.SEA_Y, toon, landR: 4.2 * ISLE_K });
+    mainW = WX.createWeather({ parent: world, center: new THREE.Vector3(0, 0, -0.6 * ISLE_K), radius: 6.5 * ISLE_K, top: 8.5, seaY: W.SEA_Y, toon, landR: 4.2 * ISLE_K, flakes: false });
     farW = WX.createWeather({ parent: world, center: far.center.clone(), radius: 3.2, top: 3.4 + far.topY, seaY: W.SEA_Y, toon, landR: 2.6, flashLight: false });
     lights = WX.buildCityLights({ count: 16, radius: 2.2, toon });
     lights.root.position.set(far.center.x, far.topY + 0.02, far.center.z);
@@ -335,5 +335,6 @@ export async function createExtras(ctx) {
     gachaHas: (id) => !!(G && G.GACHA_DECOR && G.GACHA_DECOR[id]),
     buildGachaDecor: (id) => G.buildGachaDecor(id, mctx),
     busy: () => !!spinning,
+    snowing: () => !!mainW && mainW.kind === "snow",
   };
 }
