@@ -1,4 +1,4 @@
-/* 鱼王「鱼传尺素」（v87）：对决里的文字和按钮、信匣、剧情对话。kings.js 用到时才加载 */
+/* 鱼王「鱼传尺素」（v92）：对决里的文字和按钮、信匣、剧情对话。kings.js 用到时才加载 */
 @font-face { font-family: "King Kai"; src: url("vendor/king-wenkai.woff2") format("woff2"); font-display: swap; }
 .kg { --ink: #4b3a36; --rose: #e8648c; --paper: #fffaf0; --line: #ecd9c0; font-family: "King Kai", "Kaiti SC", "STKaiti", "KaiTi", serif; color: var(--ink); -webkit-user-select: none; user-select: none; }
 .kg button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }

@@ -9,7 +9,7 @@
 // 枯萎：作物用 morph target 做“蔫了”的姿势（低头、叶子耷拉、往一边歪），颜色也变灰黄，
 //       所以 setWilted 不增加网格数，切换时可以平滑过渡（需要每帧调用 root.userData.anim(t)）。
 import * as THREE from "three";
-import { paint } from "./look3d.js?v=87";
+import { paint } from "./look3d.js?v=92";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
 /* ---------------------------------------------------------------- catalog */
