@@ -92,7 +92,9 @@ const CACHE = "nest-v1";
 const FRESH = /(\/|index\.html|data\.enc\.json|config\.js|manifest\.webmanifest)$/;
 async function networkFirst(req) {
   const c = await caches.open(CACHE);
-  try { const r = await fetch(req); if (r.ok) c.put(req, r.clone()); return r; }
+  // v89：打开页面时一定问一声服务器有没有新的（没变是 304）。以前会用浏览器自己存的那份，发布后 10 分钟内打开还是旧版
+  const ask = req.mode === "navigate" ? fetch(req, { cache: "no-cache" }).catch(() => fetch(req)) : fetch(req);
+  try { const r = await ask; if (r.ok) c.put(req, r.clone()); return r; }
   catch (e) { const hit = await c.match(req, { ignoreSearch: req.mode === "navigate" }); if (hit) return hit; throw e; }
 }
 // v37：以前每次打开都在后台把 50 个文件全部重新请求一遍（手机刚打开时和 API 抢网络）。
@@ -125,7 +127,7 @@ self.addEventListener("fetch", (ev) => {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.endsWith("/sw.js")) return;
+  if (url.pathname.endsWith("/sw.js") || req.cache === "no-store") return; // no-store：查新版本（update.js）和拉数据，都只要最新的，不存
   if (req.mode === "navigate" || FRESH.test(url.pathname)) { ev.respondWith(networkFirst(req)); return; }
   ev.respondWith(staleWhileRevalidate(req, ev));
 });
