@@ -31,6 +31,11 @@ async function loadTexturedModel(loader, url) {
 export async function loadModels(names, v = "") {
   const L = new GLTFLoader(), out = {};
   await Promise.all(names.map(async (n) => {
+    if (n === "woodland") {
+      const { scene } = await L.loadAsync(`models/${n}.glb${v}`);
+      out[n] = Object.fromEntries(scene.children.map(o => [o.name, o]));
+      return;
+    }
     if (n === "vo3_fronds" || n === "vo3_bar") {
       try {
         const map = await new THREE.TextureLoader().loadAsync(`models/${n}.webp${v}`);
@@ -86,7 +91,7 @@ export async function loadModels(names, v = "") {
     // 一律先展开成 3 通道浮点再烘进世界矩阵（合批时顶点色直接和材质色相乘）
     for (const k of ["position", "normal", "color"]) {
       const c = geo.attributes[k]; if (!c) continue;
-      if ((n === "boat" || n.startsWith("revive_")) && k === "color") {
+      if ((n === "boat" || n.startsWith("revive_") || n.startsWith("toys/")) && k === "color") {
         const ids = Uint8Array.from({ length: c.count }, (_, i) => Math.round(c.getW(i) * 255));
         geo.setAttribute("_part", new THREE.BufferAttribute(ids, 1));
       }

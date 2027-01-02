@@ -1,15 +1,16 @@
-import { cullStrips } from "./static3d.js?v=98";
-import { TREE, nearHome } from "./scale3d.js?v=98";
+import { snowCaps } from "./snowcaps3d.js?v=99";
+import { cullStrips } from "./static3d.js?v=99";
+import { TREE, nearHome } from "./scale3d.js?v=99";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=98";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=99";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=98";
-import { cloudGeometry } from "./weather3d.js?v=98";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=98";
-import { CLASSIC, paint, lagoon, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=98";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=99";
+import { cloudGeometry } from "./weather3d.js?v=99";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=99";
+import { CLASSIC, paint, lagoon, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=99";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -239,6 +240,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const updaters = [];
   const mk = (geo, color, line = 0.03, extra) => outlined(new THREE.Mesh(geo, toon(color, extra)), line);
   // v41：Blender 模型（顶点色里已经烘焙了暗部）。材质色 = 白，合批时和顶点色相乘
+  const trees = [];
   const modelMat = models ? toon(0xffffff, { vertexColors: true }) : null;
   const model = (name, cast = true) => { const m = new THREE.Mesh(models[name], modelMat); m.castShadow = cast; m.receiveShadow = true; return m; };
   const ROCKS = ["rock_a", "rock_b", "rock_c"];
@@ -525,6 +527,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       [-7.35,-4.1,.38],[-6.13,-6.45,.56],[-5.41,-6.6,.33]
     ]) {
       const m = model("sk2_azalea");
+      if (paint) trees.push(m);
       m.position.set(x,mainHeight(x,z)-r*0.16,z);
       m.scale.set(r*1.13,r,r); m.rotation.y=x*3.1;
       env.add(m);
@@ -684,6 +687,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   };
   // 树放好位置以后，把它的树冠团换算到 env 坐标，铺叶片
   const leafify = (t) => {
+    if (paint && models) trees.push(t);
     if (!t.userData.clusters) return;
     t.updateWorldMatrix(true, false); env.updateWorldMatrix(true, false);
     const inv = new THREE.Matrix4().copy(env.matrixWorld).invert(), m = new THREE.Matrix4().multiplyMatrices(inv, t.matrixWorld);
@@ -739,6 +743,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   /* ------------------------------------------------------------ 高台上的小木屋 + 木梯 + 踏脚石（home3d.js） */
   const home = buildHome({ toon, outlined, heightAt: mainHeight, tag, models });
   env.add(home.root);
+  const caps = paint && models?.cabin?.userData.atlas ? snowCaps(world, home.roofSupports, snowU, paint.evening) : null;
+  if (caps) updaters.push(caps.update);
   updaters.push((t, dt) => home.update(t, dt));
 
   /* ------------------------------------------------------------ 码头 */
@@ -1576,6 +1582,39 @@ ${MOOD ? `
 
   // 对面那座岛 = 对方的城市（extras3d 往上面加天气、灯、标牌）
   const farInfo = { group: far, center: new THREE.Vector3(4 * K, 0, -15.5 * K), topY: far.userData.topY, mesh: far.children[0], radius: 3.4 };
+  if (paint && models) {
+    // Reserve only the parts being replaced. The gull, petals and weather keep running.
+    const pending = [];
+    let install;
+    function stage(kind, root, props, extra) {
+      const [land, foam] = root.children;
+      const entry = { kind, root, land, foam, props, top: root.userData.topY, ...extra };
+      if (install) return install(entry);
+      root.userData.dynamic = true;
+      for (const part of [land, ...props]) part.traverse(o => { o.userData.noRigid = true; });
+      pending.push(entry);
+    }
+    stage("pine", far, far.children.slice(2));
+    stage("palm", palmIs, palmIs.children.slice(2));
+    stage("light", lh, lh.children.slice(2), { beamPivot, beam, glow: lhGlow });
+    stage("reef", reef, [], { perch });
+    farInfo.visit = (kind, f) => {
+      const props = f.root.children.slice(2);
+      stage(kind, f.root, kind === "volcano" ? props : props.slice(0, 1), { top: f.top });
+    };
+    farInfo.load = async () => {
+      const module = await import("./horizon3d.js?v=99").catch(() => null);
+      install = entry => {
+        try { module?.upgrade(entry, toon, snowU, seaU.uT); }
+        catch (e) { console.warn("islet", e); }
+      };
+      for (const entry of pending.splice(0)) {
+        entry.root.userData.dynamic = false;
+        for (const part of [entry.land, ...entry.props]) part.traverse(o => { o.userData.noRigid = false; });
+        install(entry);
+      }
+    };
+  }
   // v26：游戏模式镜头往下看，背景只有海，这圈云只会飘到岛上面挡住小屋，所以游戏模式里不画
   function cloudsFor(show) { clouds.visible = show; }
   // v32：镜头朝哪边，日月就挂在那边天上偏一点（傍晚太阳贴着海平线），海面倒影光带才看得到
@@ -1634,7 +1673,7 @@ ${MOOD ? `
     sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = 1;
     return { sky: sky2, sea: sea2 };
   }
-  return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, setOvercast, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };
+  return { backdrop, obstacles, caps, trees, foliage, cull: cullGrass, top, ground, sea, dock, env, update, setSky, setOvercast, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };
 }
 
 // Blender 的草丛（flowers.py）：每片叶子 16 个点 = 5 排 × 3 列 + 叶尖。只取左右两列的若干排，拼成一条带子

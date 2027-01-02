@@ -1,10 +1,10 @@
 // 鱼王第五章「十二丈：舞龙」（v92）。手指拖着龙珠走，长长的身子沿着你走过的路线游；穿过一盏盏灯笼，别撞到自己。
 // 身子是一整条网格，在顶点着色器里沿着路线弯（路线存成一张 128×1 的小贴图），手机上也就一次绘制。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=98";
-import { buildFishV2 } from "./fishv2.js?v=98";
-import { V, clamp, lerp, ss, pick, fin, hx, rnd, ribbon, createStage, ICON, J, damp, angTo, FIX } from "./kingstage.js?v=98";
-import * as SND from "./kingsound.js?v=98";
+import { LOOKS } from "./fishlooks.js?v=99";
+import { buildFishV2 } from "./fishv2.js?v=99";
+import { V, clamp, lerp, ss, pick, fin, hx, rnd, ribbon, createStage, ICON, J, damp, angTo, FIX } from "./kingstage.js?v=99";
+import * as SND from "./kingsound.js?v=99";
 
 export const SHIER = { ...LOOKS.rainbow,
   body: { H: 0.026, D: 0.022, W: 0.015, tp: 0.1, ped: 0.22, head: 0.5, NT: 300, nose: 0.03 },

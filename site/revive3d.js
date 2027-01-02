@@ -6,7 +6,7 @@ export const REVIVE_IDS = ["greenhouse", "workshop", "lighthouse", "stone_bridge
 
 export async function buildReviveDecor(id, { toon, outlined, paint, snow }) {
   if (paint) {
-    try { return await (await import("./restored3d.js?v=98")).restored(id, toon, snow); }
+    try { return await (await import("./restored3d.js?v=99")).restored(id, toon, snow); }
     catch { /* Keep the original model if the upgrade is unavailable. */ }
   }
   const root = new THREE.Group();

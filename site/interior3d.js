@@ -3,10 +3,10 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=98";
-import { paint } from "./look3d.js?v=98";
+import { glowSprite } from "./home3d.js?v=99";
+import { paint } from "./look3d.js?v=99";
 // The room is imported on entry, after the shared look has loaded.
-const cottage = paint && (await import("./interior_paint3d.js?v=98").catch(() => null))?.cottage;
+const cottage = paint && (await import("./interior_paint3d.js?v=99").catch(() => null))?.cottage;
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
@@ -915,7 +915,7 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
   const fishGroup = new THREE.Group();
   fishGroup.position.set(0, TANK.y, 0);
   tankGroup.add(fishGroup);
-  let aqBubbles;
+  let aqBubbles, aquascape, tankRequested, disposed;
   {
     const b = aquarium.b;
     if (models?.in_aquarium) b.model(models.in_aquarium);
@@ -1218,10 +1218,12 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     potBubbles.instanceMatrix.needsUpdate = true;
     // 水族箱气泡
     if (aqOpen) {
+      aquascape?.(t, night);
       for (let i = 0; i < 6; i++) {
         const p = (t * 0.35 + i / 6) % 1;
         _p.set(0.3 + Math.sin(t * 3 + i) * 0.012, TANK.y - 0.17 + p * 0.34, -0.1);
-        _sc.setScalar(0.6 + p * 0.6);
+        if (aquascape) _p.set(.215 + .02 * Math.sin(t * 2 + i), .54 + p * .304, .04);
+        _sc.setScalar(aquascape ? .41 + .46 * p : .6 + .6 * p);
         _q.identity();
         _m.compose(_p, _q, _sc);
         aqBubbles.setMatrixAt(i, _m);
@@ -1309,6 +1311,12 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
   }
   function setAquariumVisible(v) {
     aqOpen = !!v;
+    if (aqOpen && finishRoom && !tankRequested) {
+      tankRequested = true;
+      import("./aquascape3d.js?v=99").then(m => {
+        if (!disposed) aquascape = m.aquascape(toon, tankGroup, fishGroup, aqBubbles, aquarium.mat);
+      }).catch(() => {});
+    }
     tankGroup.visible = aqOpen;
     lockedGroup.visible = !aqOpen;
   }
@@ -1316,6 +1324,7 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
   setPhotos([]);
 
   function dispose() {
+    disposed = true;
     for (const p of photos) if (p.tex) p.tex.dispose();
     const mats = new Set();
     scene.traverse((o) => {

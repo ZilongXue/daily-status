@@ -9,7 +9,7 @@
 // 一只宠物 = 主体 + 描边 + 脸（眼睛 / 嘴 / 腮红 / 闪光色的发光点缀，不受光）= 3 次绘制；闪光色再 +1（星星粒子）。
 // 朝向 +z，脚在 y=0。几何体 / 材质都按种类缓存，多只同种宠物共享；update() 里不分配内存。
 import * as THREE from "three";
-import { paint } from "./look3d.js?v=98";
+import { paint } from "./look3d.js?v=99";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 /* ================================================================ 小工具 */
@@ -853,6 +853,16 @@ function addSparkles(parent, h, color) {
   };
 }
 
+// Keep the live skeleton and its tap targets through the asynchronous swap.
+let plush;
+function dress(inst, spec, id, build) {
+  if (!paint) return;
+  plush ??= import("./plush3d.js?v=99");
+  return plush
+    .then(m => m.dress(inst, spec, id, build, Kit, tailTube))
+    .catch(() => {}); // Original meshes are already bound.
+}
+
 // variant：0..3 的序号，或者颜色名（"奶白" / "樱花" …）
 export function buildPet(species, variant = 0, { toon, outlined }) {
   const look = PET_LOOKS[species];
@@ -880,7 +890,7 @@ export function buildPet(species, variant = 0, { toon, outlined }) {
   root.userData.shiny = spec.shiny;
   tagAll(root, "pet", species);
   return {
-    root, species, variant: vi, shiny: spec.shiny, height: spec.S,
+    root, ready: dress(inst, spec, species, PET[species]), species, variant: vi, shiny: spec.shiny, height: spec.S,
     update(t, dt, state = "idle") {
       anim.update(t, dt, state);
       if (halo) halo.scale.setScalar(spec.S * (1.55 + 0.12 * Math.sin(t * 2.3)));
@@ -1887,7 +1897,7 @@ export function buildVisitor(id, { toon, outlined }) {
   const { root } = inst;
   root.userData.headY = spec.top + 0.03; // 对话气泡挂这儿
   tagAll(root, "visitor", id);
-  return { root, id, height: spec.top, update(t, dt, state = "idle") { anim.update(t, dt, state); } };
+  return { root, ready: dress(inst, spec, id, VIS[id]), id, height: spec.top, update(t, dt, state = "idle") { anim.update(t, dt, state); } };
 }
 
 /* ================================================================ 蛋 */
@@ -2199,7 +2209,7 @@ export function buildBoat({ toon, outlined, isle, snowU }) {
   body.add(flag);
   tagAll(root, "boat", "boat");
   let dinghy;
-  if (paint) import("./boat3d.js?v=98").then(m => m.dinghy(toon, isle, snowU)).then(next => {
+  if (paint) import("./boat3d.js?v=99").then(m => m.dinghy(toon, isle, snowU)).then(next => {
     body.clear().add(next.model);
     root.add(next.water);
     tagAll(root, "boat", "boat");

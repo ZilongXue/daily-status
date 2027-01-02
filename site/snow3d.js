@@ -718,15 +718,17 @@ function iglooParts(P, list, r = 0.78) {
 export async function paintedSnow(paint) {
   try {
     if (!paint.illuminate) return buildSnowIsle;
-    const { createWinter } = await import("./snow_paint3d.js?v=98");
-    return (args) => buildSnowIsle(args, (T, U) => createWinter(paint, T, U));
+    const [{ createWinter }, ridge] = await Promise.all([
+      import("./snow_paint3d.js?v=99"), import("./massif3d.js?v=99").catch(() => null),
+    ]);
+    return (args) => buildSnowIsle(args, (T, U) => createWinter(paint, T, U), ridge?.massif);
   } catch (e) {
     console.warn("Using original snow materials", e);
     return buildSnowIsle;
   }
 }
 
-export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}, winter = null) {
+export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}, winter = null, massif = null) {
   SHAPES = models;
   void textSprite;
   const SY = SEA_Y;
@@ -1658,11 +1660,13 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     const offset = 0.079 + 0.055 * Math.sin(z * 6);
     shelf(x * (1 + offset), z * (1 + offset), SY - 0.09, w * (0.72 + 0.22 * Math.sin(seed)), d * 0.79, h * (0.46 + 0.123 * Math.cos(seed)), seed + 4, true);
   }
-  for (const [x, z, r, h, i] of [
+  const peaks = [
     [3.87, -4.93, 1.83, 5.48, 8],
     [5.14, -3.91, 1.39, 4.59, 7],
     [-4.28, -4.72, 1.96, 4.96, 11],
-  ]) {
+  ];
+  if (massif && models) root.add(massif(toon, U.ice, SY, peaks));
+  else for (const [x, z, r, h, i] of peaks) {
     shelf(x, z, SY, r, r, h, i, false, true);
   }
   // A suspended lip, slanted ice chute, then a fan of frozen spray.
