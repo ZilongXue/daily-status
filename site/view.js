@@ -103,7 +103,7 @@
   const phTop = mk("ph-top", `<span class="ph-clock"></span><i class="ph-island"></i><span class="ph-sys"><i class="sig"><b></b><b></b><b></b><b></b></i><i class="bat"><b></b></i></span>`);
   const phBack = mk("ph-back", `<button type="button" aria-label="返回">‹</button><b></b><span></span>`);
   const phDate = mk("ph-date", "");
-  const phApps = mk("ph-apps", [["book", "📖", "图鉴"], ["map", "🗺", "地图"], ["photo", "📷", "拍照"], ["earn", "💡", "怎么玩"], ["exit", "↩️", "普通模式"]].map((a) => app(...a)).join(""));
+  const phApps = mk("ph-apps", [["book", "📖", "图鉴"], ["map", "🗺", "地图"], ["photo", "📷", "拍照"], ["earn", "💡", "怎么玩"], ["music", "🎵", "唱片机"], ["news", "📢", "公告"], ["exit", "↩️", "普通模式"]].map((a) => app(...a)).join(""));
   const phDock = mk("ph-dock", [["tab:bag", "🎒", "背包"], ["tab:farm", "🌱", "农场"], ["tab:dock", "🏝", "小岛"], ["diary", "📔", "日记"]].map((a) => app(...a)).join(""));
   const phHome = mk("ph-homebar", `<i></i>`);
   main.prepend(phTop);
@@ -167,6 +167,8 @@
     closeSheet();
     if (k === "map") { const v = document.querySelector(".view-chips [data-view=top]"); if (v) v.click(); }
     if (k === "photo") { const c = $("#l-cam"); if (c) c.click(); }
+    if (k === "music" && window.NEST_RECORD) window.NEST_RECORD.open();
+    if (k === "news" && window.NEST_NEWS) window.NEST_NEWS.open();
     if (k === "exit") setMode(false, true);
   };
   phHost.addEventListener("click", phClick);
