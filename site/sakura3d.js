@@ -10,9 +10,9 @@
 //     setEmaCount, setOmikujiTied, burstPetals, canopy, pier, bridge, stats() }
 //   buildJapanDecor(id, { toon, outlined }) → { root }：主岛上能买来摆的日式小装饰（石灯笼、小鸟居、竹篱笆、灯笼串、小锦鲤池）
 import * as THREE from "three";
-import { cullStrips, staticShadow } from "./static3d.js?v=96";
+import { cullStrips, staticShadow } from "./static3d.js?v=97";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { createFoliage } from "./foliage3d.js?v=96";
+import { createFoliage } from "./foliage3d.js?v=97";
 
 const REDUCED = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -1063,7 +1063,7 @@ function fenceParts(list, ax, az, bx, bz, yOf, { posts = true } = {}) {
 // entering Sakura with the paint library available needs the garden module.
 let gardenPaint;
 export async function loadGarden() {
-  gardenPaint = await import("./sakura_paint3d.js?v=96").catch(() => null);
+  gardenPaint = await import("./sakura_paint3d.js?v=97").catch(() => null);
 }
 export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
   SHAPES = models;

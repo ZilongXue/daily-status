@@ -1,11 +1,11 @@
 // 鱼王第一章「年年：你来当鱼」（v92）。玩家拖着搭档香鱼游，身后带着钩；年年冲过来的最后一刻闪开，钩子就擦到它。
 // 借用小岛的 renderer（scene3d.js 的 takeover），不另开一个 WebGL；所有逻辑按 1/120 秒固定步长算，掉帧也一样公平。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=96";
-import { buildFishV2 } from "./fishv2.js?v=96";
-import { swim } from "./fish3d.js?v=96";
-import * as SND from "./kingsound.js?v=96";
-import { V, clamp, lerp, ss, rnd, pick, fin, hx, NOISE, softTex, petalPath, flowerTex, tex, rockGeo, petalGeo, ribbon, particles } from "./kingstage.js?v=96";
+import { LOOKS } from "./fishlooks.js?v=97";
+import { buildFishV2 } from "./fishv2.js?v=97";
+import { swim } from "./fish3d.js?v=97";
+import * as SND from "./kingsound.js?v=97";
+import { V, clamp, lerp, ss, rnd, pick, fin, hx, NOISE, softTex, petalPath, flowerTex, tex, rockGeo, petalGeo, ribbon, particles } from "./kingstage.js?v=97";
 
 /* ---------------------------------------------------------------- 年年的样子：香鱼，西瓜纹、胸口一点金、花瓣色的鳍 */
 const DK = hx(0x2f7a46), MID = hx(0x6cc07a);

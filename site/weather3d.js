@@ -142,7 +142,7 @@ const SNOW_MATS = new Set();
 let snowK = 1;
 export function setSnowScale(k) { snowK = k; for (const m of SNOW_MATS) m.size = m.userData.base * k; }
 
-export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5, seaY = -0.85, toon, landR, flashLight = true, seed = 1 } = {}) {
+export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5, seaY = -0.85, toon, landR, flashLight = true, flakes = true, seed = 1 } = {}) {
   const T = textures();
   const R = rng(seed * 7919 + 13);
   const S = radius / 6.5;                    // 尺寸比例（主岛 = 1）
@@ -238,9 +238,11 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
 
   // ---------------------------------------------------------- 雪：Points + 圆圆的软雪花
   const FN = Math.max(60, Math.round(400 * area));
+  // 雪不从云底下一柱一柱落：整座岛上空都在下（主岛的雪在 snowfall3d.js，跟着镜头走，这里 flakes:false）
+  const flakeXZ = () => { const a = R() * Math.PI * 2, r = Math.sqrt(R()) * radius * 1.15; xz[0] = Math.cos(a) * r; xz[1] = Math.sin(a) * r; };
   const fPos = new Float32Array(FN * 3), fVel = new Float32Array(FN), fPh = new Float32Array(FN);
   for (let i = 0; i < FN; i++) {
-    spawnXZ(i, xz); fPos[i * 3] = xz[0]; fPos[i * 3 + 2] = xz[1];
+    flakeXZ(); fPos[i * 3] = xz[0]; fPos[i * 3 + 2] = xz[1];
     fPos[i * 3 + 1] = sea + R() * (baseY - sea);
     fVel[i] = (0.35 + R() * 0.35) * (top / 5) * 1.2; fPh[i] = R() * 6.28;
   }
@@ -305,9 +307,9 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
     clock += dt;
     const K = KINDS[kind];
     const step = dt; // 1 秒走完
-    lv.cloud = toward(lv.cloud, K.cloud, step);
+    lv.cloud = toward(lv.cloud, K.snow && !flakes ? 0 : K.cloud, step); // 主岛下雪时整片天都阴了，不再挂三朵云
     lv.rain = toward(lv.rain, K.rain, step);
-    lv.snow = toward(lv.snow, K.snow, step);
+    lv.snow = toward(lv.snow, flakes ? K.snow : 0, step);
     lv.fog = toward(lv.fog, K.fog, step);
     lv.storm = toward(lv.storm, K.storm ? 1 : 0, step);
     cloudCol.lerp(cloudTarget, Math.min(1, dt * 3));
@@ -367,7 +369,7 @@ export function createWeather({ parent, center = new V3(), radius = 6.5, top = 5
         fPos[o] += Math.sin(t * 1.3 + fPh[i]) * dt * 0.18 * Math.max(0.5, S);
         fPos[o + 2] += Math.cos(t * 1.1 + fPh[i]) * dt * 0.12 * Math.max(0.5, S);
         if (y < sea) {
-          spawnXZ(i, xz); fPos[o] = xz[0]; fPos[o + 2] = xz[1];
+          flakeXZ(); fPos[o] = xz[0]; fPos[o + 2] = xz[1];
           y = baseY - R() * 0.3;
         }
         fPos[o + 1] = y;

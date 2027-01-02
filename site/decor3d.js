@@ -1,8 +1,8 @@
-import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=96";
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=97";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=96";
+import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=97";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -318,16 +318,8 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     await Promise.all([next(), next(), next()]);
   }
 
-  // ---------------------------------------------------------- 下雪
+  // ---------------------------------------------------------- 积雪（空中飘的雪在 snowfall3d.js）
   let snowOn = false;
-  const N = 500;
-  const pos = new Float32Array(N * 3), speed = new Float32Array(N);
-  for (let i = 0; i < N; i++) { pos[i * 3] = (Math.random() - 0.5) * 11; pos[i * 3 + 1] = Math.random() * 7 - 0.5; pos[i * 3 + 2] = (Math.random() - 0.5) * 11; speed[i] = 0.35 + Math.random() * 0.5; }
-  const sg = new THREE.BufferGeometry(); sg.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  const flake = (() => { const c = document.createElement("canvas"); c.width = c.height = 32; const x = c.getContext("2d"); const gr = x.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); x.fillStyle = gr; x.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
-  const snow = new THREE.Points(sg, new THREE.PointsMaterial({ size: 0.13, map: flake, transparent: true, depthWrite: false }));
-  snow.visible = false; snow.raycast = () => {};
-  world.add(snow);
   const grassCol = top.material.color.clone(), snowCol = new THREE.Color(0xf3f7ff);
   const leafCols = leaves.map((l) => l.material.color.clone());
   let cover = 0;
@@ -339,7 +331,6 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     initialCover = cover;
     changedAt = performance.now();
     snowOn = !!on;
-    snow.visible = snowOn;
   }
 
   // ---------------------------------------------------------- 等级饰品（Lv2 头上的小花、Lv3 围巾、Lv4+ 皇冠）
@@ -401,16 +392,6 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     } else cover += ((snowOn ? 1 : 0) - cover) * Math.min(1, dt * 0.4);
     top.material.color.copy(grassCol).lerp(snowCol, cover * 0.75);
     leaves.forEach((l, i) => l.material.color.copy(leafCols[i]).lerp(snowCol, cover * 0.45));
-    if (snowOn) {
-      const a = sg.attributes.position;
-      for (let i = 0; i < N; i++) {
-        let y = a.array[i * 3 + 1] - speed[i] * dt;
-        a.array[i * 3] += Math.sin(t + i) * dt * 0.15;
-        if (y < -0.3) y = 6.5;
-        a.array[i * 3 + 1] = y;
-      }
-      a.needsUpdate = true;
-    }
   }
 
   // 服务器上存的位置（布置模式拖过的）

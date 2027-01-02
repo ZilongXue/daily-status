@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=96";
-import { TREE, nearHome } from "./scale3d.js?v=96";
+import { cullStrips } from "./static3d.js?v=97";
+import { TREE, nearHome } from "./scale3d.js?v=97";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=96";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=97";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=96";
-import { cloudGeometry } from "./weather3d.js?v=96";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=96";
-import { CLASSIC, paint, lagoon, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=96";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=97";
+import { cloudGeometry } from "./weather3d.js?v=97";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=97";
+import { CLASSIC, paint, lagoon, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=97";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -867,6 +867,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
       const dist = camP.length();
       scene.fog.near = meadow ? Math.max(9.6, 1.26 * dist - 2.4) : Math.max(12 * K, dist + 4 * K);
       scene.fog.far = scene.fog.near + (meadow ? 55 : 28 * K);
+      scene.fog.near *= 1 - 0.35 * overcast; // 下雪天看不远
+      scene.fog.far *= 1 - 0.42 * overcast;
     }
     cullBlades(camera, quality);
   }
@@ -1353,6 +1355,7 @@ ${MOOD ? `
     c.position.set(Math.cos(a) * R, 6.5 + (i % 3) * 1.6, Math.sin(a) * R);
     c.lookAt(0, c.position.y, 0);
     c.scale.set(2.4 + (i % 2) * 1.1, 1.6 + (i % 3) * 0.3, 2.4);
+    c.userData.full = c.scale.clone();
     clouds.add(c);
   }
   clouds.userData.dynamic = true;
@@ -1443,7 +1446,23 @@ ${MOOD ? `
   const JUMP = 1.1;
 
   /* ------------------------------------------------------------ 每帧 */
-  let sky = "day";
+  let sky = "day", overcast = 0;
+  // 下雪天的天（v97）：[顶, 中, 天边 = 雾 = 海的远处, 海的浅处, 海的深处]。太阳和云藏起来，整片天灰白，远处化进雪里
+  const SNOW_SKY = {
+    day: [0xc4d0df, 0xd9e2ed, 0xe9eff5, 0x9cc9cf, 0x6a93b4], dawn: [0xb3b4cc, 0xd2c8d2, 0xe6dbdc, 0x9fc3c8, 0x7590b4],
+    dusk: [0x77799c, 0x9c92ac, 0xb8a8b4, 0x7d9fb0, 0x5a6c96], night: [0x232c4e, 0x313c62, 0x455176, 0x3c6c88, 0x304c7c],
+  };
+  const snowC = new THREE.Color();
+  function applyOvercast() {
+    if (!overcast) return;
+    const [top, mid, hor, sh, dp] = SNOW_SKY[sky] || SNOW_SKY.day, k = overcast;
+    const to = (c, hex, a = 1) => c.lerp(snowC.setHex(hex), k * a);
+    to(skyU.uTop.value, top); to(skyU.uMid.value, mid); to(skyU.uHor.value, hor); to(scene.fog.color, hor);
+    to(seaU.uFar.value, hor); to(seaU.uShallow.value, sh, 0.7); to(seaU.uDeep.value, dp, 0.7);
+    to(skyU.uDiskC.value, mid); skyU.uGlowC.value.multiplyScalar(1 - k); skyU.uStars.value *= 1 - k; skyU.uCloud.value *= 1 - k;
+    seaU.uSpecK.value *= 1 - 0.75 * k; seaU.uGlint.value *= 1 - 0.8 * k;
+  }
+  function setOvercast(k) { if (k === overcast) return; overcast = k; setSky(sky); for (const c of clouds.children) { c.visible = k < 0.98; c.scale.copy(c.userData.full).multiplyScalar(Math.max(0.01, 1 - k)); } }
   function setSky(k) {
     sky = k;
     const [s, d, f, spc, spk, gl, fo] = SEA_COLS[k] || SEA_COLS.day;
@@ -1463,6 +1482,7 @@ ${MOOD ? `
     cloudMat.emissiveIntensity = k === "night" ? 0.3 : CLASSIC ? 0.22 : 0.7;
     home.setNight(k === "night" ? 1 : k === "dusk" ? 0.7 : k === "dawn" ? 0.35 : 0);
     if (MOOD) { for (const m of fogMat) m.color.setHex(f).multiplyScalar(k === "night" ? 1.2 : 1.5); WET.sky.value.setHex(mid).multiplyScalar(1.25); }
+    applyOvercast();
   }
   function update(t, dt) {
     for (const u of updaters) u(t, dt);
@@ -1614,7 +1634,7 @@ ${MOOD ? `
     sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = 1;
     return { sky: sky2, sea: sea2 };
   }
-  return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };
+  return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, setOvercast, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };
 }
 
 // Blender 的草丛（flowers.py）：每片叶子 16 个点 = 5 排 × 3 列 + 叶尖。只取左右两列的若干排，拼成一条带子
