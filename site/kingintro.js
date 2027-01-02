@@ -1,7 +1,7 @@
 // 鱼王开场（v92）：第一次打开游戏自动播的一小段剪纸动画。海水从屏幕底下漫上来盖住小岛 → 六位信使叼着信跃过海面 →
 // 最后一封信散成六片，灯塔灭了 → 潜到水下，六条影子绕着标题游 → 天亮，海水退下去，露出漂流瓶。
 // 一张 2D 画布，鱼的影子用信匣里那六张小图染色再切成竖条摆动；点一下跳到下一段，右上角能跳过。kings.js 用到时才下载。
-import * as SND from "./kingsound.js?v=94";
+import * as SND from "./kingsound.js?v=93";
 const TAU = Math.PI * 2, lerp = (a, b, k) => a + (b - a) * k, clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x)), ss = (a, b, x) => { const k = clamp((x - a) / (b - a)); return k * k * (3 - 2 * k); };
 const rgb = (h) => [h >> 16, (h >> 8) & 255, h & 255], mix = (a, b, k) => a.map((v, i) => lerp(v, b[i], k)), css = (c, a = 1) => `rgba(${c.map(Math.round).join(",")},${a})`;
 // 三种天色：傍晚、冬夜、清晨（清晨和漂流瓶那一页的颜色一样，退潮时接得上）。sea 从远到近五层

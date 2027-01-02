@@ -11,7 +11,7 @@
 // 结构变了（加减子物体、换材质、换几何体、改渲染状态）→ 下一帧重建这一组；一组 10 秒内重建太多次就放弃合并它。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { paint, SURF_OBC } from "./look3d.js?v=94";
+import { paint, SURF_OBC } from "./look3d.js?v=93";
 
 export const RIGID_LAYER = 5;
 const DEBUG = /[?&]perf/.test(location.search) ? (window.__rigidLog = []) : null;

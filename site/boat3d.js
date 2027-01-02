@@ -1,9 +1,9 @@
 // The hull stays rigid. The boom swings out over the water at the main dock.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { loadModels } from "./models3d.js?v=94";
-import { SURF_OBC, paint } from "./look3d.js?v=94";
-import { glowSprite } from "./home3d.js?v=94";
+import { loadModels } from "./models3d.js?v=93";
+import { SURF_OBC, paint } from "./look3d.js?v=93";
+import { glowSprite } from "./home3d.js?v=93";
 
 let source, patch, foam;
 const { sin, cos, PI } = Math;
@@ -228,7 +228,7 @@ function rig(isle) {
 }
 
 export async function dinghy(toon, isle, snowU) {
-  source ??= loadModels(["boat"], "?v=94").then(({ boat }) => finish(boat));
+  source ??= loadModels(["boat"], "?v=93").then(({ boat }) => finish(boat));
   const hull = trim(await source, isle),
     model = new THREE.Group(),
     water = new THREE.Group();

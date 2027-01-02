@@ -1,9 +1,9 @@
 // 鱼王第三章「老归：听漂」（v92）。月圆的水潭，界面几乎都收起来：虫子还在叫、水纹往外散是假的；虫声停了、水纹往里收才是它。
 // 提对了两次，再提着灯笼沿着水潭陪它走两圈：它走你走，它停你停。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=94";
-import { V, clamp, lerp, ss, pick, fin, rnd, rockGeo, ribbon, createStage, ICON, J, damp, angTo, NOISE, FIX } from "./kingstage.js?v=94";
-import * as SND from "./kingsound.js?v=94";
+import { LOOKS } from "./fishlooks.js?v=93";
+import { V, clamp, lerp, ss, pick, fin, rnd, rockGeo, ribbon, createStage, ICON, J, damp, angTo, NOISE, FIX } from "./kingstage.js?v=93";
+import * as SND from "./kingsound.js?v=93";
 
 export const LAOGUI = { ...LOOKS.moonfish,
   body: { H: 0.125, D: 0.1, W: 0.125, head: 0.85, tp: 0.34, ped: 0.2, nose: 0.12 },

@@ -1,25 +1,25 @@
-import { ACTOR, KITTEN_SCALE, TREE, LAMP_HEIGHT } from "./scale3d.js?v=94";
+import { ACTOR, KITTEN_SCALE, TREE, LAMP_HEIGHT } from "./scale3d.js?v=93";
 // 小窝的 3D 浮空小岛（Three.js r170）。加载失败或 WebGL 不可用时什么都不做，页面保留 2D 版。
 // 和 app.js 的约定：app.js 把数据放在 window.NEST 并派发 "nest:update"；
 // 这里点到东西时派发 "nest:tap" {what, x, y}，换小伙伴时派发 "nest:species" {kind}。
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildPet, SPECIES } from "./pet3d.js?v=94";
-import { buildDino } from "./dino3d.js?v=94";
-import { createDecor, encodePos } from "./decor3d.js?v=94";
-import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=94";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=94";
-import { setAmbient, ambientFx } from "./ambient.js?v=94";
-import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K, V26 } from "./island3d.js?v=94";
+import { buildPet, SPECIES } from "./pet3d.js?v=93";
+import { buildDino } from "./dino3d.js?v=93";
+import { createDecor, encodePos } from "./decor3d.js?v=93";
+import { createWorld, ISLAND_R, SEA_Y, DOCK } from "./world3d.js?v=93";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=93";
+import { setAmbient, ambientFx } from "./ambient.js?v=93";
+import { MAP, POOL, BRIDGE, FARM, waterAt, bridgeRot, ISLE_K, V26 } from "./island3d.js?v=93";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildNav } from "./navgrid.js?v=94";
-import { createBatcher } from "./batch3d.js?v=94";
-import { loadChars, tickChars, dropChar } from "./chars3d.js?v=94";
-import { loadIsleModels, loadModels, ISLE_EXTRA } from "./models3d.js?v=94";
-import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=94";
-import { glowSprite, season, HOME } from "./home3d.js?v=94";
-import { CLASSIC, MOOD, paint, SKY, SKY_OLD, SUN_POS, softGradient, installTone, createLook, createBloom, loadSurf, surfMaterial, tagSurf, autoSurf, castAll } from "./look3d.js?v=94"; // v71 主岛新光影
+import { buildNav } from "./navgrid.js?v=93";
+import { createBatcher } from "./batch3d.js?v=93";
+import { loadChars, tickChars, dropChar } from "./chars3d.js?v=93";
+import { loadIsleModels, loadModels, ISLE_EXTRA } from "./models3d.js?v=93";
+import { createRigid, RIGID_LAYER } from "./rigid3d.js?v=93";
+import { glowSprite, season, HOME } from "./home3d.js?v=93";
+import { CLASSIC, MOOD, paint, SKY, SKY_OLD, SUN_POS, softGradient, installTone, createLook, createBloom, loadSurf, surfMaterial, tagSurf, autoSurf, castAll } from "./look3d.js?v=93"; // v71 主岛新光影
 
 const KINDS = { dino: "小恐龙", ...Object.fromEntries(Object.entries(SPECIES).map(([k, v]) => [k, v.name])) };
 
@@ -133,10 +133,10 @@ scene.add(world);
 const tappables = [];
 const tag = (obj, what) => { obj.traverse((o) => { o.userData.what = what; }); tappables.push(obj); return obj; };
 // v41：先加载 Blender 做的树 / 石头（?nomodels 用回代码拼的，方便对比）
-const charsReady = params.has("nomodels") ? null : loadChars("?v=94").catch((e) => console.warn("chars", e)); // v69 角色（失败就退回代码拼的）
+const charsReady = params.has("nomodels") ? null : loadChars("?v=93").catch((e) => console.warn("chars", e)); // v69 角色（失败就退回代码拼的）
 const [ISLE_MODELS] = await Promise.all([
-  params.has("nomodels") ? null : loadIsleModels("?v=94").catch((e) => { console.warn("models", e); return null; }),
-  loadSurf("?v=94"),
+  params.has("nomodels") ? null : loadIsleModels("?v=93").catch((e) => { console.warn("models", e); return null; }),
+  loadSurf("?v=93"),
 ]);
 if (ISLE_MODELS) for (const n in ISLE_MODELS) tagSurf(n, ISLE_MODELS[n]);
 await charsReady;
@@ -562,7 +562,7 @@ function warmUp(max = 3000) {
   return Promise.race([compileQuiet(), new Promise((r) => setTimeout(r, max))]).then(() => { warming = false; });
 }
 // v90 小岛浮现：加载好以后岛从海里升起来（rise3d.js）。演的时候别的模块先等着（riseDone），免得一边演一边卡
-import { createRise } from "./rise3d.js?v=94"; // 写在这里而不是文件最上面：上面那一排每次改版本号都变，几个 PR 合并时容易丢
+import { createRise } from "./rise3d.js?v=93"; // 写在这里而不是文件最上面：上面那一排每次改版本号都变，几个 PR 合并时容易丢
 const riseEl = document.getElementById("rise");
 let rise = null, riseEnd = null, risePre = null;
 const riseDone = new Promise((r) => { riseEnd = r; });
@@ -687,15 +687,15 @@ const ISLE_DECOR = {
 };
 async function buildIsleDecor(id) {
   const k = ISLE_DECOR[id];
-  if (k === "jp") return (await import("./sakura3d.js?v=94")).buildJapanDecor(id, { toon, outlined });
-  if (k === "snow") return (await import("./snow3d.js?v=94")).buildWinterDecor(id, { toon, outlined });
-  return (await import("./volcano3d.js?v=94")).buildTikiDecor(id, { toon, outlined });
+  if (k === "jp") return (await import("./sakura3d.js?v=93")).buildJapanDecor(id, { toon, outlined });
+  if (k === "snow") return (await import("./snow3d.js?v=93")).buildWinterDecor(id, { toon, outlined });
+  return (await import("./volcano3d.js?v=93")).buildTikiDecor(id, { toon, outlined });
 }
 const REVIVE = new Set(["greenhouse", "workshop", "lighthouse", "stone_bridge", "cafe_site", "cafe"]); // v29 小岛复兴 / 咖啡馆
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, snowU: paint && W.snowU, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id) || !!ISLE_DECOR[id] || REVIVE.has(id),
-  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=94")).buildReviveDecor(id, { toon, outlined })
-    : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=94")).buildGachaDecor(id, { toon, outlined })),
+  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=93")).buildReviveDecor(id, { toon, outlined })
+    : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=93")).buildGachaDecor(id, { toon, outlined })),
 } });
 
 /* ---------------------------------------------------------------- state from data */
@@ -1584,7 +1584,7 @@ function clearPh(t, th, dist, ph) {
 let snowSet = -1;
 function setFov(want, dt) {
   const sk = want === TP_FOV ? 0.7 : 1;
-  if (sk !== snowSet) { snowSet = sk; import("./weather3d.js?v=94").then((m) => m.setSnowScale(snowSet)).catch(() => {}); }
+  if (sk !== snowSet) { snowSet = sk; import("./weather3d.js?v=93").then((m) => m.setSnowScale(snowSet)).catch(() => {}); }
   if (Math.abs(camera.fov - want) < 0.05) { if (camera.fov !== want) { camera.fov = want; camera.updateProjectionMatrix(); } return; }
   camera.fov += (want - camera.fov) * damp(3, dt);
   camera.updateProjectionMatrix();
@@ -1731,7 +1731,7 @@ const dinoApi = {
     dinoGoal(p); arriveCb = res;
   }),
 };
-const castReady = import("./cast3d.js?v=94").then(({ createCast }) => {
+const castReady = import("./cast3d.js?v=93").then(({ createCast }) => {
   cast = createCast({ world, toon, outlined, tag, W, DOCK, SEA_Y, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus, nav, precompile: (o) => { try { renderer.compileAsync(o, camera, scene).catch(() => {}); } catch (e) { /* 编不了就到时候再编 */ } }, bed: { root: bed, slot: bedSlot } });
   if (lastHer) cast.setState(lastHer); // 场景加载好之前就收到的在线 / 睡觉状态，别丢
   castActors.push(cast.kitten.root, cast.pony.root);
@@ -1872,7 +1872,7 @@ const isleCache = {}, isleState = {}, where = { me: "home", her: "home" };
 const viewerWho = () => (window.NEST_WHO === "her" ? "her" : "me");
 const otherWho = () => (viewerWho() === "her" ? "me" : "her");
 async function makeModel(who) {
-  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=94"); return { model: buildKitten({ toon, outlined }), scale: KITTEN_SCALE }; }
+  if (who === "her") { const { buildKitten } = await import("./her3d.js?v=93"); return { model: buildKitten({ toon, outlined }), scale: KITTEN_SCALE }; }
   return { model: kind === "dino" ? buildDino({ toon, outlined }) : buildPet(kind, { toon, outlined }), scale: PET_SCALE };
 }
 function fadeIsle(text) {
@@ -1887,15 +1887,15 @@ async function goIsle(k) {
   try {
     if (!isleCache[k]) {
       // 每座岛自己的场景模块（v21 樱花岛、v25 雪岛 / 火山岛）；加载失败就退回天边模型放大
-      const MOD = { sakura: "./sakura3d.js?v=94", snow: "./snow3d.js?v=94", volcano: "./volcano3d.js?v=94" };
-      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=94"), import("./critters3d.js?v=94"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
+      const MOD = { sakura: "./sakura3d.js?v=93", snow: "./snow3d.js?v=93", volcano: "./volcano3d.js?v=93" };
+      const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=93"), import("./critters3d.js?v=93"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
       if (paint && mod?.loadGarden) await mod.loadGarden();
       const mine = await makeModel(viewerWho());
       // v60 这座岛自己的 Blender 模型（石头形状、松树、灯、灌木、火把）；下载失败就用代码画的
-      const extra = ISLE_MODELS && ISLE_EXTRA[k] ? await loadModels(ISLE_EXTRA[k], "?v=94").catch((e) => { console.warn("isle models", k, e); return null; }) : null;
+      const extra = ISLE_MODELS && ISLE_EXTRA[k] ? await loadModels(ISLE_EXTRA[k], "?v=93").catch((e) => { console.warn("isle models", k, e); return null; }) : null;
       const NPC = { kitsune: "狐狸巫女", tanuki: "狸猫茶师", maneki: "招财猫", penguin: "企鹅店长", polarbear: "北极熊大叔", reindeer: "驯鹿向导", parrot: "鹦鹉老板", capybara: "水豚", trike: "三角龙博士" };
       isleCache[k] = createIsle(k, { look: CLASSIC ? null : { backdrop: W.backdrop, autoSurf, castAll, sunPos: SUN_POS }, toon, outlined, SEA_Y, glowSprite, textSprite, screenOf, buildBoat: crit.buildBoat, makeMe: () => mine.model, meScale: mine.scale,
-        volcanoPaint: k === "volcano" && paint ? await import("./volcano_paint3d.js?v=94").catch(() => null) : null,
+        volcanoPaint: k === "volcano" && paint ? await import("./volcano_paint3d.js?v=93").catch(() => null) : null,
         models: extra, buildSakuraIsle: mod && mod.buildSakuraIsle, buildSnowIsle: k === "snow" && paint && mod?.paintedSnow ? await mod.paintedSnow(paint) : mod && mod.buildSnowIsle, buildVolcanoIsle: mod && mod.buildVolcanoIsle,
         buildVisitor: crit.buildVisitor, npcName: (id) => NPC[id] || (crit.VISITOR_LOOKS[id] || {}).name });
       if (isleState[k]) isleCache[k].setState(isleState[k]);
@@ -2227,12 +2227,12 @@ window.NEST3D = {
   // v15 小岛生活：宠物 / 岛民 / 小船 / 突发事件 / 远方小岛 / 小木屋室内 / 拍照
   lifeReady: castReady.then(() => riseDone).then(() => warmUp()).then(idle).then(async () => {
     try {
-      const { createLife3D } = await import("./life3d.js?v=94");
+      const { createLife3D } = await import("./life3d.js?v=93");
       life3d = createLife3D({ look: CLASSIC ? null : { autoSurf, castAll, draw: drawInside, shadows: () => QUALITY[quality].shadow > 0 }, scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
         room: { garden: ISLE_MODELS, quality: () => quality },
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       try { // v30：出货箱 / 工坊机器 / 心愿告示板 摆到岛上
-        const { createLoop3D } = await import("./loop3d.js?v=94");
+        const { createLoop3D } = await import("./loop3d.js?v=93");
         loop3d = createLoop3D({ world, toon, outlined, W, DOCK, textSprite, decor, walkable, models: ISLE_MODELS, addTappable: (o) => tappables.push(o) });
         if (lastLife) loop3d.setState(lastLife);
       } catch (e) { console.warn("loop3d", e); }
@@ -2259,7 +2259,7 @@ window.NEST3D = {
   extrasReady: castReady.then(async (c) => {
     await window.NEST3D.lifeReady; await idle(); // 一个一个来，别挤在同一帧里初始化
     try {
-      const { createExtras } = await import("./extras3d.js?v=94");
+      const { createExtras } = await import("./extras3d.js?v=93");
       extras = await createExtras({ world, toon, outlined, tag, tappables, W, cast: c, dino: dinoApi, textSprite, screenOf, setFocus, clearFocus });
       await warmUp();
     } catch (e) { console.warn("extras", e); }
@@ -2278,7 +2278,7 @@ window.NEST3D = {
     if (!c) return null;
     await window.NEST3D.extrasReady; await idle();
     try {
-      const { createPlay } = await import("./play3d.js?v=94");
+      const { createPlay } = await import("./play3d.js?v=93");
       play = createPlay({ world, toon, outlined, W, cast: c, dino: dinoApi, setFocus, clearFocus, DOCK });
       castShadows();
       await warmUp();
