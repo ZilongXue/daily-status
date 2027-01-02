@@ -1,14 +1,14 @@
 // 鱼王第六章「来来和回回：一来一回」（v92）。一根线，两头人：对方拉你就松，对方松你就拉。
 // 三段：跟着回回学喘气、换你来领（录下来给对方当回声）、跟着对方留下的回声走。最后灯塔亮起来，六位鱼王都来送信。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=93";
-import { V, clamp, lerp, ss, pick, fin, createStage, ICON, J, damp, FIX } from "./kingstage.js?v=93";
-import { ECHO0, ECHO_MAX } from "./kingdata.js?v=93";
-import { NIANNIAN } from "./king1.js?v=93";
-import { HULU } from "./king2.js?v=93";
-import { LAOGUI } from "./king3.js?v=93";
-import { HUOSHAO } from "./king4.js?v=93";
-import * as SND from "./kingsound.js?v=93";
+import { LOOKS } from "./fishlooks.js?v=94";
+import { V, clamp, lerp, ss, pick, fin, createStage, ICON, J, damp, FIX } from "./kingstage.js?v=94";
+import { ECHO0, ECHO_MAX } from "./kingdata.js?v=94";
+import { NIANNIAN } from "./king1.js?v=94";
+import { HULU } from "./king2.js?v=94";
+import { LAOGUI } from "./king3.js?v=94";
+import { HUOSHAO } from "./king4.js?v=94";
+import * as SND from "./kingsound.js?v=94";
 
 const veil = { shape: "veil", s: 0.36, wave: 0.04, waves: 3 }, KB = { H: 0.15, D: 0.13, W: 0.105 };
 export const LAILAI = { ...LOOKS.koi, body: { ...LOOKS.koi.body, ...KB },

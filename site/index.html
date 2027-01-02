@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <meta name="theme-color" content="#fde8da">
 <meta name="mobile-web-app-capable" content="yes">
-<link rel="stylesheet" href="style.css?v=93">
+<link rel="stylesheet" href="style.css?v=94">
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three.module.min.js",
@@ -79,6 +79,23 @@
     <div class="sky"><div class="stars"></div><div class="orb"></div><div class="cloud c1"></div><div class="cloud c2"></div></div>
     <div class="hill"></div>
     <div class="scene3d" id="scene3d"></div>
+    <!-- v90 小岛浮现的前半段：3D 还没好时先看到海面和水下的岛影（只有 CSS 动画），3D 好了由 rise3d.js 接着演 -->
+    <div class="rise" id="rise" aria-hidden="true">
+      <div class="r-sky"><svg class="r-hill" viewBox="0 0 400 40" preserveAspectRatio="none"><path d="M0 40V24q40-10 78-4t70-8q34-10 66 2t60-6q30-12 58 0t68 8v24z" opacity=".55"/><path d="M0 40V32q50-8 96 0t92-8q40-6 84 6t128-4v14z"/></svg><i class="r-cloud"></i><i class="r-cloud"></i></div>
+      <div class="r-sea"><u></u><u></u><i class="r-glow"></i><i class="r-ring"></i><i class="r-ring"></i><i class="r-ring"></i>
+        <div class="r-isle"><svg viewBox="0 0 400 260"><path d="M8 232C34 176 74 168 104 160c12-34 40-60 84-62 20-22 64-24 92 2 30 6 44 30 50 54 32 8 54 34 62 78-40 30-344 30-384 0z"/><path d="M176 108V74l-12 2 42-44 42 44-12-2v34zM222 30h12v22l-12-12zM118 164v-30c-26-2-26-34-4-38 4-24 38-24 40 0 20 6 16 36-8 38v30zM282 110l-20 0 14-22h-9l15-22h-7l15-24 15 24h-7l15 22h-9l14 22h-20v18h-16zM330 176v-22c-18-2-18-24-2-28 4-16 26-16 28 0 14 4 12 26-6 28v22z"/></svg></div>
+        <b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+      <p class="r-cap"><span>小</span><span>岛</span><span>浮</span><span>上</span><span>来</span><span>中</span><span>…</span></p>
+      <p class="r-cap r-slow">快到了，再等一下…</p>
+    </div>
+    <script>
+    (function () { // 天色和 3D 里一样按这台设备的时间走；这台设备记住过暗号、又是全屏玩的，数据还没下完就先看到海
+      var h = new Date().getHours() + new Date().getMinutes() / 60, s = location.search, early = /[?&]demo/.test(s);
+      document.getElementById("rise").dataset.sky = h >= 5 && h < 7.5 ? "dawn" : h >= 7.5 && h < 17 ? "day" : h >= 17 && h < 19.5 ? "dusk" : "night";
+      try { if (localStorage.getItem("nest.view") !== "0") { for (var i = 0; i < localStorage.length; i++) if (localStorage.key(i).indexOf("nest.key.") === 0) early = true; } else early = false; } catch (e) { early = false; }
+      if (early && !/[?&]flat/.test(s)) document.body.classList.add("rise-early");
+    })();
+    </script>
     <div class="bubble" id="bubble"></div>
     <button class="px-toggle" id="px-toggle" type="button">高清</button>
     <div class="species" role="group" aria-label="换个小伙伴">
@@ -165,20 +182,20 @@
 
 <canvas id="fx" aria-hidden="true"></canvas>
 <script src="vendor/lottie_light.min.js"></script>
-<script src="config.js?v=93"></script>
-<script src="app.js?v=93"></script>
-<script src="realtime.js?v=93"></script>
-<script src="social.js?v=93"></script>
-<script src="view.js?v=93"></script>
-<script src="reel.js?v=93"></script>
-<script src="whisk.js?v=93"></script>
-<script src="sled.js?v=93"></script>
-<script src="roast.js?v=93"></script>
-<script src="dig.js?v=93"></script>
-<script type="module" src="scene3d.js?v=93"></script>
-<script type="module" src="life-ui.js?v=93"></script>
-<script type="module" src="kings.js?v=93"></script>
-<script type="module" src="record.js?v=93"></script>
-<script type="module" src="news.js?v=93"></script>
+<script src="config.js?v=94"></script>
+<script src="app.js?v=94"></script>
+<script src="realtime.js?v=94"></script>
+<script src="social.js?v=94"></script>
+<script src="view.js?v=94"></script>
+<script src="reel.js?v=94"></script>
+<script src="whisk.js?v=94"></script>
+<script src="sled.js?v=94"></script>
+<script src="roast.js?v=94"></script>
+<script src="dig.js?v=94"></script>
+<script type="module" src="scene3d.js?v=94"></script>
+<script type="module" src="life-ui.js?v=94"></script>
+<script type="module" src="kings.js?v=94"></script>
+<script type="module" src="record.js?v=94"></script>
+<script type="module" src="news.js?v=94"></script>
 </body>
 </html>

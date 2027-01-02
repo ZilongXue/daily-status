@@ -1,7 +1,7 @@
 // v86 更新公告：新版本第一次打开时弹一次（每台设备各记各的），平时点手机桌面的 📢 或者「怎么玩」旁边的「公告」再看。
 // 内容在 newsdata.js。只在刚打开的头一分钟里、手上没别的事时才弹；错过了就只亮红点，不打断人玩。
-import { NEWS } from "./newsdata.js?v=93";
-import { ambientState } from "./ambient.js?v=93";
+import { NEWS } from "./newsdata.js?v=94";
+import { ambientState } from "./ambient.js?v=94";
 
 const KEY = "nest.news", PAGE = 4;
 const $ = (q, el = document) => el.querySelector(q);
@@ -62,7 +62,7 @@ document.addEventListener("click", (e) => { if (e.target.closest("[data-news]"))
 const BUSY = ".l-modal:not([hidden]), .l-photo:not([hidden]), .catch-card, .reel, .reel-ov, .rec-ov, .mini-ov, .whisk, #nest-in";
 function free() {
   const app = $("#app"), sc = $("#scene"), b = document.body.classList;
-  if (document.hidden || !app || app.hidden || !sc || sc.classList.contains("loading3d")) return false;
+  if (document.hidden || !app || app.hidden || !sc || sc.classList.contains("loading3d") || sc.classList.contains("rising")) return false;
   if (!window.NEST_SOCIAL || !window.NEST_SOCIAL.me()) return false;
   if (b.contains("king-on") || b.contains("king-story") || (b.contains("immersive") && !b.contains("sheet-closed")) || ambientState().fishing) return false;
   return !document.querySelector(BUSY);
@@ -75,7 +75,7 @@ if (waiting) {
   let t0 = 0, calm = 0; // 从小岛出来那一刻开始算：输暗号、加载、播鱼王开场的时间都不算
   const timer = setInterval(() => {
     const app = $("#app"), b = document.body.classList;
-    if (!app || app.hidden || $("#scene").classList.contains("loading3d")) return;
+    if (!app || app.hidden || $("#scene").matches(".loading3d, .rising")) return; // v90：小岛还在往上浮
     if (b.contains("king-on") || b.contains("king-story")) { t0 = calm = 0; return; }
     t0 ||= Date.now();
     const age = Date.now() - t0;
