@@ -4,3 +4,4 @@ site/data.enc.json
 __pycache__/
 .dev-worker.log
 .dev-site.log
+tools/trial/node_modules
