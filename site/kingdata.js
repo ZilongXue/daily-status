@@ -23,6 +23,8 @@ export const TODO = {
   duel: { who: "狸猫茶师", text: "带着搭档去溪口吧。记住，最后一刻再闪。", plain: "走到溪口，放搭档下水。" },
   done: { who: "年年", text: "下一位的线索还没漂到。", plain: "" },
 };
+// 摇杆上方常驻的小目标（点一下自己走过去）
+export const GOAL = { bottle: "码头漂来一只瓶子", fox: "去樱花岛找狐狸巫女", scent: "循着西瓜味找", tea: "去问问狸猫茶师", mate: "在樱花岛码头钓香鱼", duel: "去溪口会年年" };
 export const SCENTS = {
   pond: { label: "👃 闻一闻", at: "锦鲤池边", text: "淡淡的，像隔壁有人刚切开一只西瓜。锦鲤们也在往下游看。", k: 1 },
   bridge: { label: "👃 闻一闻", at: "小桥边", text: "清楚多了。水里的石头被啃得干干净净，留下一道道细细的牙印。", k: 2 },

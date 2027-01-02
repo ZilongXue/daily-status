@@ -1,6 +1,6 @@
 // 鱼王「鱼传尺素」（v82）：漂流瓶 → 信匣 → 线索 → 搭档 → 水下对决 → 交信。剧情文字在 kingdata.js，对决在 king1.js。
 // 和小岛的接口只有三个：scene3d.js 每帧调 tick()、取 spots()；life-ui.js 的 /life 里带着 king 这一段进度。
-import { KINGS, TODO, SCENTS, TALK, MATE_NAMES, STEPS } from "./kingdata.js?v=82";
+import { KINGS, TODO, GOAL, SCENTS, TALK, MATE_NAMES, STEPS } from "./kingdata.js?v=82";
 import * as SND from "./kingsound.js?v=82";
 
 const LIFE = () => window.NEST_LIFE, S = () => window.NEST_SOCIAL, R = () => window.NEST3D;
@@ -51,8 +51,13 @@ async function bottle() {
 /* ---------------------------------------------------------------- 信匣 */
 const SCALE = '<svg viewBox="0 0 40 44"><path d="M20 2C32 6 38 16 36 28 33 38 26 42 20 42S7 38 4 28C2 16 8 6 20 2z" fill="#9fdb93" stroke="#fff" stroke-width="2.5"/><path d="M9 17l5 4 6-5 6 5 5-4M7 28l7 4 6-5 6 5 7-4" fill="none" stroke="#2f7a46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const halfLetter = (k) => `<div class="half"><span>${esc(k.left)}</span></div>`;
-// 人已经在樱花岛上：信匣里给一个"走过去"，直接走到下一个该去的地方
-const way = (k) => { if (!R() || !R().isle || R().isle() !== "sakura") return null; const q = { fox: "isle:native:kitsune", tea: "isle:native:tanuki", mate: k.haveMate ? "king:mouth" : "isle:fish", duel: "king:mouth", scent: "king:" + Object.keys(SCENTS).find((x) => !k.scent.includes(x)) }[k.step]; return q || null; };
+// 下一步该走到哪：在主岛先去码头坐船，在别的岛先回主岛，到了樱花岛直接走到跟前
+function way(k) {
+  if (!R() || !R().isle || !GOAL[k.step]) return null; const at = R().isle();
+  if (k.step === "bottle") return at ? "isle:home" : "king:bottle"; if (!at) return "boat"; if (at !== "sakura") return "isle:home";
+  return { fox: "isle:native:kitsune", tea: "isle:native:tanuki", mate: k.haveMate ? "king:mouth" : "isle:fish", duel: "king:mouth", scent: "king:" + Object.keys(SCENTS).find((x) => !k.scent.includes(x)) }[k.step];
+}
+function walk() { const k = K(), w = k && way(k); if (!w || playing) return; SND.wake(); SND.S.tap(); R().goSpot(w); if (w === "boat") S().say("到船边点“出海”，坐船去樱花岛 ⛵"); }
 async function box(fresh) {
   const k = K(); if (!k) return; await readMate(); const done = STEPS.indexOf(k.step) >= 6, t = TODO[k.step];
   const clue = k.step === "mate" && k.haveMate ? { who: "狸猫茶师", text: "香鱼请到了！带它去溪口，给它起个名字吧。", plain: "在樱花岛往溪口走，就是西瓜味最浓的地方。" } : t;
@@ -64,7 +69,7 @@ async function box(fresh) {
   return new Promise((ok) => d.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]"), i = e.target.closest("[data-i]");
     if (a && a.dataset.a === "plain") { SND.S.tap(); const p = document.createElement("p"); p.className = "plain"; p.textContent = clue.plain; a.replaceWith(p); return; }
-    if (a && a.dataset.a === "go") { SND.S.tap(); drop(d); ok(); R().goSpot(way(k)); return; }
+    if (a && a.dataset.a === "go") { SND.S.tap(); drop(d); ok(); walk(); return; }
     if (a && a.dataset.a === "tune") { SND.wake(); SND.playTune(0, 12); return; }
     if (a && a.dataset.a === "again") { drop(d); ok(); setTimeout(() => { busy = false; once(duel)(); }, 0); return; }
     if (i && done && i.dataset.i === "0") { SND.S.tap(); drop(d); ok(letterCard(false)); return; }
@@ -125,8 +130,9 @@ function buildHome(k) {
   const prof = [[0, 0], [0.085, 0], [0.1, 0.02], [0.1, 0.2], [0.085, 0.25], [0.04, 0.3], [0.036, 0.37], [0.046, 0.375], [0.046, 0.395]].map(([a, b]) => new THREE.Vector2(a, b));
   const b = new THREE.Mesh(new THREE.LatheGeometry(prof, 22), glass), c = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.03, 0.07, 14), k.toon(0xc98f5c)), p = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.19, 14), k.toon(0xfff0d0)), r = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.03, 14), k.toon(0xff7f9f)); c.position.y = 0.41; p.position.y = 0.115; r.position.y = 0.12;
   const v = new THREE.Group(); v.add(p, r, c, b); v.position.y = -0.16; const tilt = new THREE.Group(); tilt.add(v); g.add(tilt); g.scale.setScalar(1.9); const gl = k.glowSprite(0xffd58a, 1.9); gl.renderOrder = -1; gl.position.y = 0.05; g.add(gl); g.traverse((m) => { m.raycast = () => {}; m.userData.dynamic = true; m.userData.noShadow = true; });
+  const beam = k.glowSprite(0xffe3a0, 1); beam.scale.set(0.75, 4.2, 1); beam.position.y = 1.5; g.add(beam); const up = Array.from({ length: 7 }, (_, i) => { const s = k.glowSprite(0xffe08a, 0.16); s.userData.p = i / 7; g.add(s); return s; });
   const D = k.DOCK, side = new THREE.Vector3(D.dir.z, 0, -D.dir.x); if (side.x + side.z < 0) side.negate(); const at = D.tip.clone().addScaledVector(D.dir, -2.55); g.position.copy(at).addScaledVector(D.dir, 0.32).addScaledVector(side, 0.9).setY(k.SEA_Y); k.world.add(g);
-  return { g, tilt, gl, at: at.clone().setY(0), y: k.SEA_Y };
+  return { g, tilt, gl, beam, up, at: at.clone().setY(0), y: k.SEA_Y };
 }
 function buildSakura(k) {
   const [THREE, { buildFishV2 }, { LOOKS }] = T3, root = k.isle.root, nav = k.isle.nav, out = { root, puffs: [], at: {} };
@@ -140,7 +146,7 @@ function tick(t, dt) {
   if (!on() || playing) return; const k = K(), kind = R().isle(); if (!T3) { loadKit(); return; }
   if (!kind) {
     if (k.step === "bottle" && !P.home && !R().kit().isle) P.home = buildHome(R().kit());
-    const h = P.home; if (h) { h.g.visible = k.step === "bottle"; if (h.g.visible) { h.g.position.y = h.y + Math.sin(t * 1.5) * 0.04; h.tilt.rotation.set(0.35 + Math.sin(t * 1.1) * 0.12, t * 0.15, 0.3 + Math.sin(t * 1.35) * 0.14); h.gl.material.opacity = 0.26 + 0.14 * Math.sin(t * 2.4); } }
+    const h = P.home; if (h) { h.g.visible = k.step === "bottle"; if (h.g.visible) { h.g.position.y = h.y + Math.sin(t * 1.5) * 0.04; h.tilt.rotation.set(0.35 + Math.sin(t * 1.1) * 0.12, t * 0.15, 0.3 + Math.sin(t * 1.35) * 0.14); h.gl.material.opacity = 0.26 + 0.14 * Math.sin(t * 2.4); h.beam.material.opacity = 0.34 + 0.12 * Math.sin(t * 1.7); for (const s of h.up) { const u = (t * 0.22 + s.userData.p) % 1, a = s.userData.p * 25 + t * 0.5; s.position.set(Math.cos(a) * 0.2, 0.1 + u * 1.9, Math.sin(a) * 0.2); s.material.opacity = Math.sin(u * 3.14) * 0.95; } } }
   } else if (kind === "sakura") {
     const kit = R().kit(); if (!kit.isle || !kit.isle.nav.ready()) return; if (!P.sakura || P.sakura.root !== kit.isle.root) P.sakura = buildSakura(kit);
     const s = P.sakura, later = STEPS.indexOf(k.step) > 2; for (const q of s.puffs) { const show = k.step === "scent" || (later && q.id === "mouth"); for (const p of q.list) { p.visible = show; if (!show) continue; const u = (t * 0.16 + p.userData.p) % 1, a = p.userData.a + t * 0.25; p.position.set(q.x + Math.cos(a) * (0.16 + u * 0.3), q.y + 0.08 + u * 1.05, q.z + Math.sin(a) * (0.16 + u * 0.22)); p.scale.setScalar(0.16 + u * 0.34); p.material.opacity = Math.sin(u * 3.14) * (0.3 + 0.16 * (SCENTS[q.id].k)) * (k.scent.includes(q.id) && !later ? 0.35 : 1); } }
@@ -168,6 +174,8 @@ function entry() {
   const hud = document.querySelector(".game-hud"); let b = document.getElementById("kg-hud");
   if (show && hud && !b) { b = document.createElement("button"); b.type = "button"; b.id = "kg-hud"; b.textContent = "💌"; b.title = "信匣"; b.setAttribute("aria-label", "信匣"); hud.appendChild(b); b.addEventListener("click", () => { seen = b.dataset.sig; store.set("nest.king.seen", seen); b.classList.remove("dot"); openBox(); }); style(); }
   if (b) { b.hidden = !show; b.dataset.sig = sig; b.classList.toggle("dot", seen !== sig && k.step !== "done"); }
+  let g = document.getElementById("kg-goal"); if (hud && !g) { g = document.createElement("button"); g.type = "button"; g.id = "kg-goal"; g.addEventListener("click", walk); hud.appendChild(g); style(); }
+  if (g) { const t = GOAL[k.step]; g.hidden = !t; if (t) g.innerHTML = `<i>${k.step === "bottle" ? "🍾" : "🐟"}</i><span>${k.step === "mate" && k.haveMate ? "带香鱼去溪口" : t}${k.step === "scent" ? ` ${k.scent.length}/3` : ""}</span><b>过去</b>`; }
   const apps = document.querySelector(".ph-apps"); if (show && apps && !document.getElementById("kg-app")) { const a = document.createElement("button"); a.type = "button"; a.id = "kg-app"; a.innerHTML = '<span class="ai">💌</span><span class="al">信匣</span>'; a.addEventListener("click", (e) => { e.stopPropagation(); if (window.NEST_VIEW && window.NEST_VIEW.closeSheet) window.NEST_VIEW.closeSheet(); openBox(); }); apps.appendChild(a); }
   if (k.step === "bottle" && !hinted && R() && R().lifeReady) { hinted = true; R().lifeReady.then(() => setTimeout(() => S().say("码头边好像漂来了什么东西，闪闪的"), 2600)); }
   if (k.step === "duel" && store.get("nest.king1.won")) { store.set("nest.king1.won", ""); king("win").catch(() => store.set("nest.king1.won", "1")); }
