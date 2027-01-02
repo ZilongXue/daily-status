@@ -64,7 +64,7 @@ function boot() {
     if (!e.target.closest("[data-species]")) return;
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
-  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, itemIcon, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
+  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, travel, itemInfo, itemIcon, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
   import("./loop-ui.js?v=82").catch((e) => console.warn("loop-ui", e));
   refresh();
 }

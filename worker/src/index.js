@@ -32,7 +32,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { gamesGet, gamesPost, checkWishEvent, luckyFish } from "./games.js";
 import { ledger, dayCount, ensureIndexes, setOutfitSlots } from "./ledger.js";
-import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf, coinSpend, coinsNow, rodLevel, gain, fishMul, farmPerks, kingFish } from "./life.js";
+import { lifeGet, lifePost, bagAdd, bagTake, whereOf, omikujiBuff, bagKeyForFish, fishEnv, catchable, rollWeighted, sizeOf, coinSpend, coinsNow, rodLevel, gain, fishMul, farmPerks } from "./life.js";
 import { giftAuthorized, giftGet, giftPost } from "./gift.js";
 import { FISH } from "../../site/fishdata.js";
 import { PHOTO_LIMITS, JP_SHOP, SNOW_SHOP, VOLC_SHOP, SEED_COIN, SEASONS, seasonOf, OFF_SEASON_DAYS } from "../../site/lifedata.js";
@@ -409,8 +409,7 @@ async function fish(env, who, pay, spot, ctx, mini = false, force = null) {
     const n = dayCount(L, "pool", who);
     if (!n) { const hi = ids.filter((id) => FISH[id].rarity !== "common"); if (hi.length) { ids = hi; poolBonus = true; } }
   }
-  const quest = await kingFish(env, spot).catch(() => null); // v82 鱼王剧情：茶师撒了茶末，这一竿一定是香鱼
-  const id = force && FISH[force] ? force : quest ? quest : rollWeighted(ids, await fishMul(env, who).catch(() => 0)); // force：本地测试用（DEV）
+  const id = force && FISH[force] ? force : rollWeighted(ids, await fishMul(env, who).catch(() => 0)); // force：本地测试用（DEV）
   const rarity = FISH[id].rarity;
   const cm = sizeOf(id);
   if (mini && rarity !== "common" && id !== "chest") {

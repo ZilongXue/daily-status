@@ -2,7 +2,7 @@
 import worker from "../../worker/src/index.js";
 import schema from "../../worker/schema.sql";
 
-const KEY = "nest.trial.db", API = "https://trial.invalid";
+const KEY = "nest.trial.db2", API = "https://trial.invalid";
 const b64 = (u) => { let s = ""; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* 存不下就只在内存里 */ } }, del: (k) => { try { localStorage.removeItem(k); } catch { /* 没有就算了 */ } } };

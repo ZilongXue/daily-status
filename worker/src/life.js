@@ -13,7 +13,7 @@
 //   sail {dest, dishes:[1–3]} / unload        出海 / 船回来了卸货
 //   brace {i} / repair {decor} / shoo / collect {i} / whale    突发事件
 //   claim {n}                                 领图鉴奖励
-//   king {do: bottle|fox|scent|tea|mate|win, ...}   鱼王剧情（v82），进度两个人共用
+//   king {do: bottle|tea|win, box?}   鱼王剧情（v82），进度两个人共用
 //   bedpet {kind}                             床上的宠物选哪种（两边同步）
 import { ledger } from "./ledger.js";
 import { FISH } from "../../site/fishdata.js";
@@ -27,7 +27,7 @@ import {
   QMUL, qualRoll, skillLevel, XP, MACHINES, MACHINE_MAX, MACHINE_MAX_BIG, canProcess, specMatch, SITES, SITE_ORDER, FORAGE, CAFE,
   festivalOn, seasonOf, shipSlot, shipNext, QUICK_MUL,
 } from "../../site/lifedata.js";
-import { KING_OPEN, STEPS as KSTEPS, SCENTS, KING_REWARD } from "../../site/kingdata.js";
+import { KING_OPEN, STEPS as KSTEPS, KING_REWARD } from "../../site/kingdata.js";
 
 const H = 3600000;
 const rand01 = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -451,18 +451,11 @@ function volcView(s, who, today) {
 }
 // ---------------------------------------------------------------- 鱼王「鱼传尺素」（v82）：第一章年年
 const kingOpen = (env) => env.DEV === "1" || now() >= KING_OPEN;
-const kingOf = (s) => (s.king ||= { step: 0, at: 0, scent: [], mate: null, tries: 0, done: null });
+const kingOf = (s) => (s.king ||= { step: 0, at: 0, mate: null, tries: 0, done: null });
 const kingStep = (s) => KSTEPS[(s.king && s.king.step) || 0];
-const KING_ID = "streamer"; // 搭档是一条普通香鱼
 function kingView(s, env) {
   const k = s.king || {};
-  return { open: kingOpen(env), step: kingStep(s), at: k.at || 0, scent: k.scent || [], mate: k.mate || null, tries: k.tries || 0, done: k.done || null, haveMate: (s.bag["f:" + KING_ID] || 0) > 0 };
-}
-// /fish 用：茶师撒了茶末的那几天，樱花岛的下一竿一定是香鱼（背包里已经有一条就照常）
-export async function kingFish(env, spot) {
-  if (spot !== "far:sakura" || !kingOpen(env)) return null;
-  const { s } = await load(env);
-  return kingStep(s) === "mate" && !(s.bag["f:" + KING_ID] > 0) ? KING_ID : null;
+  return { open: kingOpen(env), step: kingStep(s), at: k.at || 0, mate: k.mate || null, tries: k.tries || 0, done: k.done || null };
 }
 // /fish 用：今天抽到大吉的人钓鱼更容易出稀有鱼
 export async function omikujiBuff(env, who, day) {
@@ -1197,13 +1190,8 @@ export async function lifePost(env, b, deps) {
         const go = () => { k.step = idx + 1; k.at = T; };
         let out = {};
         if (b.do === "bottle") { go(); if (!s.islands.includes("sakura")) s.islands.push("sakura"); log(fx, "life", "king:box"); } // 还没去过樱花岛的话，海鸥船长送一程
-        else if (b.do === "scent") {
-          if (!SCENTS[b.at]) return { error: "bad spot" };
-          if (!k.scent.includes(b.at)) k.scent.push(b.at);
-          if (k.scent.length >= Object.keys(SCENTS).length) go();
-        } else if (b.do === "mate") { // 给搭档起名（密文，和宠物名字一样）
+        else if (b.do === "tea") { // 茶师借出搭档，顺手起名（密文，和宠物名字一样）
           if (typeof b.box !== "string" || !b.box || b.box.length > 400) return { error: "bad name" };
-          if (!take(s, "f:" + KING_ID)) return { error: "not in bag", status: 409 };
           k.mate = b.box; go();
         } else if (b.do === "win") {
           go(); k.done = { ts: T, by: who };
@@ -1222,7 +1210,7 @@ export async function lifePost(env, b, deps) {
       case "debug_king": { // 本地测试 / 试玩版：跳到某一步
         if (env.DEV !== "1") return { error: "nope", status: 403 };
         if (Array.isArray(b.islands)) s.islands = b.islands.map(String);
-        if (KSTEPS.includes(b.step)) { const i = KSTEPS.indexOf(b.step); s.king = { step: i, at: T, scent: i > 2 ? Object.keys(SCENTS) : [], mate: typeof b.box === "string" ? b.box : null, tries: 0, done: i >= 6 ? { ts: T, by: who } : null }; }
+        if (KSTEPS.includes(b.step)) { const i = KSTEPS.indexOf(b.step); s.king = { step: i, at: T, mate: typeof b.box === "string" ? b.box : null, tries: 0, done: i >= KSTEPS.indexOf("done") ? { ts: T, by: who } : null }; }
         return { ok: true };
       }
       case "debug_skill": {
