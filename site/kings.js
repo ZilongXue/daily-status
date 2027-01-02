@@ -6,7 +6,7 @@ import * as SND from "./kingsound.js?v=82";
 const LIFE = () => window.NEST_LIFE, S = () => window.NEST_SOCIAL, R = () => window.NEST3D;
 const K = () => { const s = LIFE() && LIFE().state(); return s && s.king; };
 const on = () => { const k = K(); return !!(k && k.open); };
-const step = () => STEPS[STEP_I[K().step]] || STEPS[0], now = (id) => on() && !K().wait && K().step === id; // 现在走到哪；这一章还没到日子就先等着
+const step = () => STEPS[STEP_I[K().step]] || STEPS[0], now = (id) => on() && K().step === id; // 现在走到哪
 const won = (id) => !!(K() && K().done && K().done[id]), count = () => KINGS.filter((q) => won(q.id)).length;
 const other = () => S().whoName(S().me() === "her" ? "me" : "her"), waiting = () => K().step === "shuangli-duel" && K().mine && !K().echo; // 回声留好了，等对方来
 const fill = (t) => t.replaceAll("{搭档}", mate || "搭档").replaceAll("{对方}", other());
@@ -36,7 +36,7 @@ export async function say(lines, host) {
   if (own) host.remove();
 }
 const king = async (d, body = {}) => { const r = await LIFE().api("king", { do: d, ...body }); await LIFE().refresh(); return r; };
-const oops = (e) => { const m = { "not here": "要先走到那里才行", "not yet": "前面还有一步没做完", "not open": "还没到时候" }[e.message]; S().say(m || "没成功，网络好像不太好"); LIFE().refresh(); };
+const oops = (e) => { const m = { "not here": "要先走到那里才行", "not yet": "前面还有一步没做完" }[e.message]; S().say(m || "没成功，网络好像不太好"); LIFE().refresh(); };
 let busy = false; const once = (f) => async () => { if (busy || playing) return; busy = true; try { SND.wake(); await f(); } catch (e) { console.warn("king", e); oops(e); } finally { busy = false; } };
 
 /* ---------------------------------------------------------------- 漂流瓶 */
@@ -53,20 +53,18 @@ async function bottle() {
 
 /* ---------------------------------------------------------------- 信匣 */
 const SCALE = '<svg viewBox="0 0 40 44"><path d="M20 2C32 6 38 16 36 28 33 38 26 42 20 42S7 38 4 28C2 16 8 6 20 2z" fill="#9fdb93" stroke="#fff" stroke-width="2.5"/><path d="M9 17l5 4 6-5 6 5 5-4M7 28l7 4 6-5 6 5 7-4" fill="none" stroke="#2f7a46" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-const day = (ts) => { const d = new Date(ts + 8 * 3600e3); return `${d.getUTCMonth() + 1}月${d.getUTCDate()}日`; };
 // 带我过去：同一座岛上走过去；隔着海就直接坐船，到了接着走
 const SPOT = { bottle: "king:bottle", tea: "isle:native:tanuki", duel: "king:mouth", hulu: "isle:native:polarbear", "hulu-duel": "king:ice", laogui: "king:turtle", "laogui-duel": "king:pool", huoshao: "isle:native:parrot", "huoshao-duel": "king:lake", shierzhang: "king:gull", "shierzhang-duel": "king:dock", shuangli: "king:turtle", "shuangli-duel": "king:dock" };
 const ISLE = { sakura: "樱花岛", snow: "雪岛", volcano: "火山岛" };
 async function walk() {
-  const k = K(), w = k && !k.wait && !waiting() && SPOT[k.step]; if (!w || playing || walk.on) return; walk.on = true; SND.wake(); SND.S.tap();
+  const k = K(), w = k && !waiting() && SPOT[k.step]; if (!w || playing || walk.on) return; walk.on = true; SND.wake(); SND.S.tap();
   try { const at = R().isle(), to = step().at === "home" ? null : step().at; if (at !== to) { if (at) await LIFE().travel("home"); if (to) await LIFE().travel(to); await wait(300); } for (let i = 0; i < 24 && !R().spots().some((q) => q.id === w); i++) await wait(150); R().goSpot(w); } finally { walk.on = false; }
 }
 async function box(fresh) {
   const k = K(); if (!k) return; await readMate(); const q = step(), done = k.step === "done", t = TODO[k.step], n = count(), N = ["", "一", "两", "三", "四", "五", "六"], here = R().isle() || "home";
   const d = await layer("box", `<div class="bx" role="dialog" aria-label="信匣"><button class="x" aria-label="关上信匣">✕</button><h2>鱼传尺素</h2><p class="sub">${done ? "六片信，都在这里了" : n ? `六片信，找到${N[n]}片` : "六格，都还空着"}</p>
-    <div class="slots">${KINGS.map((w, i) => { const got = won(w.id), live = !got && i === q.ch && k.step !== "bottle" && !k.wait, m = `-webkit-mask-image:url(king/${w.id}.webp);mask-image:url(king/${w.id}.webp)`; return `<button class="sl ${got ? "got" : live ? "live" : ""}" data-i="${i}" ${got ? "" : "disabled"}>${got ? `<img src="king/${w.id}.webp" alt=""><b>${w.name}</b><i class="seal">${SCALE}</i>` : `<span class="sil" style="${m}"></span><b>${live ? w.name : "？"}</b>`}</button>`; }).join("")}</div>
+    <div class="slots">${KINGS.map((w, i) => { const got = won(w.id), live = !got && i === q.ch && k.step !== "bottle", m = `-webkit-mask-image:url(king/${w.id}.webp);mask-image:url(king/${w.id}.webp)`; return `<button class="sl ${got ? "got" : live ? "live" : ""}" data-i="${i}" ${got ? "" : "disabled"}>${got ? `<img src="king/${w.id}.webp" alt=""><b>${w.name}</b><i class="seal">${SCALE}</i>` : `<span class="sil" style="${m}"></span><b>${live ? w.name : "？"}</b>`}</button>`; }).join("")}</div>
     <div class="clue">${done ? '<p class="c">信合上了，灯塔也亮着。</p><button class="kg-btn" data-a="full">再读整封信</button><p class="q">点上面的鱼王，可以再去找它玩。</p>'
-      : k.wait ? `<p class="c">下一位信使还在路上。</p><p class="q">${day(k.wait)}，它会游到附近。</p>`
       : waiting() ? `<p class="c">你的回声已经留在线上了。</p><p class="q">等${esc(other())}来拉另一头，两半信就合上。</p>`
       : `${t.who ? `<b>${t.who}说</b>` : ""}<p>${esc(fill(t.text))}</p><button class="kg-btn go" data-a="go">${here === q.at ? "现在过去" : q.at === "home" ? "坐船回家" : "坐船去" + ISLE[q.at]}</button>`}</div></div>`);
   if (fresh) d.classList.add("fresh"); SND.S.page();
@@ -182,7 +180,7 @@ function buildIsle(kit, kind) {
   else { const w = R().spots().find((q) => q.id === (kind === "snow" ? "isle:fish" : "isle:spring")); if (!w) return null; const c = kind === "snow" && kit.isle.bob ? kit.isle.bob : w; const q = near(nav, w.x + 0.42, w.z + 0.3); o.at = v(q); const k = kind === "snow" ? [0xffffff, 0x9fd8ff] : [0xffb066, 0xffe08a]; o.puff = puffs(kit, root, c.x, (c.y || 0) + 0.02, c.z, k); }
   return o;
 }
-const between = (a, b) => { const i = STEP_I[K().step]; return !K().wait && i >= STEP_I[a] && i <= STEP_I[b]; };
+const between = (a, b) => { const i = STEP_I[K().step]; return i >= STEP_I[a] && i <= STEP_I[b]; };
 function tick(t, dt) {
   if (!on() || playing) return; const k = K(), kind = R().isle(), kit = R().kit(); if (!T3) { loadKit(); return; }
   if (!kind) {
@@ -224,12 +222,12 @@ ask("sakura", "tanuki", "tea", tea); ask("snow", "polarbear", "hulu", talk("hulu
 const openBox = once(() => box());
 let seen = store.get("nest.king.seen") || "", hinted = false;
 function entry() {
-  if (!on()) return; const k = K(), show = k.step !== "bottle", sig = k.step + (k.wait ? "-" : ""); if (k.mate && k.mate !== mateBox) readMate().then(entry);
+  if (!on()) return; const k = K(), show = k.step !== "bottle", sig = k.step; if (k.mate && k.mate !== mateBox) readMate().then(entry);
   const hud = document.querySelector(".game-hud"); let b = document.getElementById("kg-hud");
   if (show && hud && !b) { b = document.createElement("button"); b.type = "button"; b.id = "kg-hud"; b.textContent = "💌"; b.title = "信匣"; b.setAttribute("aria-label", "信匣"); hud.appendChild(b); b.addEventListener("click", () => { seen = b.dataset.sig; store.set("nest.king.seen", seen); b.classList.remove("dot"); openBox(); }); style(); }
-  if (b) { b.hidden = !show; b.dataset.sig = sig; b.classList.toggle("dot", seen !== sig && k.step !== "done" && !k.wait); }
+  if (b) { b.hidden = !show; b.dataset.sig = sig; b.classList.toggle("dot", seen !== sig && k.step !== "done"); }
   let g = document.getElementById("kg-goal"); if (hud && !g) { g = document.createElement("button"); g.type = "button"; g.id = "kg-goal"; g.addEventListener("click", walk); hud.appendChild(g); style(); }
-  if (g) { const w8 = waiting(), t = k.wait ? "" : w8 ? "等{对方}来拉另一头" : GOAL[k.step]; g.hidden = !t; g.classList.toggle("wait", w8); if (t) g.innerHTML = `<i>${k.step === "bottle" ? "🍾" : step().duel ? "🐟" : "💌"}</i><span>${esc(fill(t))}</span><b>过去</b>`; }
+  if (g) { const w8 = waiting(), t = w8 ? "等{对方}来拉另一头" : GOAL[k.step]; g.hidden = !t; g.classList.toggle("wait", w8); if (t) g.innerHTML = `<i>${k.step === "bottle" ? "🍾" : step().duel ? "🐟" : "💌"}</i><span>${esc(fill(t))}</span><b>过去</b>`; }
   const apps = document.querySelector(".ph-apps"); if (show && apps && !document.getElementById("kg-app")) { const a = document.createElement("button"); a.type = "button"; a.id = "kg-app"; a.innerHTML = '<span class="ai">💌</span><span class="al">信匣</span>'; a.addEventListener("click", (e) => { e.stopPropagation(); if (window.NEST_VIEW && window.NEST_VIEW.closeSheet) window.NEST_VIEW.closeSheet(); openBox(); }); apps.appendChild(a); }
   if (k.step === "bottle" && !hinted && R() && R().lifeReady) { hinted = true; R().lifeReady.then(() => setTimeout(() => S().say("码头边好像漂来了什么东西，闪闪的"), 2600)); }
   const w = store.get("nest.king.won"); if (w) { let a = null; try { a = JSON.parse(w); } catch { /* 坏了就算了 */ } store.set("nest.king.won", ""); if (a && a[0] === k.step) king(a[0], a[1]).catch(() => store.set("nest.king.won", w)); }

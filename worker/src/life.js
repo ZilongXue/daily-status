@@ -451,16 +451,15 @@ function volcView(s, who, today) {
 }
 // ---------------------------------------------------------------- 鱼王「鱼传尺素」（v82）
 // s.king = { step 走到第几步, at, mate 搭档的名字（密文）, tries 这一位输过几次, done: { 鱼王 id: { ts, by } }, echo: { me, her } 第六章各自留下的回声, dance: { me, her } 第五章随手画的舞 }
-const kingOpen = (env, ch = 0) => env.DEV === "1" || ch >= KKINGS.length || now() >= KKINGS[ch].open;
 function kingOf(s) {
   const k = (s.king ||= { step: 0, at: 0, mate: null, tries: 0, done: {} });
   if (!k.done) k.done = {}; else if (k.done.ts) k.done = { niannian: k.done }; // 只有第一章的时候存的样子
   k.echo ||= {}; k.dance ||= {}; k.step = Math.max(0, Math.min(KSTEPS.length - 1, k.step | 0));
   return k;
 }
-function kingView(s, env, who) {
+function kingView(s, who) {
   const k = kingOf(s), q = KSTEPS[k.step], o = otherOf(who);
-  return { open: kingOpen(env), step: q.id, wait: kingOpen(env, q.ch) ? 0 : KKINGS[q.ch].open, at: k.at || 0, mate: k.mate || null, tries: k.tries || 0, done: k.done, echo: k.echo[o] || null, mine: !!k.echo[who], dance: k.dance[o] || k.dance[who] || null };
+  return { open: true, step: q.id, at: k.at || 0, mate: k.mate || null, tries: k.tries || 0, done: k.done, echo: k.echo[o] || null, mine: !!k.echo[who], dance: k.dance[o] || k.dance[who] || null };
 }
 const pairs = (L, n, lo, hi) => (Array.isArray(L) && L.length && L.length <= n && L.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x >= lo && x <= hi)) ? L.map((p) => p.map((x) => Math.round(x * 100) / 100)) : null);
 // /fish 用：今天抽到大吉的人钓鱼更容易出稀有鱼
@@ -473,7 +472,7 @@ export async function omikujiBuff(env, who, day) {
 function view(s, who, extra) {
   const today = extra.today;
   return {
-    king: kingView(s, extra.env, who),
+    king: kingView(s, who),
     bag: s.bag, recipes: s.recipes, eggs: s.eggs, pets: s.pets,
     coins: s.coins, ship: shipView(s), tools: s.tools, earned: s.earned || 0,
     q: s.q || {}, skill: { me: skillsOf(s, "me"), her: skillsOf(s, "her") }, machines: s.machines || [], wish: s.wish || {}, repaired: s.repaired || {},
@@ -1187,13 +1186,12 @@ export async function lifePost(env, b, deps) {
         return { fest: f.id, items: f.gift.items, stars: f.gift.stars };
       }
       case "king": { // 鱼王剧情：一步一步往前，做过的再发一次就当没事（两个人同时点也不会乱）
-        const k = kingOf(s), idx = STEP_I[b.do], q = KSTEPS[idx], done = () => kingView(s, env, who);
+        const k = kingOf(s), idx = STEP_I[b.do], q = KSTEPS[idx], done = () => kingView(s, who);
         if (!q || b.do === "done") return { error: "bad step" };
         const echo = pairs(b.echo, ECHO_MAX, 0, 90), dance = pairs(b.dance, 48, -1, 1); // 再玩一次也会留下新的回声和舞步
         const keep = () => { if (echo && q.ch === 5) k.echo[who] = echo; if (dance && q.ch === 4) k.dance[who] = dance; };
         if (k.step > idx) { if (q.duel && k.done[KKINGS[q.ch].id]) keep(); return { ok: true, already: true, king: done() }; }
         if (k.step < idx) return { error: "not yet", status: 409 };
-        if (!kingOpen(env, q.ch)) return { error: "not open", status: 409 };
         if (here(s, who) !== q.at) return { error: "not here", status: 409 };
         if (b.do === "tea") { // 茶师借出搭档，顺手起名（密文，和宠物名字一样）
           if (typeof b.box !== "string" || !b.box || b.box.length > 400) return { error: "bad name" };

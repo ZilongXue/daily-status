@@ -1,16 +1,14 @@
 // 鱼王「鱼传尺素」的剧情数据（网页和 worker 共用，改了这里 worker 会跟着部署）。
 // 六章连成一条线，进度两个人共用一份：谁先做到哪一步，另一个人接着往下做。每章最多「问一句、做一件小事」，然后就是对决。
-const bj = (m, d) => Date.UTC(2027, m - 1, d) - 8 * 3600e3; // 北京时间零点
-export const KING_OPEN = bj(1, 9); // 漂流瓶漂到码头
 
-// 六位鱼王：open 首演日；isle 住在哪座岛；left / right 是那半句信；reward 第一次赢的奖励
+// 六位鱼王：上线就全部开放，打完一位出下一位；isle 住在哪座岛；left / right 是那半句信；reward 第一次赢的奖励
 export const KINGS = [
-  { id: "niannian", name: "年年", sub: "香鱼", isle: "sakura", open: bj(1, 9), hint: "大冬天的，溪边却有西瓜味。", left: "樱花我没等到开", right: "，因为想赶在除夕前到家。", reward: { stars: 12, items: { matcha: 2, sakura: 2 } } },
-  { id: "hulu", name: "呼噜", sub: "睡鲨", isle: "snow", open: bj(1, 16), hint: "冰底下有人打呼噜。", left: "你织的手套，我弄丢了一只", right: "，正好，空出来的手给你牵。", reward: { stars: 12, items: { cocoa: 2, snowberry: 2 } } },
-  { id: "laogui", name: "老归", sub: "中华鲟", isle: "home", open: bj(1, 22), hint: "它只在月亮最圆的时候回来。", left: "走了这么远，我才知道有些路", right: "，走到头就是你门口。", reward: { stars: 12, items: { honey: 2, rice: 2 } } },
-  { id: "huoshao", name: "火烧云", sub: "巨骨舌鱼", isle: "volcano", open: bj(1, 30), hint: "脾气最大，也最讲礼貌。", left: "海图画完了，我再也不出海", right: "，除非船上坐着两个人。", reward: { stars: 12, items: { chili: 2, starbit: 1 } } },
-  { id: "shierzhang", name: "十二丈", sub: "皇带鱼", isle: "home", open: bj(2, 3), hint: "它说自己有十二丈长。", left: "今晚不用点灯", right: "，我已经看见家里的窗户了。", reward: { stars: 12, items: { pearl: 1, clam: 2 } } },
-  { id: "shuangli", name: "来来和回回", sub: "一对锦鲤", isle: "home", open: bj(2, 5), hint: "一来，一回。", left: "以后不会再有信了", right: "，有话我当面说。", reward: { stars: 30, items: { pearl: 2, honey: 2 } } },
+  { id: "niannian", name: "年年", sub: "香鱼", isle: "sakura", hint: "大冬天的，溪边却有西瓜味。", left: "樱花我没等到开", right: "，因为想赶在除夕前到家。", reward: { stars: 12, items: { matcha: 2, sakura: 2 } } },
+  { id: "hulu", name: "呼噜", sub: "睡鲨", isle: "snow", hint: "冰底下有人打呼噜。", left: "你织的手套，我弄丢了一只", right: "，正好，空出来的手给你牵。", reward: { stars: 12, items: { cocoa: 2, snowberry: 2 } } },
+  { id: "laogui", name: "老归", sub: "中华鲟", isle: "home", hint: "它只在月亮最圆的时候回来。", left: "走了这么远，我才知道有些路", right: "，走到头就是你门口。", reward: { stars: 12, items: { honey: 2, rice: 2 } } },
+  { id: "huoshao", name: "火烧云", sub: "巨骨舌鱼", isle: "volcano", hint: "脾气最大，也最讲礼貌。", left: "海图画完了，我再也不出海", right: "，除非船上坐着两个人。", reward: { stars: 12, items: { chili: 2, starbit: 1 } } },
+  { id: "shierzhang", name: "十二丈", sub: "皇带鱼", isle: "home", hint: "它说自己有十二丈长。", left: "今晚不用点灯", right: "，我已经看见家里的窗户了。", reward: { stars: 12, items: { pearl: 1, clam: 2 } } },
+  { id: "shuangli", name: "来来和回回", sub: "一对锦鲤", isle: "home", hint: "一来，一回。", left: "以后不会再有信了", right: "，有话我当面说。", reward: { stars: 30, items: { pearl: 2, honey: 2 } } },
 ];
 
 // 每一步：ch 属于哪一章；at 在哪座岛；duel 是对决；who + id 是要找的人
