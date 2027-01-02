@@ -718,7 +718,7 @@ function iglooParts(P, list, r = 0.78) {
 export async function paintedSnow(paint) {
   try {
     if (!paint.illuminate) return buildSnowIsle;
-    const { createWinter } = await import("./snow_paint3d.js?v=88");
+    const { createWinter } = await import("./snow_paint3d.js?v=93");
     return (args) => buildSnowIsle(args, (T, U) => createWinter(paint, T, U));
   } catch (e) {
     console.warn("Using original snow materials", e);

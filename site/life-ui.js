@@ -1,10 +1,10 @@
 // 小岛生活（v15）的界面：背包、小屋（做饭 / 孵蛋 / 宠物 / 信箱 / 菜谱 / 相册）、岛民、出海、突发事件、拍照、图鉴 2.0。
 // 后端是 /life 和 /photos（worker/src/life.js、index.js），游戏数据和后端共用 lifedata.js / fishdata.js。
 // 依赖 social.js 挂出来的 window.NEST_SOCIAL（令牌、加解密、say、钱包…）和 scene3d.js 的 window.NEST3D（3D 那一侧）。
-import { FISH, FISH_IDS } from "./fishdata.js?v=88";
-import * as L from "./lifedata.js?v=88";
-import { fishIcon, itemIcon, hasFishIcon } from "./fishicons.js?v=88";
-import * as DB from "./derbydata.js?v=88";
+import { FISH, FISH_IDS } from "./fishdata.js?v=93";
+import * as L from "./lifedata.js?v=93";
+import { fishIcon, itemIcon, hasFishIcon } from "./fishicons.js?v=93";
+import * as DB from "./derbydata.js?v=93";
 
 window.NEST_FISH = FISH;
 // 钓鱼大赛 2.0 的规则（social.js 是普通脚本，不能 import，从这里拿）
@@ -64,8 +64,8 @@ function boot() {
     if (!e.target.closest("[data-species]")) return;
     setTimeout(() => { const k = R().species && R().species(); if (k && S.me()) { lastBed = k; api("bedpet", { kind: k }).catch(() => {}); } }, 60);
   });
-  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, itemInfo, itemIcon, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
-  import("./loop-ui.js?v=88").catch((e) => console.warn("loop-ui", e));
+  window.NEST_LIFE = { line, remote, renderBook, refresh, state: () => life, api, act, travel, itemInfo, itemIcon, modal, card, closeModal, chip, qtag, fmt, esc, errText, shipModal };
+  import("./loop-ui.js?v=93").catch((e) => console.warn("loop-ui", e));
   refresh();
 }
 async function token() { return S.token(); }
@@ -340,6 +340,9 @@ const fishThumb = (ids, silhouette) => (thumbQ = thumbQ.then(async () => {
 /* ------------------------------------------------------------ 日记 / 对方的动作 */
 function line(e, w) {
   const V = L.VISITORS, P = L.PETS;
+  if (e.item === "king:box") return `${w}在码头捞起一只漂流瓶，里面有一只旧信匣 💌`;
+  if (e.item === "king:niannian") return `${w}钓到了溪流之王「年年」，拿到第一片信 🌸`;
+  const KING = { "king:hulu": "叫醒了冰底下的「呼噜」，拿回红手套和第二片信 🧤", "king:laogui": "陪「老归」走完了一圈，拿到第三片信 🌕", "king:huoshao": "和「火烧云」三跳三让，拿到第四片信 🔥", "king:shierzhang": "带「十二丈」舞了一段龙，拿到第五片信 🏮", "king:echo": "在同心线上留下了一段回声，等你来拉另一头 🪢", "king:shuangli": "牵起同心线，两半信合上了，灯塔也亮了 💌" }[e.item]; if (KING) return w + KING;
   if (e.kind === "cook") { if (e.item === "dark") return `${w}做出了一锅黑暗料理 🌑`; const r = L.RECIPES[e.item]; return r ? `${w}做了一道${r.name} ${r.emoji}` : ""; }
   if (e.kind === "hatch") { const p = P[e.item]; return p ? `${w}孵出了一只${p.name} ${p.emoji}${e.n === 3 ? "（闪光的！✨）" : ""}` : ""; }
   if (e.kind === "visit") { const v = V[e.item]; return v ? `${w}满足了${v.name}的心愿${e.n ? "，它决定搬到岛上住啦 🏡" : " 💝"}` : ""; }

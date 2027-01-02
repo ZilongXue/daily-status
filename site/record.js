@@ -2,11 +2,11 @@
 // 也能放自己手机里的歌——歌只存在这台设备的 IndexedDB 里，不上传、不进仓库。
 //   出了屋子、坐船去别的岛都接着放；放唱片时 ambient.js 的八音盒让位，海浪和虫鸣还在。
 //   🔇 静音、切到后台、鱼王对决时先停住，回来接着放。
-// v88 贴链接：B 站 / 网易云的链接用它们官方的网页播放器放（一个小窗，iframe）。跨站的播放器我们管不了暂停和进度，
+// v93 贴链接：B 站 / 网易云的链接用它们官方的网页播放器放（一个小窗，iframe）。跨站的播放器我们管不了暂停和进度，
 //   只能开和关；关上播放器时小窗缩到左上角接着放（不能把 iframe 搬家，一搬就重新加载，所以整个 .rec-ov 变成小窗）。
 // 用一个 <audio> 放：点下去的那一刻先放一圈"落针"的沙沙声（手机只认手指点下去那一刻的 play），歌下载好了再换上去。
 // 状态变了发 nest:record 事件，life3d 让留声机转起来。
-import { setRecord, ambientState } from "./ambient.js?v=88";
+import { setRecord, ambientState } from "./ambient.js?v=93";
 
 const V = new URL(import.meta.url).search;
 const $ = (q, el = document) => el.querySelector(q);

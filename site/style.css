@@ -1061,7 +1061,7 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
   .rec .rec-x { left: 272px; right: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .rec-disc { animation: none; } .rec-arm { transition: none; } }
-/* v88 加歌的小表单 + 贴链接的小窗 */
+/* v93 加歌的小表单 + 贴链接的小窗 */
 .rec-form { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px; border-radius: 16px; background: #f6e8d9; }
 .rec-form > div { display: flex; gap: 8px; }
 .rec-form textarea, .rec-form input[type=text] { font: inherit; font-size: 16px; width: 100%; min-width: 0; border: 0; border-radius: 11px; padding: 9px 11px; background: #fffdf8; color: var(--ink); resize: none; } /* 16px：小一点 iPhone 会自己放大页面 */
