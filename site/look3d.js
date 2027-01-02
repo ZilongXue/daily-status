@@ -104,8 +104,8 @@ export async function loadSurf(v = "") {
     surfU.value = t;
     if (PBR) {
       try {
-        const lib = await import("./paint3d.js?v=98");
-        [, lagoon] = await Promise.all([lib.load(v), import("./lagoon3d.js?v=98").catch(() => null)]);
+        const lib = await import("./paint3d.js?v=99");
+        [, lagoon] = await Promise.all([lib.load(v), import("./lagoon3d.js?v=99").catch(() => null)]);
         paint = lib;
       } catch (e) { console.warn("Using original materials", e); }
     }

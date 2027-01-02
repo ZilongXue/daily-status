@@ -1,10 +1,10 @@
-import { HOME } from "./scale3d.js?v=98";
+import { HOME } from "./scale3d.js?v=99";
 // 高台上的小木屋（视觉中心）+ 从草地爬上去的小木梯 + 踏脚石小路，还有一个通用的"灯光晕"小精灵。
 // 全部程序生成；不动的部分交给 batch3d 合批，窗户 / 烟囱的烟 / 光晕标了 dynamic。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { CLASSIC, paint, surfMaterial, tagSurf, SURF } from "./look3d.js?v=98";
-import { ISLE_K as K } from "./island3d.js?v=98";
+import { CLASSIC, paint, surfMaterial, tagSurf, SURF } from "./look3d.js?v=99";
+import { ISLE_K as K } from "./island3d.js?v=99";
 
 export { HOME }; // 小木屋中心（高台上），门朝镜头（+z）
 export const LADDER = { x: -0.3 * K }; // 木梯所在的 x（z 运行时沿着崖壁找）
@@ -339,5 +339,5 @@ export function buildHome({ toon, outlined, heightAt, tag, models = null }) {
     lanternBulb.material.color.setHex(lit > 0.5 ? 0xffe08a : 0xf3eee0);
   }
   // 地图 / 走路要避开的范围
-  return { root, stones, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop, half: 0.32 } };
+  return { root, roofSupports: { house, ladder, run, topY }, stones, update, setNight(k) { want = k; }, door: doorWorld, ladder: { x: LADDER.x, zBot, zTop, half: 0.32 } };
 }

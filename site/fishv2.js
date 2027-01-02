@@ -400,7 +400,7 @@ const merge = (list) => mergeGeometries(list.map(keep));
 /* ================================================================ 花纹 */
 // col: { back, side, belly, at?, pat: [[kind, hex, opts], ...] } 或者函数 (I) => Color
 // I = { t 0 鼻尖→1 尾柄, x, y, z, sy -1 腹→1 背, sz 侧面朝向 }
-function colorFn(S) {
+export function colorFn(S) {
   if (typeof S.col === "function") return S.col;
   const K = S.col;
   const back = C(K.back ?? K.side), side = C(K.side), belly = C(K.belly ?? K.side);

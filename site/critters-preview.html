@@ -37,9 +37,10 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { PET_LOOKS, VISITOR_LOOKS, EGG_PATTERNS, buildPet, buildVisitor, buildEgg, buildBoat } from "./critters3d.js?v=98";
-import { buildKitten } from "./her3d.js?v=98";
-import { buildDino } from "./dino3d.js?v=98";
+import { PET_LOOKS, VISITOR_LOOKS, EGG_PATTERNS, buildPet, buildVisitor, buildEgg, buildBoat } from "./critters3d.js?v=99";
+import { buildKitten } from "./her3d.js?v=99";
+import { buildDino } from "./dino3d.js?v=99";
+import { loadSurf } from "./look3d.js?v=99";
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById("c");
@@ -144,6 +145,9 @@ const showVis = !kind || kind === "visitor";
 const showEggs = !kind || kind === "egg";
 const showBoat = !kind || kind === "boat";
 const showSize = !kind || kind === "size";
+// Build the preview boat before enabling the game materials for critters.
+const previewBoat = showBoat && buildBoat(T);
+if (showPets || showVis || showSize) await loadSurf("?v=99");
 
 const SPECIES = Object.keys(PET_LOOKS);
 if (showPets) {
@@ -169,7 +173,7 @@ if (showVis) {
 if (showEggs || showBoat) {
   const list = [];
   if (showEggs) for (const p of focus[1] ? [focus[1]] : EGG_PATTERNS) { const e = buildEgg(p, T); e.root.scale.setScalar(1.6); list.push({ root: e.root, obj: e, kind: "egg", title: "蛋", sub: p + " (×1.6)", color: "#d08a6a", gr: 0.13 }); }
-  if (showBoat) { const b = buildBoat(T); list.push({ root: b.root, obj: b, kind: "boat", title: "小帆船", sub: "~0.9 长", color: "#5a9ec4", ground: "water", gr: 0.55 }); }
+  if (showBoat) list.push({ root: previewBoat.root, obj: previewBoat, kind: "boat", title: "小帆船", sub: "~0.9 长", color: "#5a9ec4", ground: "water", gr: 0.55 });
   row(list, kind === "egg" || kind === "boat" ? 0.5 : 0.46, 0.2, showBoat ? 0.95 : 0.25);
   if (showBoat && list.length > 1) { const b = list[list.length - 1]; b.root.parent.position.x += 0.5; b.root.rotation.y = yaw - 0.5; }
   items.push(...list);
@@ -189,6 +193,8 @@ if (showSize) {
   row([it], 1, 0.25, 1.15);
   for (const [o, f] of [[v, "visitor"], [p1, "pet"], [p2, "pet"], [e, "egg"]]) items.push({ root: o.root, obj: o, kind: f, inSize: true });
 }
+
+await Promise.all(items.map(it => it.obj?.ready));
 
 // ---- draw call / 尺寸统计（每个物件单独放进空场景里渲染一次）
 const report = { draws: {}, sizes: {}, tris: {}, errors: window.__errors || [] };

@@ -1,8 +1,8 @@
-import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=98";
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=99";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { heightAt, waterAt, SEA_Y, ISLE_K as K } from "./island3d.js?v=98";
+import { heightAt, waterAt, SEA_Y, ISLE_K as K } from "./island3d.js?v=99";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -279,6 +279,36 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     g.position.set(spot[0] * K, heightAt(spot[0] * K, spot[1] * K), spot[1] * K);
     g.rotation.y = spot[2];
     const c = catalog[id];
+    const radius = await fill(g, id, c);
+    if (id === "workshop") {
+      if (g.userData.restored) g.position.y = SEA_Y + 0.6;
+      else {
+        g.position.set(3.32, heightAt(3.32, 5.41), 5.41);
+        g.rotation.y = 0.075;
+      }
+    }
+    const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
+    const furniture = ["bench", "swing", "hammock", "palm_hammock", "cat_tower", "carousel"];
+    g.userData.modelScale = id === "lights" ? TREE : furniture.includes(id) ? ACTOR
+      : id === "lamppost" && size.y > 0 ? LAMP_HEIGHT / size.y : 1;
+    g.userData.radius = radius ?? Math.hypot(size.x, size.z) * g.userData.modelScale / 2;
+    if (g.userData.restored && id === "lighthouse") g.userData.radius = 1.75;
+    if (posOverride[id] != null || waterAt(g.position.x, g.position.z)) placeSaved(g, posOverride[id]);
+    if (id === "lights") g.position.copy(tree.position);
+    tag(g, "decor");
+    g.traverse((o) => { o.userData.item = id; });
+    g.scale.setScalar(0.001);
+    g.userData.grow = 0;
+    return g;
+  }
+
+  async function fill(g, id, c) {
+    if (snowU && c && gltfLoader && id !== "pond") {
+      try {
+        const { addToy } = await import("./toys3d.js?v=99");
+        return await addToy(g, id, toon, snowU);
+      } catch (e) { console.warn("Using original decor", id, e); }
+    }
     if (extra && extra.has(id) && !P[id] && !c) {
       try { const r = await extra.build(id); g.add(r.root); g.userData.restored = r.restored; g.userData.anim = r.root.userData.anim; } catch (e) { console.warn("decor", id, e); }
     } else if (c && gltfLoader && id !== "lights") {
@@ -297,26 +327,6 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
         if (id === "balloon") { m.position.y += 0.9; g.userData.float = true; }
       } catch (e) { console.warn("decor", id, e); if (P[id]) P[id](g); }
     } else if (P[id]) P[id](g);
-    if (id === "workshop") {
-      if (g.userData.restored) g.position.y = SEA_Y + 0.6;
-      else {
-        g.position.set(3.32, heightAt(3.32, 5.41), 5.41);
-        g.rotation.y = 0.075;
-      }
-    }
-    const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
-    const furniture = ["bench", "swing", "hammock", "palm_hammock", "cat_tower", "carousel"];
-    g.userData.modelScale = id === "lights" ? TREE : furniture.includes(id) ? ACTOR
-      : id === "lamppost" && size.y > 0 ? LAMP_HEIGHT / size.y : 1;
-    g.userData.radius = Math.hypot(size.x, size.z) * g.userData.modelScale / 2;
-    if (g.userData.restored && id === "lighthouse") g.userData.radius = 1.75;
-    if (posOverride[id] != null || waterAt(g.position.x, g.position.z)) placeSaved(g, posOverride[id]);
-    if (id === "lights") g.position.copy(tree.position);
-    tag(g, "decor");
-    g.traverse((o) => { o.userData.item = id; });
-    g.scale.setScalar(0.001);
-    g.userData.grow = 0;
-    return g;
   }
 
   let want = new Set(), latest = [];

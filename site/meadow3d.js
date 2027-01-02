@@ -647,7 +647,8 @@ function lanterns(env, toon, ao, snow) {
           const a = ((j + 0.5) * Math.PI) / 4;
           p.push(x + dx + r * Math.cos(a), base + y, z + dz + r * Math.sin(a));
           rgb.setHex(color || 0xe8b766).toArray(c, c.length);
-          glass.push(!color ? 1 : y >= 0.436 ? -1 : 0);
+          // Negative pane values encode the snow profile above the brass rim.
+          glass.push(!color ? 1 : y >= 0.436 ? -1 - (y - 0.436) : 0);
           if (last != null) {
             const k = (j + 1) % 8;
             idx.push(last + j, start + j, last + k, last + k, start + j, start + k);
@@ -717,8 +718,14 @@ function lanterns(env, toon, ao, snow) {
     sh.uniforms.uEvening = evening;
     sh.uniforms.uSnow = snow;
     sh.vertexShader =
-      "attribute float pane; varying float vLamp;\n" +
-      sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\n vLamp=pane;");
+      "attribute float pane; varying float vLamp; uniform float uSnow;\n" +
+      sh.vertexShader.replace("#include <begin_vertex>", `
+        #include <begin_vertex>
+        vLamp=max(-1.,pane);
+        if(pane<0.){
+          float r=-pane-1.;
+          transformed.y+=uSnow*(.014+.048*smoothstep(0.,.05,r)-.029*smoothstep(.06,.125,r));
+        }`);
     sh.fragmentShader =
       "uniform vec2 uEvening; uniform float uSnow; varying float vLamp;\n" +
       sh.fragmentShader

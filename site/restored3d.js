@@ -1,8 +1,8 @@
 // Rigid, single-draw shells. Separate translucent panes, pier ripples and turning beacon.
 import * as THREE from "three";
-import { SEA_Y } from "./island3d.js?v=98";
-import { loadModels } from "./models3d.js?v=98";
-import { SURF_OBC, paint } from "./look3d.js?v=98";
+import { SEA_Y } from "./island3d.js?v=99";
+import { loadModels } from "./models3d.js?v=99";
+import { SURF_OBC, paint } from "./look3d.js?v=99";
 
 const assets = new Map();
 const lamps = {
@@ -246,7 +246,7 @@ export async function restored(id, toon, snow) {
   if (!assets.has(id))
     assets.set(
       id,
-      loadModels([key], "?v=98")
+      loadModels([key], "?v=99")
         .then((a) => finish(a[key], shell(toon, id), snow, id))
         .catch((e) => {
           assets.delete(id);

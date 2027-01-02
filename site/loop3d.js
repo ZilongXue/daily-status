@@ -2,8 +2,8 @@
 // 走过去就能做事（scene3d 的 hotspots + window.NEST_ACTIONS），机器做好了头上冒 ✨，出货箱里有东西时冒 🪙。
 // 状态来自 /life（setState），这里只负责摆出来、动起来。
 import * as THREE from "three";
-import { ISLE_K as K } from "./island3d.js?v=98";
-import { MACHINES } from "./lifedata.js?v=98";
+import { ISLE_K as K } from "./island3d.js?v=99";
+import { MACHINES } from "./lifedata.js?v=99";
 
 export function createLoop3D(ctx) {
   const { world, toon, outlined, W, DOCK, textSprite, decor, addTappable, walkable, models = null } = ctx;
@@ -101,6 +101,7 @@ export function createLoop3D(ctx) {
   board.scale.setScalar(1.3);
   put(board, BOARD.x, BOARD.z, -0.3); // 面朝镜头（游戏模式的镜头从南边看），稍微侧向小路
   tagAll(board, "wishboard");
+  if (VC) W.caps?.board(board);
   const boardMark = sprite("❗", 0.26); boardMark.position.set(0, 1.0, 0); board.add(boardMark);
   const standIn = (g, dx, dz) => { const v = new THREE.Vector3(dx, 0, dz).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position); v.y = W.heightAt(v.x, v.z); return v; };
 

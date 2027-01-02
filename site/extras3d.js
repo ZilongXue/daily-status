@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=98";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=99";
 
-const V = "?v=98";
+const V = "?v=99";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -98,13 +98,14 @@ export async function createExtras(ctx) {
       for (let c = k * BED; c < (k + 1) * BED; c++) crops[c] = null;
       beds[k] = null;
     }
-    if (!rows) return;
+    if (!rows) { W.caps?.bed(k, null); return; }
     // 扩地以后格子小一点，放得下高台上那块平地
     const cell = k === 0 && rows < 3 ? 0.6 : 0.52, plot = F.buildFarmPlot({ cols: 3, rows, cell, ...mctx });
     if (k === 0) { plot.root.position.set(FARM.x, fy, FARM.z); plot.root.rotation.y = 0.12; }
     else plot.root.position.set(FARM2.x, fy2, FARM2.z - ((3 - rows) * cell) / 2);
     world.add(tag(plot.root, "farm"));
     beds[k] = { rows, plot };
+    W.caps?.bed(k, plot.root, rows, cell);
   }
   const cellOf = (i) => { const b = beds[Math.floor(i / BED)]; return b ? b.plot.cells[i % BED] : null; };
   if (F) setBed(0, 2);
