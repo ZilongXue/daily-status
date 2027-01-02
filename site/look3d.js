@@ -25,7 +25,7 @@ const PLAIN = (() => {
   } catch { return q === "plain"; }
 })();
 export const PBR = !CLASSIC && !PLAIN && !query.has("nomodels");
-export let paint = null;
+export let paint = null, lagoon = null;
 
 // 环境基调试验：?mood=seattle = 西雅图的夏天（蓝天白云、雪山、海湾薄雾、针叶林、雨后的湿地面）；不带参数时和原来完全一样
 export const MOOD = !CLASSIC && new URLSearchParams(location.search).get("mood") === "seattle" ? "seattle" : "";
@@ -104,8 +104,8 @@ export async function loadSurf(v = "") {
     surfU.value = t;
     if (PBR) {
       try {
-        const lib = await import("./paint3d.js?v=95");
-        await lib.load(v);
+        const lib = await import("./paint3d.js?v=96");
+        [, lagoon] = await Promise.all([lib.load(v), import("./lagoon3d.js?v=96").catch(() => null)]);
         paint = lib;
       } catch (e) { console.warn("Using original materials", e); }
     }

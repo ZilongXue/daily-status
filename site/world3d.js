@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=95";
-import { TREE, nearHome } from "./scale3d.js?v=95";
+import { cullStrips } from "./static3d.js?v=96";
+import { TREE, nearHome } from "./scale3d.js?v=96";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=95";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=96";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=95";
-import { cloudGeometry } from "./weather3d.js?v=95";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=95";
-import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=95";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=96";
+import { cloudGeometry } from "./weather3d.js?v=96";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=96";
+import { CLASSIC, paint, lagoon, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=96";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -169,7 +169,7 @@ export function makeIsland({ R0, H = 0, seed = 1, cliff = () => 0, wob = 0.14, s
 // 改成在像素里按"世界高度"算水平的岩层：一层一层颜色交替，每层底下一道暗缝、顶上一道亮边，边界带一点噪声起伏。
 // v71：草地 / 泥土 / 沙子叠一张斑驳的细节图，岩壁叠石头纹理（look3d.js），小路和崖脚更像真的土和石头
 const ROCK = [0x908175, 0xb2a08b, 0x968477, 0xb49c89, 0x837b78].map((h) => new THREE.Color(h));
-function terrainMaterial(toon, snowU, library = null) {
+function terrainMaterial(toon, snowU, library = null, beach = null) {
   const m = toon(0xffffff, { vertexColors: true });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uSnow = snowU;
@@ -217,6 +217,7 @@ float track = 1.-smoothstep(.16,.34,min(vLawn.y,vLawn.z));
 diffuseColor.rgb = mix(diffuseColor.rgb,vec3(.76,.865,1.)*(.96+.08*diffuseColor.g),dust*(.96-.29*track));` :
 "diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.94, 0.96, 1.0), uSnow * vSnow);"}`).replace("#include <normal_fragment_maps>", "#include <normal_fragment_maps>\n normal = normalize(normal + mat3(viewMatrix) * surfBump * (1.0 - uSnow * vSnow * 0.7));");
     library?.terrain(sh);
+    beach?.terrain(sh);
     if (MOOD) { // 湿地面：露土的小路积一点水洼，草地只是暗一些
       bindWet(sh);
       sh.fragmentShader = sh.fragmentShader.replace("#include <opaque_fragment>", `{
@@ -250,7 +251,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   const top = { material: { color: GRASS0.clone() } };
   const snowU = { value: 0 };
   if (!paint) updaters.push(() => { snowU.value = Math.max(0, Math.min(1, (top.material.color.r - GRASS0.r) / (SNOWC.r - GRASS0.r))); });
-  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU, paint) });
+  const beach = paint && models && lagoon?.createLagoon(paint.evening, snowU, MOOD);
+  const isl = buildMainIsland({ material: terrainMaterial(toon, snowU, paint, beach) });
   const ground = isl.mesh;
   cullStrips(ground);
   env.add(tag(ground, "ground"));
@@ -645,6 +647,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
   sea.rotation.x = -Math.PI / 2;
   sea.position.y = SEA_Y;
   sea.renderOrder = 1;
+  const backdropMaterial = sea.material;
+  beach?.apply(sea, DOCK);
   env.add(tag(sea, "sea"));
   updaters.push((t) => { seaU.uT.value = t; });
 
@@ -1605,9 +1609,9 @@ ${MOOD ? `
     tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true;
     const sky2 = new THREE.Mesh(skyDome.geometry, skyDome.material);
     sky2.renderOrder = -10; sky2.frustumCulled = false; sky2.raycast = () => {};
-    const m = sea.material.clone(); m.uniforms = { ...seaU, uShore: { value: tex }, uMouth: { value: new THREE.Vector2(99, 99) } };
+    const m = backdropMaterial.clone(); m.uniforms = { ...seaU, uShore: { value: tex }, uMouth: { value: new THREE.Vector2(99, 99) } };
     const sea2 = new THREE.Mesh(sea.geometry, m);
-    sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = sea.renderOrder;
+    sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = 1;
     return { sky: sky2, sea: sea2 };
   }
   return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };

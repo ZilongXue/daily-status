@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=95";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=96";
 
-const V = "?v=95";
+const V = "?v=96";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -299,6 +299,8 @@ export async function createExtras(ctx) {
     for (const c of crops) if (c && c.obj.root.userData.anim) c.obj.root.userData.anim(t);
     if (xmasTree && xmasGroup.visible && xmasTree.root.userData.anim) xmasTree.root.userData.anim(t);
     if (mainW) mainW.update(t, dt);
+    const rain = W.sea.material.uniforms.uRain;
+    if (rain && mainW) rain.value += ((mainW.kind === "storm" ? 1 : mainW.kind === "rain" ? .5 : 0) - rain.value) * Math.min(1, dt * 2);
     if (farW) farW.update(t, dt);
     if (rainbow) rainbow.update(t);
     farNightK += (farNightTarget - farNightK) * Math.min(1, dt * 1.5);

@@ -1,7 +1,7 @@
 // Main island only. See tools/textures/paint*.py for channel packing and part UVs.
 import * as THREE from "three";
-import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=95";
-export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=95";
+import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=96";
+export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=96";
 
 // surf 0..4 retain their original meaning. Painted surfaces start at 10.
 // Wet stones and stair tops use extra IDs, sharing stone and oak layers.
@@ -585,6 +585,9 @@ export const ground = `
     // Sand stays visible under the mown edge. Wetness follows elevation
     // above the real waterline, with lapping bands broken up by fine grain.
     if(vWPos.y<-.03) {
+      #ifdef LAGOON
+        beachSand(base,surfBump,uv,dx.xz,dy.xz,grain);
+      #else
       vec2 sandUV=uv*1.91;
       vec3 sand=textureGrad(uSurf,vec3(sandUV,3.),dx.xz*1.91,dy.xz*1.91).rgb;
       float wave=tn(uv*1.25);
@@ -597,6 +600,7 @@ export const ground = `
       base=mix(base,sandColor,sandK);
       surfBump.xz+=(sand.gb-.502)*1.8*sandK;
       surfBump.z+=.091*ripple*sandK;
+      #endif
     }
     // Keep nearly the same average value when the last blades fade.
     float distant=smoothstep(10.,17.8,length(vViewPosition));
