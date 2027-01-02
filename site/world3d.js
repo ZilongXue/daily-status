@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=86";
-import { TREE, nearHome } from "./scale3d.js?v=86";
+import { cullStrips } from "./static3d.js?v=90";
+import { TREE, nearHome } from "./scale3d.js?v=90";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=86";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=90";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=86";
-import { cloudGeometry } from "./weather3d.js?v=86";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=86";
-import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=86";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=90";
+import { cloudGeometry } from "./weather3d.js?v=90";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=90";
+import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=90";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -558,6 +558,8 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     uFoam: { value: new THREE.Color(0xffffff) }, uFar: { value: new THREE.Color(0xbfe8ff) },
     uSunDir: { value: SUN_DIR }, uSpec: { value: new THREE.Color(0xfff6d8) }, uSpecK: { value: 0.6 }, uGlint: { value: 0.7 },
     uCamAz: { value: 0 }, uNear: { value: 0 },
+    // v90 小岛浮现（rise3d.js）：平时 uRise = 0，下面那段不算。uLevel = 现在的海面高度，uH = 地形高度图
+    uRise: { value: 0 }, uLevel: { value: SEA_Y }, uH: { value: null }, uGlow: { value: 0 }, uRing: { value: new THREE.Vector4() },
   };
   // [浅水, 深水, 远处(=天边), 倒影颜色, 倒影强度, 闪点强度, 浪花]
   const SEA_COLS = {
@@ -573,7 +575,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     vertexShader: `varying vec2 vP; varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.); vP = w.xz; vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `
       varying vec2 vP; varying vec3 vW; uniform float uT; uniform sampler2D uShore; uniform vec2 uMouth; uniform vec3 uShallow, uDeep, uFoam, uFar;
-      uniform vec3 uSunDir, uSpec; uniform float uSpecK, uGlint, uCamAz, uNear;
+      uniform vec3 uSunDir, uSpec; uniform float uSpecK, uGlint, uCamAz, uNear, uRise, uLevel, uGlow; uniform sampler2D uH; uniform vec4 uRing;
       float hh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       // 一格里一道细细的横向短线（长度、位置随机，慢慢一闪一闪）；thr 越小线越多
       float dashes(vec2 g, float thr, float tt){
@@ -587,11 +589,18 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         float n = sin(vP.x*1.3 + uT*0.7)*0.5 + sin(vP.y*1.6 - uT*0.55)*0.5;
         vec2 coast = texture2D(uShore, vP / 36.0 + 0.5).rg;
         float d = dot(coast, vec2(256.0, 1.0)) * (10.0 / 257.0) - 2.0;
-        float aa = max(0.027, 0.7 * fwidth(d));
+        float aa = max(0.027, 0.7 * fwidth(d)), churn = 0.0;
+        if (uRise > 0.0) { // 小岛还没完全升起来：水有多深按"海面 - 地形"算，白浪跟着水面一路往下退
+          vec2 hq = texture2D(uH, vP / 36.0 + 0.5).rg;
+          float wd = uLevel - (dot(hq, vec2(256.0, 1.0)) * (10.0 / 257.0) - 2.5);
+          churn = sin(vP.x*3.1 + uT*2.3) * sin(vP.y*3.7 - uT*1.9) * 0.5 + sin(vP.x*7.3 - uT*3.1 + vP.y*2.0) * sin(vP.y*6.1 + uT*2.7) * 0.5;
+          float d2 = wd * 1.5 + churn * 0.16 * step(0.0, wd);
+          d = mix(d, min(d2, 3.1 + 0.5 * n), uRise); aa = max(aa, 0.05 * uRise);
+        }
         float depth = clamp((d + n*0.35) / 5.0, 0., 1.);
         depth = mix(depth, (floor(depth*5.) + smoothstep(.22,.78,fract(depth*5.))) / 5., .58);             // 卡通色阶
         vec3 col = mix(uShallow, uDeep, depth);
-        float edge = 0.18 + 0.07*sin(a*9.0 + uT*1.4) + 0.04*sin(a*23.0 - uT);
+        float edge = 0.18 + 0.07*sin(a*9.0 + uT*1.4) + 0.04*sin(a*23.0 - uT) + uRise * 0.16;
         float mouth = smoothstep(.23,.83,length((vP-uMouth)*vec2(.8,1.)));
         float foam = (1.0 - smoothstep(edge-aa,edge+aa,d)) * smoothstep(-.13,.02,d) * mouth * .91; // 贴着沙滩的白浪
         // 第二道浅浪线：离岸一点、跟着呼吸一进一退
@@ -606,6 +615,13 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
         wav *= (1.0 - smoothstep(8.0 + uNear * 4.0, 18.0 + uNear * 6.0, camD)) * step(0.3, d);
         col = mix(col, uFoam, wav * 0.22 * (0.5 + 0.5 * uGlint));
         col = mix(col, uFoam, max(foam, foam2 * mouth));
+        if (uRise > 0.0) { // 水底透上来的光，和一圈圈推出去的浪
+          float near = exp(-r * r / 46.0);
+          col += (uShallow * 0.75 + uSpec * 0.25) * uGlow * near * (0.55 + 0.45 * abs(churn));
+          vec3 rr = abs(r + churn * 0.22 - uRing.xyz * 15.0);
+          vec3 rw = (1.0 - smoothstep(vec3(0.05), vec3(0.26), rr)) * (1.0 - uRing.xyz) * step(0.001, uRing.xyz);
+          col = mix(col, uFoam, clamp((rw.x + rw.y + rw.z) * uRise * 0.75, 0.0, 0.85));
+        }
         // 日 / 月的倒影：一条朝着日月、碎成一片片的光带（宽一点的柔光 + 闪烁的亮片）
         vec3 nw = normalize(vec3(cos(vP.x*2.3 + uT*1.2)*0.2 + cos(vP.y*3.1 - uT*0.8)*0.14 + cos(vP.x*7.1 - uT*2.1)*0.07, 1.0, cos(vP.y*2.1 + uT)*0.2 + cos((vP.x+vP.y)*2.7 - uT*1.3)*0.12 + cos(vP.y*6.3 + uT*1.7)*0.07));
         vec3 V = normalize(vW - cameraPosition), R = reflect(V, nw);
@@ -990,6 +1006,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     const f = new THREE.Group();
     const soilGeo = new THREE.CircleGeometry(1, 28);
     paint?.assign("soil", soilGeo);
+    if (paint) soilGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(soilGeo.attributes.position.count * 3).fill(1), 3)); // 没有顶点色的话，合批之前那几秒整块土是黑的
     const soil = new THREE.Mesh(soilGeo, paint ? toon(0x98613d, { vertexColors: true }) : toon(0xb98e63));
     soil.rotation.x = -Math.PI / 2; soil.scale.set(FIELD.w / 2 + 0.12, FIELD.d / 2 + 0.12, 1); soil.position.y = 0.006;
     soil.receiveShadow = true;
@@ -1337,6 +1354,7 @@ ${MOOD ? `
   clouds.userData.dynamic = true;
   if (MOOD) clouds.scale.setScalar(0); // 已经是满天的云，不要一团一团的积云
   env.add(clouds);
+  let fogBanks = null, riseLift = 0;
   // 贴着海面的薄雾：几团又宽又扁的柔光片，绕着岛慢慢漂
   const fogMat = [];
   if (MOOD) {
@@ -1354,7 +1372,7 @@ ${MOOD ? `
       s.scale.set(13 + (i % 3) * 3, 1.5 + (i % 2) * 0.6, 1); s.position.set(Math.cos(a) * R, SEA_Y + 0.55 + (i % 3) * 0.25, Math.sin(a) * R);
       s.raycast = () => {}; s.renderOrder = 2; fogMat.push(mt); banks.add(s); // 海是半透明的（renderOrder 1），雾要画在它后面
     }
-    banks.userData.dynamic = true; env.add(banks);
+    banks.userData.dynamic = true; env.add(banks); fogBanks = banks;
     for (let i = 0; i < 5; i++) { // 林子里的几缕
       const mt = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, fog: false, opacity: 0.35 });
       const s = new THREE.Sprite(mt), x = (-3 + i * 1.5) * K, z = (-6.9 - (i % 2) * 0.7) * K;
@@ -1460,7 +1478,7 @@ ${MOOD ? `
       if (!day) return;
       const a = t * 0.22 + g.userData.i * 3, R = (6 + g.userData.i * 1.5) * K;
       const lift = g.userData.i ? 0 : 1.9 * Math.max(0, -Math.sin(a)) ** 2; // 里圈那只绕到屋后时慢慢抬高，从屋顶和树上面飞过去（v77 的房子变大了，原来的高度会穿进去）
-      g.position.set(Math.cos(a) * R, 3.2 + g.userData.i * 0.6 + lift + Math.sin(t * 0.7) * 0.2, Math.sin(a) * R);
+      g.position.set(Math.cos(a) * R, 3.2 + g.userData.i * 0.6 + lift + riseLift + Math.sin(t * 0.7) * 0.2, Math.sin(a) * R);
       g.rotation.set(0, -a - Math.PI / 2, Math.sin(t) * 0.15); // 嘴在 +x：-a 只是朝圈外，再转 90° 才是沿着圈往前飞（v78 以前是横着飞，半圈看着像倒飞）
       g.userData.wings.forEach((w, s) => { w.rotation.x = (s ? 1 : -1) * Math.sin(t * 6 + g.userData.i) * 0.5; });
     });
@@ -1544,6 +1562,26 @@ ${MOOD ? `
     dip = Math.atan2(Math.max(0, camY - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); if (sunWant == null) aimSun();
     if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
   }
+  // v90 小岛浮现：岛不动，把海面抬到岛顶上再慢慢放下来（镜头跟着海面走，看起来就是岛从海里升起来）。
+  // lift = 海面比平时高多少；k = 1 按地形算水深，0 = 平时的海
+  function riseSea(lift, k, camY) {
+    riseLift = clouds.position.y = lift;
+    if (k > 0 && !seaU.uH.value) {
+      const S = 128, data = new Uint8Array(S * S * 2);
+      for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
+        const v = Math.round(65535 * THREE.MathUtils.clamp((mainHeight(((i + 0.5) / S - 0.5) * 36, ((j + 0.5) / S - 0.5) * 36) + 2.5) / 10, 0, 1)), o = (j * S + i) * 2;
+        data[o] = v >> 8; data[o + 1] = v & 255;
+      }
+      const tex = new THREE.DataTexture(data, S, S, THREE.RGFormat);
+      tex.minFilter = tex.magFilter = THREE.LinearFilter; tex.needsUpdate = true; seaU.uH.value = tex;
+    }
+    sea.position.y = seaU.uLevel.value = SEA_Y + lift;
+    sea.material.depthWrite = k > 0; // 水下的瀑布、雾气别透过海面画出来
+    seaU.uRise.value = k;
+    if (fogBanks) fogBanks.position.y = lift;
+    if (k > 0) { dip = Math.atan2(Math.max(0, camY - lift - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); aimSun(); }
+    else if (seaU.uH.value) { seaU.uH.value.dispose(); seaU.uH.value = null; }
+  }
   // 外岛用的远景：同一片天空和海的材质（天色、雾、海浪都跟着主岛走），海岸线换成那座岛自己的
   // heightAt：那座岛的地面高度。先沿网格线插值出岸线上的点，再给每个像素算到岸线的带符号距离（陆地为负），和主岛同一种编码
   function backdrop(heightAt) {
@@ -1572,7 +1610,7 @@ ${MOOD ? `
     sea2.rotation.copy(sea.rotation); sea2.position.copy(sea.position); sea2.renderOrder = sea.renderOrder;
     return { sky: sky2, sea: sea2 };
   }
-  return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU };
+  return { backdrop, obstacles, cull: cullGrass, top, ground, sea, dock, env, update, setSky, splash, SEA_Y, heightAt: mainHeight, far: farInfo, home, cloudsFor, setView, field: FIELD, grove: GROVE, snowU, shoreR: isl.shoreR, riseSea, seaU };
 }
 
 // Blender 的草丛（flowers.py）：每片叶子 16 个点 = 5 排 × 3 列 + 叶尖。只取左右两列的若干排，拼成一条带子
