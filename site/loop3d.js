@@ -134,7 +134,10 @@ export function createLoop3D(ctx) {
 
   // ---------------------------------------------------------------- 交互点（scene3d 合进 hotspots）
   function cafeAt() {
-    for (const g of decor.groups()) if (g.visible && g.parent && (g.userData.item === "cafe" || g.userData.item === "cafe_site")) return g.position.clone().setY(W.heightAt(g.position.x, g.position.z));
+    for (const g of decor.groups()) if (g.visible && g.parent && (g.userData.item === "cafe" || g.userData.item === "cafe_site")) {
+      if (g.userData.restored) return walkable(standIn(g, 0.16, 1.43));
+      return g.position.clone().add(new THREE.Vector3(0, 0, 0.75));
+    }
     return null;
   }
   function spots() {
@@ -145,7 +148,7 @@ export function createLoop3D(ctx) {
     if (st && (st.machines || []).length) L.push({ id: "workshop", at: new THREE.Vector3(shed.position.x, shed.position.y, MZ + 0.35), r: 1.0, label: "🛠 工坊", use: () => open("workshop") });
     else L.push({ id: "workshop", at: new THREE.Vector3(shed.position.x, shed.position.y, MZ + 0.35), r: 0.8, label: "🛠 工坊", use: () => open("workshop") });
     const c = cafeAt();
-    if (c && st && st.cafe && st.cafe.stage > 0) L.push({ id: "cafe", at: c.add(new THREE.Vector3(0, 0, 0.75)), r: 0.85, label: "☕ 咖啡馆", use: () => open("cafe") });
+    if (c && st && st.cafe && st.cafe.stage > 0) L.push({ id: "cafe", at: c, r: 0.85, label: "☕ 咖啡馆", use: () => open("cafe") });
     return L;
   }
   function open(id) { const f = window.NEST_LOOP && window.NEST_LOOP.open; if (f) f(id); }

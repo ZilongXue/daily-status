@@ -694,7 +694,7 @@ async function buildIsleDecor(id) {
 const REVIVE = new Set(["greenhouse", "workshop", "lighthouse", "stone_bridge", "cafe_site", "cafe"]); // v29 小岛复兴 / 咖啡馆
 const decor = createDecor({ world, toon, outlined, tag, tree, top, leaves, snowU: paint && W.snowU, getPet: () => pet, extra: {
   has: (id) => GACHA_IDS.has(id) || !!ISLE_DECOR[id] || REVIVE.has(id),
-  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=96")).buildReviveDecor(id, { toon, outlined })
+  build: async (id) => (REVIVE.has(id) ? (await import("./revive3d.js?v=96")).buildReviveDecor(id, { toon, outlined, paint, snow: W.snowU })
     : ISLE_DECOR[id] ? buildIsleDecor(id) : (await import("./gacha3d.js?v=96")).buildGachaDecor(id, { toon, outlined })),
 } });
 
@@ -1086,7 +1086,7 @@ function navBlockers() {
     { x: HOME.x + 0.73 * HOME.s, z: HOME.z, r: 0.39 }, // woodshed
     { x: FARM.x, z: FARM.z, r: 0.9 },
     ...(W.grove || []).map(([x, z]) => ({ x, z, r: 0.32 })), { x: 4.05 * V26, z: -0.15 * V26, r: 0.2 }]; // v26：小树林的树和树桩 // 最后一个：菜地（站在边上照顾，别踩上去）
-  for (const g of decor.groups()) if (g.visible && g.parent) list.push({ x: g.position.x, z: g.position.z, r: 0.26 });
+  for (const g of decor.groups()) if (g.visible && g.parent) list.push(...decor.blockers(g));
   if (loop3d) list.push(...loop3d.blockers());
   const f2 = extras && extras.farm2(); if (f2) list.push(...f2.blockers); // v70：第二块菜地
   return list;

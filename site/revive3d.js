@@ -4,7 +4,11 @@ import * as THREE from "three";
 
 export const REVIVE_IDS = ["greenhouse", "workshop", "lighthouse", "stone_bridge", "cafe_site", "cafe"];
 
-export function buildReviveDecor(id, { toon, outlined }) {
+export async function buildReviveDecor(id, { toon, outlined, paint, snow }) {
+  if (paint) {
+    try { return await (await import("./restored3d.js?v=96")).restored(id, toon, snow); }
+    catch { /* Keep the original model if the upgrade is unavailable. */ }
+  }
   const root = new THREE.Group();
   root.userData.item = id;
   const mk = (geo, color, line = 0.02) => outlined(new THREE.Mesh(geo, toon(color)), line);
