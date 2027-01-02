@@ -51,6 +51,17 @@ export const S = {
   splash: () => { noise(0.9, 2600, 700, 0.4, 0.5); noise(0.3, 900, 2600, 0.2, 0.6); },
   leap: () => { noise(0.5, 700, 3200, 0.3, 0.7); [67, 71, 74, 79, 83].forEach((n, i) => pluck(n, { v: 0.14, at: i * 0.07 })); },
   cork: () => { sweep(220, 900, 0.07, { v: 0.3 }); noise(0.12, 1600, 500, 0.1); },
+  lamp: () => { pluck(83, { v: 0.14, long: 0.9 }); pluck(90, { v: 0.07, at: 0.06, long: 0.9 }); },
+  snore: () => { sweep(95, 135, 0.7, { v: 0.1, type: "triangle" }); sweep(130, 80, 0.8, { v: 0.07, type: "triangle", at: 0.75 }); },
+  pop: () => sweep(240, 560, 0.12, { v: 0.16 }),
+  drum: (k = 0) => { sweep(k ? 210 : 150, k ? 90 : 52, 0.26, { v: 0.42 }); noise(0.05, 900, 300, 0.1); },
+  gong: () => { [392, 541, 817].forEach((f, i) => sweep(f, f * 0.985, 0.9, { v: 0.05 / (i + 1), type: "square" })); noise(0.35, 5200, 3600, 0.1, 0.8); },
+  nibble: () => { sweep(520, 300, 0.07, { v: 0.1 }); sweep(460, 260, 0.07, { v: 0.08, at: 0.12 }); },
+  deep: () => { sweep(140, 58, 1.1, { v: 0.3 }); pluck(50, { v: 0.16, long: 3 }); },
+  hot: () => noise(0.5, 3800, 2600, 0.07, 0.6),
+  snap: () => { noise(0.12, 4200, 900, 0.3); sweep(900, 120, 0.2, { v: 0.16, type: "triangle" }); },
+  roar: () => { noise(1.8, 90, 260, 0.8, 0.5); noise(1.2, 500, 160, 0.25, 0.5); },
+  firework: () => { sweep(400, 1500, 0.5, { v: 0.03 }); noise(0.6, 2600, 900, 0.16, 0.5, 0.5); },
   win: () => [67, 71, 74, 79, 83, 86, 91].forEach((n, i) => pluck(n, { v: 0.2, at: i * 0.1, long: 2.2 })),
 };
 // 第一片信对应的旋律（一共六段，凑齐六位鱼王才是完整的一首）；停在半句上
@@ -68,4 +79,12 @@ export function ambience({ level = 0.05 } = {}) {
   let i = 0, soft = 0.045, gap = 420;
   let id = 0; const tick = () => { const c = CH[(i >> 3) % 4]; pluck(c[[0, 2, 1, 3, 2, 1, 3, 2][i % 8]], { v: soft, long: 1.6 }); i++; if (i % 8 === 0) apply(); id = setTimeout(tick, gap); }; tick();
   return { set(o) { if (o.level != null) { level = o.level; apply(); } if (o.cut) f.frequency.setTargetAtTime(o.cut, ctx.currentTime, 0.3); if (o.soft != null) soft = o.soft; if (o.gap) gap = o.gap; }, stop() { clearTimeout(id); g.gain.setTargetAtTime(0, ctx.currentTime, 0.25); setTimeout(() => { try { s.stop(); g.disconnect(); } catch { /* 已经停了 */ } }, 1500); } };
+}
+// 虫鸣：三只蛐蛐各叫各的；level(0) 就是一下子静下来
+export function crickets() {
+  if (!ctx) return { level() {}, stop() {} };
+  const g = ctx.createGain(); g.gain.value = 0; g.connect(out); let lv = 1, id = 0, dead = false;
+  const chirp = (f, n, at, v) => { const o = ctx.createOscillator(), a = ctx.createGain(); o.type = "triangle"; o.frequency.value = f; a.gain.value = 0; const t = ctx.currentTime + at; for (let i = 0; i < n; i++) { const q = t + i * 0.055; a.gain.setValueAtTime(0, q); a.gain.linearRampToValueAtTime(v, q + 0.012); a.gain.linearRampToValueAtTime(0, q + 0.042); } o.connect(a); a.connect(g); o.start(t); o.stop(t + n * 0.055 + 0.05); };
+  const tick = () => { if (dead) return; if (!muted() && lv > 0.05) { chirp(3900, 5, 0, 0.035); if (Math.random() < 0.7) chirp(4450, 4, 0.42, 0.022); if (Math.random() < 0.4) chirp(3300, 7, 0.2, 0.018); } id = setTimeout(tick, 820 + Math.random() * 240); }; tick();
+  return { level(k) { if (Math.abs(k - lv) < 0.01 && g.gain.value > 0) return; lv = k; g.gain.setTargetAtTime(muted() ? 0 : k * k, ctx.currentTime, 0.12); }, stop() { dead = true; clearTimeout(id); g.gain.setTargetAtTime(0, ctx.currentTime, 0.1); setTimeout(() => g.disconnect(), 800); } };
 }

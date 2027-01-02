@@ -1,21 +1,13 @@
 // 鱼王第一章「年年：你来当鱼」（v82）。玩家拖着搭档香鱼游，身后带着钩；年年冲过来的最后一刻闪开，钩子就擦到它。
 // 借用小岛的 renderer（scene3d.js 的 takeover），不另开一个 WebGL；所有逻辑按 1/120 秒固定步长算，掉帧也一样公平。
 import * as THREE from "three";
-import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 import { LOOKS } from "./fishlooks.js?v=82";
 import { buildFishV2 } from "./fishv2.js?v=82";
 import { swim } from "./fish3d.js?v=82";
 import * as SND from "./kingsound.js?v=82";
-
-const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;
-const ss = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
-const rnd = (s) => () => ((s = (s * 16807) % 2147483647) - 1) / 2147483646;
-const pick = (a) => a[Math.floor(Math.random() * a.length)];
+import { V, clamp, lerp, ss, rnd, pick, fin, hx, NOISE, softTex, petalPath, flowerTex, tex, rockGeo, petalGeo, ribbon, particles } from "./kingstage.js?v=82";
 
 /* ---------------------------------------------------------------- 年年的样子：香鱼，西瓜纹、胸口一点金、花瓣色的鳍 */
-const fin = (base, edge = base, ray = base, rays = 8) => ({ base, edge, ray, rays });
-const hx = (h) => { const c = new THREE.Color(h); return { r: c.r, g: c.g, b: c.b, isColor: true }; };
 const DK = hx(0x2f7a46), MID = hx(0x6cc07a);
 export const NIANNIAN = { ...LOOKS.streamer,
   body: { H: 0.17, D: 0.14, W: 0.115, tp: 0.38, ped: 0.34, head: 0.5, nose: 0.13 },
@@ -29,10 +21,6 @@ export const NIANNIAN = { ...LOOKS.streamer,
   tail: { shape: "fork", s: 0.36 }, pec: { s: 0.15, shape: "fan" }, eye: { style: "gold", ring: 0xf0d070 }, tailAmp: 0.3 };
 
 /* ---------------------------------------------------------------- 背景：水下 + 水面 + 粉色天空，同一个着色器，用 surf 切开 */
-const NOISE = `
-float h2(vec2 p){ p=fract(p*vec2(.1031,.1137)); p+=dot(p,p.yx+33.33); return fract((p.x+p.y)*p.x); }
-float vn(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.-2.*f); return mix(mix(h2(i),h2(i+vec2(1,0)),f.x),mix(h2(i+vec2(0,1)),h2(i+vec2(1,1)),f.x),f.y); }
-float caus(vec2 p,float t){ float m=0.; for(int i=0;i<2;i++){ vec2 q=p*(1.+float(i)*.45)+float(i)*3.1; q+=vec2(vn(q*1.3+t*.3),vn(q*1.3+9.-t*.24))*1.2; m+=pow(1.-abs(2.*vn(q*1.6)-1.),9.); } return m*.5; }`;
 const BG = `precision highp float; varying vec2 vUv; uniform float asp,t,surf,flow,scroll,glow; uniform vec3 cTop,cMid,cBot;
 ${NOISE}
 vec3 under(vec2 uv, vec2 p){
@@ -57,42 +45,6 @@ const MOODS = {
   fall: { top: 0xffdbe6, mid: 0x93d9e6, bot: 0x4d9ec6, fog: 0x7cc0d9, flow: 1 },
   end: { top: 0xffd3e0, mid: 0xbfe0e2, bot: 0x6fb6bd, fog: 0x93c8cc, flow: 0 },
 };
-
-/* ---------------------------------------------------------------- 贴图和几何 */
-function tex(size, draw) { const c = document.createElement("canvas"); c.width = c.height = size; draw(c.getContext("2d"), size); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; }
-const softTex = () => tex(128, (x, s) => { const g = x.createRadialGradient(64, 64, 0, 64, 64, 64); for (let i = 0; i <= 16; i++) { const q = i / 16; g.addColorStop(q, `rgba(255,255,255,${(Math.exp(-q * q * 7) * (1 - q)).toFixed(4)})`); } x.fillStyle = g; x.fillRect(0, 0, s, s); });
-function petalPath(x, r) { x.beginPath(); x.moveTo(0, 0); x.bezierCurveTo(r * 0.62, -r * 0.3, r * 0.5, -r * 0.92, r * 0.14, -r); x.lineTo(0, -r * 0.86); x.lineTo(-r * 0.14, -r); x.bezierCurveTo(-r * 0.5, -r * 0.92, -r * 0.62, -r * 0.3, 0, 0); x.closePath(); }
-const flowerTex = () => tex(256, (x) => { x.translate(128, 128); const g0 = x.createRadialGradient(0, 0, 20, 0, 0, 126); g0.addColorStop(0, "rgba(255,240,245,.95)"); g0.addColorStop(1, "rgba(255,225,235,0)"); x.fillStyle = g0; x.fillRect(-128, -128, 256, 256);
-  for (let i = 0; i < 5; i++) { x.save(); x.rotate(i * Math.PI * 0.4); petalPath(x, 88); const g = x.createLinearGradient(0, 0, 0, -88); g.addColorStop(0, "#ff7fa6"); g.addColorStop(0.45, "#ffb3ca"); g.addColorStop(1, "#ffe3ec"); x.fillStyle = g; x.fill(); x.lineWidth = 3; x.strokeStyle = "rgba(255,255,255,.95)"; x.stroke(); x.restore(); }
-  x.fillStyle = "#ffe07a"; for (let i = 0; i < 9; i++) { x.beginPath(); x.arc(Math.cos(i * 0.7) * (i ? 16 : 0), Math.sin(i * 0.7) * (i ? 16 : 0), 5, 0, 7); x.fill(); } });
-function rockGeo(seed, flat = 0.66) {
-  let g = new THREE.IcosahedronGeometry(1, 5); g.deleteAttribute("uv"); g.deleteAttribute("normal"); g = mergeVertices(g, 1e-4);
-  const p = g.attributes.position, R = rnd(seed), a = [...Array(7)].map(() => [V(R() - 0.5, R() - 0.5, R() - 0.5).normalize(), 0.72 + R() * 0.2]), v = V(), n = V();
-  for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); n.copy(v).normalize(); let k = 1; for (const [d, h] of a) { const q = n.dot(d); if (q > h) k = Math.min(k, 1 - (q - h) * 0.85); } p.setXYZ(i, n.x * k * 1.18, n.y * k * flat, n.z * k); }
-  g.computeVertexNormals(); return g;
-}
-function petalGeo() { const sh = new THREE.Shape(); sh.moveTo(0, -0.5); sh.bezierCurveTo(0.55, -0.25, 0.5, 0.35, 0.16, 0.5); sh.lineTo(0, 0.36); sh.lineTo(-0.16, 0.5); sh.bezierCurveTo(-0.5, 0.35, -0.55, -0.25, 0, -0.5); const g = new THREE.ShapeGeometry(sh, 5), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, 0.4 * p.getX(i) ** 2); g.computeVertexNormals(); return g; }
-// 一条细带子（鱼线）：每帧按点重排
-function ribbon(n, width, mat) {
-  const g = new THREE.BufferGeometry(), P = new Float32Array(n * 6), ix = []; for (let i = 0; i < n - 1; i++) { const a = i * 2; ix.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  g.setAttribute("position", new THREE.BufferAttribute(P, 3).setUsage(THREE.DynamicDrawUsage)); g.setIndex(ix); const m = new THREE.Mesh(g, mat); m.frustumCulled = false;
-  m.userData.set = (pts) => { for (let i = 0; i < n; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], dx = b.x - a.x, dy = b.y - a.y, l = Math.hypot(dx, dy) || 1, w = width / 2, q = pts[i]; P.set([q.x - dy / l * w, q.y + dx / l * w, q.z || 0, q.x + dy / l * w, q.y - dx / l * w, q.z || 0], i * 6); } g.attributes.position.needsUpdate = true; };
-  return m;
-}
-// 粒子：泡泡、光点、花瓣屑都走这一个
-function particles(max) {
-  const g = new THREE.BufferGeometry(), pos = new Float32Array(max * 3), col = new Float32Array(max * 4), inf = new Float32Array(max * 3);
-  const dyn = (a, n) => new THREE.BufferAttribute(a, n).setUsage(THREE.DynamicDrawUsage);
-  g.setAttribute("position", dyn(pos, 3)); g.setAttribute("col", dyn(col, 4)); g.setAttribute("inf", dyn(inf, 3));
-  const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { px: { value: 400 } },
-    vertexShader: "attribute vec4 col; attribute vec3 inf; varying vec4 vC; varying vec3 vI; uniform float px; void main(){ vC=col; vI=inf; vec4 p=modelViewMatrix*vec4(position,1.); gl_Position=projectionMatrix*p; gl_PointSize=max(1.,inf.x*px/-p.z); }",
-    fragmentShader: "varying vec4 vC; varying vec3 vI; void main(){ vec2 q=gl_PointCoord*2.-1.; float d=length(q),a; vec3 c=vC.rgb; if(vI.y<.5){ a=exp(-d*d*4.)*(1.-smoothstep(.8,1.,d)); } else if(vI.y<1.5){ a=smoothstep(1.,.9,d)*(.12+.75*smoothstep(.66,.92,d)); a+=smoothstep(.26,.1,length(q-vec2(-.36,-.38)))*.9; } else { float s=sin(vI.z),k=cos(vI.z); q=mat2(k,-s,s,k)*q; q.y*=1.7; q.y+=q.x*q.x*.3; a=smoothstep(.9,.8,length(q)); c*=.94+.12*q.x; } gl_FragColor=vec4(c,min(1.,a)*vC.a); }" });
-  const o = new THREE.Points(g, m); o.frustumCulled = false; o.renderOrder = 20;
-  const L = Array.from({ length: max }, () => ({ life: 0 })); let at = 0; const C = new THREE.Color();
-  return { o, m,
-    add(x, y, z, { vx = 0, vy = 0, size = 0.05, kind = 0, color = 0xffffff, life = 1, g = 0, drag = 1.5, a = 1 } = {}) { const p = L[at]; at = (at + 1) % max; C.set(color).convertLinearToSRGB(); Object.assign(p, { x, y, z, vx, vy, size, kind, r: C.r, gg: C.g, b: C.b, life, T: life, g, drag, a, ph: Math.random() * 6 }); },
-    step(dt) { let i = 0; for (const p of L) { if (p.life > 0) { p.life -= dt; const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy = p.vy * k + p.g * dt; p.x += (p.vx + (p.kind === 1 ? Math.sin(p.life * 7 + p.ph) * 0.05 : 0)) * dt; p.y += p.vy * dt; const q = clamp(p.life / p.T, 0, 1); pos.set([p.x, p.y, p.z], i * 3); col.set([p.r, p.gg, p.b, p.a * Math.min(1, q * 2.5)], i * 4); inf.set([p.size * (p.kind === 0 ? 0.5 + 0.5 * q : 1), p.kind, p.ph + p.life * 4], i * 3); i++; } } g.setDrawRange(0, i); for (const k of ["position", "col", "inf"]) g.attributes[k].needsUpdate = true; } };
-}
 
 /* ================================================================ 对决 */
 const Z = 6.5, FOV = 28, HH = Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * Z, FIX = 1 / 120;
