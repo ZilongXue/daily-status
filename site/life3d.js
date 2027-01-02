@@ -1,14 +1,14 @@
-import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=92";
+import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=93";
 // 小岛生活（v15）的 3D 一侧：孵出来的宠物在岛上溜达、来访的岛民站在码头边、出海的小船、突发事件、远方的小岛、小木屋室内。
 // 状态全部来自 life-ui.js 拉到的 /life（setState），这里只负责摆出来、动起来、被点到时派发 "nest:tap"。
 import * as THREE from "three";
-import { buildPet, buildVisitor, buildEgg, buildBoat, PET_LOOKS } from "./critters3d.js?v=92";
-import { createEvents, buildFarIsland, FAR_SPOTS } from "./events3d.js?v=92";
-import { buildFish, fishThumbs as renderThumbs } from "./fishgen3d.js?v=92";
-import { animateCatch } from "./fish3d.js?v=92";
-import { FISH } from "./fishdata.js?v=92";
-import { ISLE_K as K } from "./island3d.js?v=92";
-import { PETS_ON_ISLAND, GOODS } from "./lifedata.js?v=92";
+import { buildPet, buildVisitor, buildEgg, buildBoat, PET_LOOKS } from "./critters3d.js?v=93";
+import { createEvents, buildFarIsland, FAR_SPOTS } from "./events3d.js?v=93";
+import { buildFish, fishThumbs as renderThumbs } from "./fishgen3d.js?v=93";
+import { animateCatch } from "./fish3d.js?v=93";
+import { FISH } from "./fishdata.js?v=93";
+import { ISLE_K as K } from "./island3d.js?v=93";
+import { PETS_ON_ISLAND, GOODS } from "./lifedata.js?v=93";
 
 const V3 = () => new THREE.Vector3();
 const PET_S = 2.2 * ACTOR, VIS_S = VISITOR, BOAT_S = BOAT; // 模型是按 1 倍做的；角色实际约 1.0 高（小猫），宠物到它一半、岛民和它差不多
@@ -279,9 +279,9 @@ export function createLife3D(ctx) {
   addEventListener("nest:record", (e) => onRecord(e.detail));
   async function ensureInterior() {
     if (interior) return interior;
-    interiorP ||= import("./interior3d.js?v=92").then(async ({ buildInterior, INTERIOR_LABELS, INTERIOR_MODELS = [] }) => {
+    interiorP ||= import("./interior3d.js?v=93").then(async ({ buildInterior, INTERIOR_LABELS, INTERIOR_MODELS = [] }) => {
       // v75 室内的 Blender 模型：第一次进屋才下载，失败就用代码画的
-      const models = INTERIOR_MODELS.length && !/[?&]nomodels/.test(location.search) ? await import("./models3d.js?v=92").then((m) => m.loadModels(INTERIOR_MODELS, "?v=92")).catch((e) => { console.warn("interior models", e); return null; }) : null;
+      const models = INTERIOR_MODELS.length && !/[?&]nomodels/.test(location.search) ? await import("./models3d.js?v=93").then((m) => m.loadModels(INTERIOR_MODELS, "?v=93")).catch((e) => { console.warn("interior models", e); return null; }) : null;
       interior = buildInterior({ ...deps, ...ctx.room, models });
       labelText = INTERIOR_LABELS || {};
       syncInterior();
