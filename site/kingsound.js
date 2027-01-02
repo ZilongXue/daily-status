@@ -1,4 +1,4 @@
-// 鱼王剧情的声音（v85）：全部现场合成，不下载音频。八音盒 + 水声 + 几个小音效，跟着游戏的静音开关走
+// 鱼王剧情的声音（v87）：全部现场合成，不下载音频。八音盒 + 水声 + 几个小音效，跟着游戏的静音开关走
 let ctx = null, out = null, echo = null, water = null;
 const muted = () => { try { return localStorage.getItem("nest.mute") === "1"; } catch { return false; } };
 export function wake() { // 要在手指点下去的那一刻调用，手机才肯出声

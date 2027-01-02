@@ -1,7 +1,7 @@
-// 鱼王「鱼传尺素」（v85）：漂流瓶 → 信匣 → 六位鱼王（问一句、比一场、交半封信）→ 两半信合上。剧情文字和步骤表在 kingdata.js，六场对决在 king1–6.js。
+// 鱼王「鱼传尺素」（v87）：漂流瓶 → 信匣 → 六位鱼王（问一句、比一场、交半封信）→ 两半信合上。剧情文字和步骤表在 kingdata.js，六场对决在 king1–6.js。
 // 和小岛的接口只有三个：scene3d.js 每帧调 tick()、取 spots()；life-ui.js 的 /life 里带着 king 这一段进度。
-import { KINGS, STEPS, STEP_I, TODO, GOAL, TALK, LOSE, MATE_NAMES, ECHO0 } from "./kingdata.js?v=85";
-import * as SND from "./kingsound.js?v=85";
+import { KINGS, STEPS, STEP_I, TODO, GOAL, TALK, LOSE, MATE_NAMES, ECHO0 } from "./kingdata.js?v=87";
+import * as SND from "./kingsound.js?v=87";
 
 const LIFE = () => window.NEST_LIFE, S = () => window.NEST_SOCIAL, R = () => window.NEST3D;
 const K = () => { const s = LIFE() && LIFE().state(); return s && s.king; };
@@ -19,7 +19,7 @@ async function readMate() { const k = K(); if (!k || !k.mate || k.mate === mateB
 
 /* ---------------------------------------------------------------- 样式、弹层、对话 */
 let css = null;
-const style = () => css ||= new Promise((ok) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "king.css?v=85"; l.onload = ok; l.onerror = ok; document.head.appendChild(l); });
+const style = () => css ||= new Promise((ok) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "king.css?v=87"; l.onload = ok; l.onerror = ok; document.head.appendChild(l); });
 async function layer(cls, html) { await style(); const d = document.createElement("div"); d.className = "kg kg-layer " + cls; d.innerHTML = html; document.body.appendChild(d); return d; }
 const drop = (d, ms = 260) => { d.classList.add("bye"); setTimeout(() => d.remove(), ms); };
 // 一句一句说；点一下先把这句说完，再点下一句
@@ -44,11 +44,36 @@ const BOTTLE = `<svg viewBox="0 0 220 380" class="bt"><defs><linearGradient id="
 <g class="paper"><rect x="78" y="170" width="64" height="150" rx="14" fill="url(#kgp)"/><ellipse cx="110" cy="172" rx="32" ry="10" fill="#f8e6c6"/><path d="M110 172m-20 0a20 6 0 1 0 40 0a14 4 0 1 0-28 0" fill="none" stroke="#d3ae7c" stroke-width="2.5"/><path d="M76 236q34 12 68 0v13q-34 12-68 0z" fill="#ff8fae"/><circle cx="110" cy="248" r="11" fill="#f26c92"/><circle cx="110" cy="248" r="6" fill="#ffb9cc"/></g>
 <path d="M84 44h52v66c0 20 46 34 46 78v144c0 22-14 34-34 34H72c-20 0-34-12-34-34V188c0-44 46-58 46-78z" fill="url(#kgg)" stroke="#fff" stroke-width="4"/><path d="M56 196c2-26 24-38 36-52" stroke="#fff" stroke-width="9" stroke-linecap="round" fill="none" opacity=".9"/><path d="M56 222v84" stroke="#fff" stroke-width="9" stroke-linecap="round" opacity=".75"/><path d="M164 214v104" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".5"/><rect x="77" y="38" width="66" height="18" rx="9" fill="#dff6f0" stroke="#fff" stroke-width="4"/>
 <g class="cork"><path d="M88 8h44l-4 44H92z" fill="url(#kgc)"/><ellipse cx="110" cy="9" rx="22" ry="7" fill="#ecc193"/><circle cx="102" cy="26" r="2" fill="#8f5f38"/><circle cx="118" cy="35" r="2.4" fill="#8f5f38"/></g></svg>`;
-async function bottle() {
-  const d = await layer("bottle", `<div class="sea"></div><p class="lead">瓶子里卷着一张纸，还有个小木盒</p><button class="bwrap" aria-label="拔开瓶塞">${BOTTLE}</button><p class="tap">点一下，拔开瓶塞</p><article class="kg-note" hidden><p>代收。</p><p>收件人住在岛上，<br>寄件人还在路上。</p><button class="kg-btn">打开木盒</button></article>`);
-  await new Promise((ok) => d.querySelector(".bwrap").addEventListener("click", ok, { once: true })); SND.wake(); SND.S.cork(); d.classList.add("open"); await wait(850); SND.S.page(); SND.playTune(0, 4, { beat: 0.34 });
+async function bottle(under) {
+  const d = await layer("bottle", `<div class="sea"></div><button class="ki-skip">等会儿再开</button><p class="lead">今天，码头漂来一只瓶子</p><button class="bwrap" aria-label="拔开瓶塞">${BOTTLE}</button><p class="tap">点一下，拔开瓶塞</p><article class="kg-note" hidden><p>代收。</p><p>收件人住在岛上，<br>寄件人还在路上。</p><button class="kg-btn">打开木盒</button></article>`);
+  if (under) under(); const go = await new Promise((ok) => { d.querySelector(".bwrap").addEventListener("click", () => ok(true), { once: true }); d.querySelector(".ki-skip").addEventListener("click", () => ok(false), { once: true }); });
+  if (!go) { drop(d); S().say("瓶子先放在码头，随时可以去捞"); return; } d.querySelector(".ki-skip").remove(); SND.wake(); SND.S.cork(); d.classList.add("open"); await wait(850); SND.S.page(); SND.playTune(0, 4, { beat: 0.34 });
   d.querySelector(".kg-note").hidden = false; await new Promise((ok) => d.querySelector(".kg-btn").addEventListener("click", ok, { once: true })); SND.S.tap();
   try { await king("bottle"); } catch (e) { drop(d); throw e; } drop(d); await box(true);
+}
+
+/* ---------------------------------------------------------------- 开场：第一次打开游戏自动播（kingintro.js），瓶子直接送到面前 */
+const introKey = () => "nest.king.intro." + S().me(), introSeen = () => !!(K().intro || store.get(introKey()));
+async function intro(replay) {
+  const k = K(), fresh = k.step === "bottle", d = document.createElement("div"); d.className = "kg kg-layer intro"; d.innerHTML = '<p class="ki-cap" aria-live="polite"></p><div class="ki-title"></div><button class="ki-skip">跳过</button>'; document.body.classList.add("king-story");
+  let I = null, next = null; const kai = document.fonts && document.fonts.load;
+  try {
+    const [m] = await Promise.all([import("./kingintro.js?v=87"), style().then(() => (kai ? Promise.race([document.fonts.load('20px "King Kai"', "鱼传"), wait(2500)]) : 0)).catch(() => {})]);
+    document.body.appendChild(d); I = await m.createIntro({ host: d, kings: KINGS.map((q) => q.id), title: "鱼传尺素", sub: "六位鱼王，六片信" });
+    store.set(introKey(), "1"); if (!k.intro) LIFE().api("king_intro").catch(() => {});
+    d.addEventListener("pointerdown", () => SND.wake()); d.addEventListener("click", (e) => { if (e.target.closest(".ki-skip")) I.skip(); else I.next(); });
+    if (window.NEST_VIEW && window.NEST_VIEW.closeSheet && window.NEST_VIEW.immersive()) window.NEST_VIEW.closeSheet();
+    // 浪盖住屏幕以后小岛先停着；天亮、退潮之前把瓶子那一页垫在下面
+    await I.play({ onCover: () => R().takeover(() => {}), onRise: () => { R().takeover(null); d.querySelector(".ki-skip").hidden = true; if (fresh) next = new Promise((ok, no) => { bottle(() => {}).then(ok, no); }); } });
+  } catch (e) { console.warn("king intro", e); } finally { R().takeover(null); if (I) I.dispose(); d.remove(); document.body.classList.remove("king-story"); }
+  if (next) await next; else if (!replay && !fresh && K().step !== "done") await box();
+}
+// 什么时候能自动播：在游戏画面里、小岛已经画好、没有公告和别的弹窗、没在钓鱼或对决
+const calm = () => !busy && !playing && !document.hidden && !window.NEST_NEWS_BUSY && window.NEST_VIEW && window.NEST_VIEW.immersive() && !document.querySelector(".news-ov, .kg-layer, .l-modal:not([hidden]), .l-photo:not([hidden])") && !(R().fishBusy && R().fishBusy()) && document.body.classList.contains("sheet-closed");
+let waitingIntro = false;
+async function autoIntro() {
+  if (waitingIntro || !on() || K().step === "done" || introSeen() || !R() || !R().lifeReady) return; waitingIntro = true; await R().lifeReady; let n = 0;
+  while (!introSeen()) { n = calm() ? n + 1 : 0; if (n > 2) return playIntro(); await wait(600); } // 一次打开最多自动播一回
 }
 
 /* ---------------------------------------------------------------- 信匣 */
@@ -62,15 +87,16 @@ async function walk() {
 }
 async function box(fresh) {
   const k = K(); if (!k) return; await readMate(); const q = step(), done = k.step === "done", t = TODO[k.step], n = count(), N = ["", "一", "两", "三", "四", "五", "六"], here = R().isle() || "home";
-  const d = await layer("box", `<div class="bx" role="dialog" aria-label="信匣"><button class="x" aria-label="关上信匣">✕</button><h2>鱼传尺素</h2><p class="sub">${done ? "六片信，都在这里了" : n ? `六片信，找到${N[n]}片` : "六格，都还空着"}</p>
+  const d = await layer("box", `<div class="bx" role="dialog" aria-label="信匣"><button class="x" aria-label="关上信匣">✕</button><h2>鱼传尺素</h2><p class="sub">${done ? "六片信，都在这里了" : `第${N[q.ch + 1]}章，${n ? `六片信找到${N[n]}片` : "六格都还空着"}`}</p>
     <div class="slots">${KINGS.map((w, i) => { const got = won(w.id), live = !got && i === q.ch && k.step !== "bottle", m = `-webkit-mask-image:url(king/${w.id}.webp);mask-image:url(king/${w.id}.webp)`; return `<button class="sl ${got ? "got" : live ? "live" : ""}" data-i="${i}" ${got ? "" : "disabled"}>${got ? `<img src="king/${w.id}.webp" alt=""><b>${w.name}</b><i class="seal">${SCALE}</i>` : `<span class="sil" style="${m}"></span><b>${live ? w.name : "？"}</b>`}</button>`; }).join("")}</div>
     <div class="clue">${done ? '<p class="c">信合上了，灯塔也亮着。</p><button class="kg-btn" data-a="full">再读整封信</button><p class="q">点上面的鱼王，可以再去找它玩。</p>'
       : waiting() ? `<p class="c">你的回声已经留在线上了。</p><p class="q">等${esc(other())}来拉另一头，两半信就合上。</p>`
-      : `${t.who ? `<b>${t.who}说</b>` : ""}<p>${esc(fill(t.text))}</p><button class="kg-btn go" data-a="go">${here === q.at ? "现在过去" : q.at === "home" ? "坐船回家" : "坐船去" + ISLE[q.at]}</button>`}</div></div>`);
+      : `${t.who ? `<b>${t.who}说</b>` : ""}<p>${esc(fill(t.text))}</p><button class="kg-btn go" data-a="go">${here === q.at ? "现在过去" : q.at === "home" ? "坐船回家" : "坐船去" + ISLE[q.at]}</button>`}<button class="re" data-a="intro">重看开场</button></div></div>`);
   if (fresh) d.classList.add("fresh"); SND.S.page();
   return new Promise((ok) => d.addEventListener("click", (e) => {
     const a = e.target.closest("[data-a]"), i = e.target.closest("[data-i]");
     if (a && a.dataset.a === "go") { SND.S.tap(); drop(d); ok(); walk(); return; }
+    if (a && a.dataset.a === "intro") { SND.S.tap(); drop(d); ok(intro(true)); return; }
     if (a && a.dataset.a === "full") { drop(d); ok(fullLetter(false)); return; }
     if (i && won(KINGS[i.dataset.i].id)) { SND.S.tap(); drop(d); ok(letterCard(+i.dataset.i)); return; }
     if (e.target === d || e.target.closest(".x")) { SND.S.page(); drop(d); ok(); }
@@ -113,7 +139,7 @@ async function duel(id) {
   if (playing) return; playing = true; await readMate(); const ix = KINGS.findIndex((q) => q.id === id), sid = STEPS.find((q) => q.ch === ix && q.duel).id, replay = won(id), k0 = K(), final = id === "shuangli" && (!!k0.echo || replay);
   const veil = await layer("veil", `<p>${esc(fill(VEIL[id]))}</p>`), ui = document.createElement("div"); ui.className = "k1 kg"; let D = null, r = { win: false }; const tk = "nest.king.taught." + id;
   try {
-    await wait(320); const [{ createDuel }, me] = await Promise.all([import(`./king${ix + 1}.js?v=85`), ix > 0 && ix < 4 ? getHero() : null, document.fonts && document.fonts.load ? Promise.race([document.fonts.load('20px "King Kai"', "年年"), wait(1500)]).catch(() => {}) : 0]);
+    await wait(320); const [{ createDuel }, me] = await Promise.all([import(`./king${ix + 1}.js?v=87`), ix > 0 && ix < 4 ? getHero() : null, document.fonts && document.fonts.load ? Promise.race([document.fonts.load('20px "King Kai"', "年年"), wait(1500)]).catch(() => {}) : 0]);
     if (window.NEST_VIEW && window.NEST_VIEW.closeSheet && window.NEST_VIEW.immersive()) window.NEST_VIEW.closeSheet();
     document.body.classList.add("king-on"); document.body.appendChild(ui); await wait(60); dispatchEvent(new Event("resize")); await wait(60);
     r = await new Promise((ok, no) => {
@@ -137,7 +163,7 @@ async function duel(id) {
 
 /* ---------------------------------------------------------------- 岛上的东西：瓶子、冒出来的香气和光、水潭边的龟爷爷、码头的灯笼 */
 const P = { home: null, isle: null }; let T3 = null, parts = null;
-const loadKit = () => parts ||= Promise.all([import("three"), import("./fishv2.js?v=85"), import("./fishlooks.js?v=85"), import("./fish3d.js?v=85"), import("./critters3d.js?v=85"), import("./island3d.js?v=85")]).then((m) => { T3 = m; });
+const loadKit = () => parts ||= Promise.all([import("three"), import("./fishv2.js?v=87"), import("./fishlooks.js?v=87"), import("./fish3d.js?v=87"), import("./critters3d.js?v=87"), import("./island3d.js?v=87")]).then((m) => { T3 = m; });
 function near(nav, x, z) { let best = null, bd = 9; for (let r = 0; r <= 1.4 && !best; r += 0.12) for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (nav.walkable(px, pz)) { const d = r; if (d < bd) { bd = d; best = [px, pz]; } } } const q = best || [x, z]; return { x: q[0], y: nav.groundY(q[0], q[1]) || 0, z: q[1] }; }
 const MOUTH = [-3.4, 3.7], WATER = [-2.85, 3.95]; // 溪口：站的地方、水面冒香气的地方
 function buildBottle(k) {
@@ -201,7 +227,7 @@ const fight = Object.fromEntries(KINGS.map((q) => [q.id, once(() => duel(q.id))]
 function spots(kind) {
   if (!on() || !T3) return []; const L = [], h = P.home, s = P.isle, add = (id, at, r, label, use) => L.push({ id, at, r, label, use });
   if (kind === "home" && h) {
-    if (now("bottle") && h.bottle) add("king:bottle", h.bottle.at, 0.85, "🍾 捞起漂流瓶", once(bottle));
+    if (now("bottle") && h.bottle) add("king:bottle", h.bottle.at, 0.85, "🍾 捞起漂流瓶", once(() => bottle()));
     for (const id of ["laogui", "shuangli"]) if (now(id)) add("king:turtle", h.pool, 1, "💌 听龟爷爷说", hear[id]);
     if (now("shierzhang")) add("king:gull", h.talk, 1, "💌 找海鸥船长", hear.shierzhang);
     if (now("laogui-duel")) add("king:pool", h.pool, 1, "🌕 坐下来听漂", fight.laogui);
@@ -219,18 +245,21 @@ const ask = (isle, id, step, f) => { window.NEST_ACTIONS = window.NEST_ACTIONS |
 ask("sakura", "tanuki", "tea", tea); ask("snow", "polarbear", "hulu", talk("hulu")); ask("volcano", "parrot", "huoshao", talk("huoshao"));
 
 /* ---------------------------------------------------------------- 入口：右上角 💌、手机里的图标 */
-const openBox = once(() => box());
-let seen = store.get("nest.king.seen") || "", hinted = false;
+const openBox = once(() => (K().step === "bottle" ? (introSeen() ? bottle() : intro()) : box())), playIntro = once(() => intro());
+let seen = store.get("nest.king.seen") || "";
 function entry() {
-  if (!on()) return; const k = K(), show = k.step !== "bottle", sig = k.step; if (k.mate && k.mate !== mateBox) readMate().then(entry);
+  if (!on()) return; const k = K(), sig = k.step; if (k.mate && k.mate !== mateBox) readMate().then(entry);
   const hud = document.querySelector(".game-hud"); let b = document.getElementById("kg-hud");
-  if (show && hud && !b) { b = document.createElement("button"); b.type = "button"; b.id = "kg-hud"; b.textContent = "💌"; b.title = "信匣"; b.setAttribute("aria-label", "信匣"); hud.appendChild(b); b.addEventListener("click", () => { seen = b.dataset.sig; store.set("nest.king.seen", seen); b.classList.remove("dot"); openBox(); }); style(); }
-  if (b) { b.hidden = !show; b.dataset.sig = sig; b.classList.toggle("dot", seen !== sig && k.step !== "done"); }
+  if (hud && !b) { b = document.createElement("button"); b.type = "button"; b.id = "kg-hud"; b.textContent = "💌"; b.title = "信匣"; b.setAttribute("aria-label", "信匣"); hud.appendChild(b); b.addEventListener("click", () => { seen = b.dataset.sig; store.set("nest.king.seen", seen); b.classList.remove("dot"); openBox(); }); style(); }
+  if (b) { b.dataset.sig = sig; b.classList.toggle("dot", seen !== sig && k.step !== "done"); }
   let g = document.getElementById("kg-goal"); if (hud && !g) { g = document.createElement("button"); g.type = "button"; g.id = "kg-goal"; g.addEventListener("click", walk); hud.appendChild(g); style(); }
   if (g) { const w8 = waiting(), t = w8 ? "等{对方}来拉另一头" : GOAL[k.step]; g.hidden = !t; g.classList.toggle("wait", w8); if (t) g.innerHTML = `<i>${k.step === "bottle" ? "🍾" : step().duel ? "🐟" : "💌"}</i><span>${esc(fill(t))}</span><b>过去</b>`; }
-  const apps = document.querySelector(".ph-apps"); if (show && apps && !document.getElementById("kg-app")) { const a = document.createElement("button"); a.type = "button"; a.id = "kg-app"; a.innerHTML = '<span class="ai">💌</span><span class="al">信匣</span>'; a.addEventListener("click", (e) => { e.stopPropagation(); if (window.NEST_VIEW && window.NEST_VIEW.closeSheet) window.NEST_VIEW.closeSheet(); openBox(); }); apps.appendChild(a); }
-  if (k.step === "bottle" && !hinted && R() && R().lifeReady) { hinted = true; R().lifeReady.then(() => setTimeout(() => S().say("码头边好像漂来了什么东西，闪闪的"), 2600)); }
+  // 手机桌面上的「鱼王」：和别的图标排在一起，角上写着找到几位，点开就是信匣
+  const ex = document.querySelector('#tabs [data-ph="exit"]'); let a = document.getElementById("kg-app");
+  if (ex && !a) { a = document.createElement("button"); a.type = "button"; a.id = "kg-app"; a.dataset.ph = "king"; a.innerHTML = '<span class="ai"><img src="king/niannian.webp" alt=""></span><span class="al">鱼王</span><i></i>'; a.addEventListener("click", (e) => { e.stopPropagation(); if (window.NEST_VIEW && window.NEST_VIEW.closeSheet) window.NEST_VIEW.closeSheet(); openBox(); }); ex.before(a); style(); }
+  if (a) a.lastElementChild.textContent = k.step === "done" ? "✓" : count() + "/6";
+  autoIntro();
   const w = store.get("nest.king.won"); if (w) { let a = null; try { a = JSON.parse(w); } catch { /* 坏了就算了 */ } store.set("nest.king.won", ""); if (a && a[0] === k.step) king(a[0], a[1]).catch(() => store.set("nest.king.won", w)); }
 }
 addEventListener("nest:life", entry); setTimeout(entry, 3000);
-window.NEST_KINGS = { tick, spots, box: openBox, duel: (id) => fight[id || "niannian"](), say };
+window.NEST_KINGS = { intro: playIntro, tick, spots, box: openBox, duel: (id) => fight[id || "niannian"](), say };
