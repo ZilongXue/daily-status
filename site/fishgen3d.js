@@ -6,10 +6,10 @@
 //       每条鱼 ≤ 8 个 draw call（含描边）。材质按 toon 函数缓存在模块里，多条鱼共用。
 import * as THREE from "three";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildCatch, CATCH, swim, shine, setFishDetail } from "./fish3d.js?v=81";
-import { FISH } from "./fishdata.js?v=81";
-import { buildFishV2, wetToon } from "./fishv2.js?v=81";
-import { LOOKS } from "./fishlooks.js?v=81";
+import { buildCatch, CATCH, swim, shine, setFishDetail } from "./fish3d.js?v=83";
+import { FISH } from "./fishdata.js?v=83";
+import { buildFishV2, wetToon } from "./fishv2.js?v=83";
+import { LOOKS } from "./fishlooks.js?v=83";
 
 /* ================================================================ 小工具 */
 const TAU = Math.PI * 2;

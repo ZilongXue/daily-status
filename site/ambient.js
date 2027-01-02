@@ -6,7 +6,7 @@
 //      ambientFx("plop" | "reel")
 
 let ac = null, master = null, musicBus = null, natureBus = null, started = false;
-let st = { game: false, sky: "day", fishing: false, near: 0.5 };
+let st = { game: false, sky: "day", fishing: false, near: 0.5, record: false }; // record：唱片机在放歌（v83），这边的曲子让位
 const muted = () => { try { return localStorage.getItem("nest.mute") === "1"; } catch (e) { return false; } };
 
 function boot() {
@@ -157,7 +157,7 @@ function startMusic() {
     if (!ac) return;
     const T = tuneOf(), beat = 60 / T.bpm, barLen = 4 * beat;
     let wait = barLen;
-    if (st.game && !muted() && !document.hidden) {
+    if (st.game && !st.record && !muted() && !document.hidden) {
       const i = phrase % T.mel.length, t = ac.currentTime + 0.1;
       pad(T.bars[i % T.bars.length], t, barLen, st.sky === "night");
       bassNote(T.bass[i % T.bass.length], t, barLen);
@@ -207,7 +207,7 @@ function apply() {
   master.gain.cancelScheduledValues(t); master.gain.setValueAtTime(master.gain.value, t);
   master.gain.linearRampToValueAtTime(on ? 1 : 0, t + (on ? 2.5 : 0.6));
   // 钓鱼时音乐让一让，海浪大一点
-  musicBus.gain.setTargetAtTime(st.fishing ? 0.55 : 1, t, 1.5);
+  musicBus.gain.setTargetAtTime(st.record ? 0 : st.fishing ? 0.55 : 1, t, st.record ? 0.3 : 1.5);
   natureBus.gain.setTargetAtTime(st.fishing ? 1.4 : 1, t, 1.5);
   if (on && ac.state === "suspended") ac.resume().catch(() => {});
 }
@@ -217,6 +217,9 @@ export function setAmbient(s) {
   if (st.game && !started) return; // 等第一次点屏幕
   if (prev.game !== st.game || prev.fishing !== st.fishing || prev.sky !== st.sky) apply();
 }
+
+export const ambientState = () => st;
+export function setRecord(on) { if (st.record !== !!on) { st.record = !!on; apply(); } }
 
 window.NEST_AMBIENT = { fx: (k) => ambientFx(k) };
 const first = () => { if (st.game && !muted()) { boot(); removeEventListener("pointerdown", first, true); } };

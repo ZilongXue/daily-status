@@ -40,7 +40,7 @@
 // ?night  ?cook=0.8  ?aq（水族箱解锁） ?w=390&h=844（固定画框） ?labels=0 ?hi=<id> ?photos=3 ?empty（不放占位蛋/鱼/宠物） ?t=<秒>（定格时间）
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildInterior, INTERIOR_IDS, INTERIOR_LABELS } from "./interior3d.js?v=81";
+import { buildInterior, INTERIOR_IDS, INTERIOR_LABELS } from "./interior3d.js?v=83";
 
 const params = new URLSearchParams(location.search);
 const canvas = document.getElementById("c");
@@ -98,7 +98,7 @@ const photoTex = [
 });
 room.setPhotos(photoTex);
 
-// 占位：两个蛋、6 条鱼、3 只睡觉的小团子、1 个访客
+// 占位：两个蛋、6 条鱼、3 只睡觉的小团子
 if (!params.has("empty")) {
   const eggCols = [0xfff1d6, 0xd8f0ff];
   room.slots.incubator.forEach((s, i) => {
@@ -129,16 +129,12 @@ if (!params.has("empty")) {
     for (const sx of [-1, 1]) { const ear = outlined(new THREE.Mesh(new THREE.ConeGeometry(0.035, 0.07, 8), toon(petCols[i])), 0.008); ear.position.set(sx * 0.06, 0.12, 0); p.add(ear); }
     s.add(p);
   });
-  const vis = new THREE.Group();
-  const vb = outlined(new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.22, 4, 12), toon(0xbfe3a0)), 0.012); vb.position.y = 0.23;
-  const vh = outlined(new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.1, 12), toon(0xffffff)), 0.01); vh.position.y = 0.47;
-  vis.add(vb, vh);
-  room.slots.visitorSpot.add(vis);
 }
 
 // 状态
 let night = params.has("night"), cookK = params.has("cook") ? +params.get("cook") || 1 : 0, aqOpen = params.has("aq"), showLabels = params.get("labels") !== "0";
 room.setNight(night); room.cook(cookK); room.setAquariumVisible(aqOpen);
+if (params.has("play")) room.setMusic(true);
 if (params.get("hi")) room.highlight(params.get("hi"));
 
 const bar = document.getElementById("bar");

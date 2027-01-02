@@ -1,6 +1,7 @@
 package io.github.zilongxue.nest;
 
 import android.app.Activity;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Color;
 import android.net.Uri;
@@ -10,6 +11,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
@@ -23,12 +25,15 @@ import android.webkit.WebViewClient;
  * - 同一个网站里的链接留在 App 里，别的链接交给浏览器；
  * - 返回键：页面能后退就后退，不能就把 App 放到后台（不退出，下次回来还在原地）；
  * - 网络断了：页面自己的 service worker 会用缓存顶上；第一次打开就断网时显示一个"重试"页。
- * 页面通过 User-Agent 里的 "NestApp/1" 知道自己在 App 里。
+ * - 网页里的文件选择（唱片机「加歌」）交给系统的文件选择器；
+ * 页面通过 User-Agent 里的 "NestApp/2" 知道自己在 App 里（1 = 还没接文件选择器的旧版）。
  */
 public class MainActivity extends Activity {
     static final String HOME = "https://zilongxue.github.io/daily-status/?src=app";
     static final String HOST = "zilongxue.github.io";
+    static final int PICK = 7;
     WebView web;
+    ValueCallback<Uri[]> picking; // 网页正等着的那次选文件
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -44,8 +49,20 @@ public class MainActivity extends Activity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setTextZoom(100); // 系统字体调大时页面布局不乱
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
-        s.setUserAgentString(s.getUserAgentString() + " NestApp/1");
-        web.setWebChromeClient(new WebChromeClient());
+        s.setUserAgentString(s.getUserAgentString() + " NestApp/2");
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (picking != null) picking.onReceiveValue(null); // 不回一声，网页的按钮就再也点不动了
+                picking = cb;
+                // 网页的 accept 里混着后缀名（.mp3），系统选择器只认 MIME，所以这里自己写
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
+                try { startActivityForResult(Intent.createChooser(i, "选一首歌"), PICK); }
+                catch (Exception e) { picking = null; return false; }
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
@@ -85,6 +102,20 @@ public class MainActivity extends Activity {
 
     @Override
     public void onWindowFocusChanged(boolean focus) { super.onWindowFocusChanged(focus); if (focus) immersive(); }
+
+    @Override
+    protected void onActivityResult(int req, int result, Intent data) {
+        if (req != PICK) { super.onActivityResult(req, result, data); return; }
+        if (picking == null) return;
+        Uri[] got = null;
+        if (result == RESULT_OK && data != null) {
+            ClipData many = data.getClipData();
+            if (many != null) { got = new Uri[many.getItemCount()]; for (int i = 0; i < got.length; i++) got[i] = many.getItemAt(i).getUri(); }
+            else if (data.getData() != null) got = new Uri[] { data.getData() };
+        }
+        picking.onReceiveValue(got);
+        picking = null;
+    }
 
     @Override
     public void onBackPressed() { if (web.canGoBack()) web.goBack(); else moveTaskToBack(true); }
