@@ -1,7 +1,7 @@
 // v86 更新公告：新版本第一次打开时弹一次（每台设备各记各的），平时点手机桌面的 📢 或者「怎么玩」旁边的「公告」再看。
 // 内容在 newsdata.js。只在刚打开的头一分钟里、手上没别的事时才弹；错过了就只亮红点，不打断人玩。
-import { NEWS } from "./newsdata.js?v=86";
-import { ambientState } from "./ambient.js?v=86";
+import { NEWS } from "./newsdata.js?v=88";
+import { ambientState } from "./ambient.js?v=88";
 
 const KEY = "nest.news", PAGE = 4;
 const $ = (q, el = document) => el.querySelector(q);

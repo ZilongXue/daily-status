@@ -4,7 +4,7 @@
 //   🔇 静音、切到后台、鱼王对决时先停住，回来接着放。
 // 用一个 <audio> 放：点下去的那一刻先放一圈"落针"的沙沙声（手机只认手指点下去那一刻的 play），歌下载好了再换上去。
 // 状态变了发 nest:record 事件，life3d 让留声机转起来。
-import { setRecord, ambientState } from "./ambient.js?v=86";
+import { setRecord, ambientState } from "./ambient.js?v=88";
 
 const V = new URL(import.meta.url).search;
 const $ = (q, el = document) => el.querySelector(q);

@@ -51,8 +51,8 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=86";
-import { buildNav } from "./navgrid.js?v=86";
+import { glowSprite } from "./home3d.js?v=88";
+import { buildNav } from "./navgrid.js?v=88";
 import { buildSakuraIsle, buildJapanDecor, JAPAN_DECOR_IDS } from "./sakura3d.js?v=1";
 
 const params = new URLSearchParams(location.search);
@@ -127,7 +127,7 @@ sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
 scene.add(sea);
 
 /* ------------------------------------------------ 岛 */
-const { loadIsleModels, loadModels, ISLE_EXTRA } = await import("./models3d.js?v=86");
+const { loadIsleModels, loadModels, ISLE_EXTRA } = await import("./models3d.js?v=88");
 const MODELS = params.has("nomodels") ? null : { ...(await loadIsleModels()), ...(await loadModels(ISLE_EXTRA.sakura)) };
 const decorMode = params.has("decor");
 const t0 = performance.now();
