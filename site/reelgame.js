@@ -4,7 +4,7 @@
 // 用墙钟计时（手机掉帧时不会变慢）。返回 Promise<{ ok, perfect }>。
 // v72 顺滑：物理固定按 1/120 秒小步算（掉帧、高刷屏手感都一样），画面在两步之间插值；鱼用图鉴里的真鱼图；
 // 每帧把 { f 鱼的位置, v 速度, p 进度, hold 按着没, on 在网里没 } 交给 feed，岛上的竿和浮漂跟着真的在搏斗。
-import { skillLevel } from "./lifedata.js?v=97";
+import { skillLevel } from "./lifedata.js?v=98";
 
 const DIFF = { rare: 0.32, epic: 0.58, legend: 0.82 };
 const NAME = { rare: "稀有", epic: "史诗", legend: "传说" };

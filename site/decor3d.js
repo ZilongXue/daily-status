@@ -1,8 +1,8 @@
-import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=97";
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=98";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=97";
+import { heightAt, waterAt, SEA_Y, ISLE_K as K } from "./island3d.js?v=98";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -28,9 +28,14 @@ const GACHA_SPOTS = {
   // 雪岛冬日小铺 / 火山岛提基小铺（v25）
   snowman_mini: [-1.2, 2.85, 0.3], ice_lantern: [0.35, 2.75, 0], sled_mini: [2.2, 1.55, -0.8], fir_lights: [-2.95, 1.9, 0.6], igloo_mini: [-2.4, -1.75, 0.8],
   // v29 小岛复兴 / 咖啡馆（设计坐标，乘 ISLE_K）
-  greenhouse: [-2.55, -2.35, 0.6], workshop: [2.45, 1.7, -1.0], lighthouse: [3.3, 0.45, 0], stone_bridge: [-3.05, 0.55, 1.57], cafe_site: [-2.35, 2.35, 0.7], cafe: [-2.35, 2.35, 0.7],
+  greenhouse: [4.46 / K, -6.76 / K, 0.12], workshop: [4.91 / K, 8.28 / K, -1.23],
+  lighthouse: [6.13 / K, 2.48 / K, -0.17], stone_bridge: [-5.02 / K, -4.96 / K, 0.21],
+  cafe_site: [-3.66 / K, 5.55 / K, 0.09], cafe: [-3.66 / K, 5.55 / K, 0.09],
   tiki_torch: [1.3, -1.5, 0], tiki_mask: [-1.6, -2.55, 0.4], palm_mini: [3.05, 1.75, -1.0], lava_lamp: [0.2, -1.45, 0], palm_hammock: [-3.1, 0.1, 1.5],
 };
+
+// Keep the pre-upgrade clearance for quantized saves, even after a model swap.
+const savedRadius = { greenhouse: 0.88979, workshop: 1.16423, lighthouse: 1.23274, stone_bridge: 0.80679, cafe: 1.25973, cafe_site: 1.15943 };
 
 export function createDecor({ world, toon, outlined, tag, tree, top, leaves, snowU, getPet, extra }) {
   const mk = (geo, color, line = 0.025) => outlined(new THREE.Mesh(geo, toon(color)), line);
@@ -236,7 +241,15 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     g.rotation.y = rot;
     g.position.set(x, heightAt(x, z), z);
     g.userData.savedAnchor = null;
-    if (nearHome(x, z, g.userData.radius)) {
+    // Rotating at a shoreline default must not move the building inland.
+    const { item, restored } = g.userData, spot = GACHA_SPOTS[item];
+    if (restored && (item === "workshop" || item.startsWith("cafe")) &&
+        encodePos(x, z, 0) === encodePos(spot[0] * K, spot[1] * K, 0)) {
+      if (item === "workshop") g.position.y = SEA_Y + 0.6;
+      return;
+    }
+    const radius = savedRadius[g.userData.item] ?? g.userData.radius;
+    if (nearHome(x, z, radius)) {
       g.userData.savedAnchor = { x, z };
       // Use the flat meadow beside the stair, clear of the pool and the bed.
       g.position.x = Math.max(0.65, Math.min(x, 2.1));
@@ -246,7 +259,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
       // Quantized saves and imported layouts may land in a channel.
       // Keep the encoded anchor when rotating, and draw on the near bank.
       g.userData.savedAnchor = { x, z };
-      const r = Math.hypot(x, z), clearance = Math.min(0.7, g.userData.radius);
+      const r = Math.hypot(x, z), clearance = Math.min(0.7, radius);
       for (let d = Math.min(r, 5.2); d > 0; d -= 0.08) {
         const px = x * d / r, pz = z * d / r;
         const y = heightAt(px, pz);
@@ -267,7 +280,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     g.rotation.y = spot[2];
     const c = catalog[id];
     if (extra && extra.has(id) && !P[id] && !c) {
-      try { const r = await extra.build(id); g.add(r.root); g.userData.anim = r.root.userData.anim; } catch (e) { console.warn("decor", id, e); }
+      try { const r = await extra.build(id); g.add(r.root); g.userData.restored = r.restored; g.userData.anim = r.root.userData.anim; } catch (e) { console.warn("decor", id, e); }
     } else if (c && gltfLoader && id !== "lights") {
       try {
         const gltf = await retry(() => new gltfLoader().loadAsync("vendor/decor/" + c.file));
@@ -284,11 +297,19 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
         if (id === "balloon") { m.position.y += 0.9; g.userData.float = true; }
       } catch (e) { console.warn("decor", id, e); if (P[id]) P[id](g); }
     } else if (P[id]) P[id](g);
+    if (id === "workshop") {
+      if (g.userData.restored) g.position.y = SEA_Y + 0.6;
+      else {
+        g.position.set(3.32, heightAt(3.32, 5.41), 5.41);
+        g.rotation.y = 0.075;
+      }
+    }
     const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
     const furniture = ["bench", "swing", "hammock", "palm_hammock", "cat_tower", "carousel"];
     g.userData.modelScale = id === "lights" ? TREE : furniture.includes(id) ? ACTOR
       : id === "lamppost" && size.y > 0 ? LAMP_HEIGHT / size.y : 1;
     g.userData.radius = Math.hypot(size.x, size.z) * g.userData.modelScale / 2;
+    if (g.userData.restored && id === "lighthouse") g.userData.radius = 1.75;
     if (posOverride[id] != null || waterAt(g.position.x, g.position.z)) placeSaved(g, posOverride[id]);
     if (id === "lights") g.position.copy(tree.position);
     tag(g, "decor");
@@ -402,7 +423,22 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
       if (posOverride[id] != null) placeSaved(g, posOverride[id]);
     }
   }
+  // Larger blockers are safe at the designed spots. A player can put a
+  // building on a narrow route, so retain the old footprint after a move.
+  function blockers(g) {
+    const { item, restored } = g.userData, { x, z } = g.position;
+    const spot = GACHA_SPOTS[item];
+    if (!restored || posOverride[item] != null || x !== spot[0] * K || z !== spot[1] * K || g.rotation.y !== spot[2])
+      return [{ x, z, r: 0.26 }];
+    if (item === "lighthouse") return [{ x, z, r: 1.06 }];
+    const bridge = item === "stone_bridge", r = bridge ? 0.66 : 0.95;
+    const dz = item.startsWith("cafe") ? -0.18 : 0;
+    return [-0.65, 0, 0.65].map((dx) => ({
+      x: x + Math.cos(spot[2]) * dx + Math.sin(spot[2]) * dz,
+      z: z - Math.sin(spot[2]) * dx + Math.cos(spot[2]) * dz, r,
+    }));
+  }
   const group = (id) => (built[id] && built[id] !== true ? built[id] : null);
   const groups = () => Object.values(built).filter((g) => g !== true);
-  return { loadCatalog, has, setDecor, setSnow, setLevel, update, setPositions, group, groups };
+  return { loadCatalog, has, setDecor, setSnow, setLevel, update, setPositions, blockers, group, groups };
 }

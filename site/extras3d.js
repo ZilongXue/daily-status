@@ -2,9 +2,9 @@
 // 模型都在各自的模块里（gacha3d / farm3d / xmas3d / outfit3d / weather3d），这里只负责摆放和编排。
 // 任何一个模块加载失败都只会少那一块，不影响别的。
 import * as THREE from "three";
-import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=97";
+import { FARM, FARM2, heightAt, ISLE_K } from "./island3d.js?v=98";
 
-const V = "?v=97";
+const V = "?v=98";
 const load = (m) => import(`./${m}.js${V}`).catch((e) => { console.warn(m, e); return null; });
 export const GACHA_SPOT = { x: 2.95 * ISLE_K, z: 1.75 * ISLE_K };
 
@@ -209,10 +209,22 @@ export async function createExtras(ctx) {
       dinoHat.position.set(0, 0.36, 0.02);
       dinoHat.rotation.z = -0.18;
       P.head.add(dinoHat);
+      coverXray(dinoHat);
     }
     if (dinoHat) dinoHat.visible = xmasOn;
     applyOutfits();
     applyWeather();
+  }
+  // 帽子和衣服也要像身体一样记下"这里露出来了"，不然透视轮廓会把帽子下面的头画到帽子外面
+  function coverXray(obj) {
+    if (!obj) return;
+    obj.traverse((o) => {
+      if (!o.isMesh || !o.material || o.userData.xray || o.userData.covers) return;
+      o.userData.covers = true; o.renderOrder = 5;
+      const own = (m) => m.transparent ? m : Object.assign(m.clone(), { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey,
+        stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp });
+      o.material = Array.isArray(o.material) ? o.material.map(own) : own(o.material);
+    });
   }
   // 换小伙伴（恐龙 / 猫 / 企鹅 / 小鸡）以后帽子要重新戴
   addEventListener("nest:species", () => { dinoHat = null; if (xmasOn) setXmas(true); });
@@ -224,7 +236,7 @@ export async function createExtras(ctx) {
     const ids = Object.keys(worn).filter((k) => worn[k]);
     const hasHead = ids.some((k) => O.OUTFITS[k] && O.OUTFITS[k].slot === "head");
     if (xmasOn && !hasHead) ids.push("santa_hat"); // 圣诞季没戴帽子就送一顶圣诞帽
-    try { O.dressKitten(cast.kitten, ids, mctx); } catch (e) { console.warn("outfit", e); }
+    try { for (const h of Object.values(O.dressKitten(cast.kitten, ids, mctx))) coverXray(h && (h.root || h.object)); } catch (e) { console.warn("outfit", e); }
   }
   function setOutfits(map) { worn = map || {}; applyOutfits(); }
 
