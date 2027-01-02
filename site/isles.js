@@ -171,7 +171,7 @@ export function createIsle(kind, ctx) {
   const PIER_TIP = new THREE.Vector3(0, deckY, pierBase + pierLen - 0.35);
   const PIER_MID = new THREE.Vector3(0, deckY, pierBase + 0.9);
   // 小船停在码头边
-  const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
+  const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined, isle: kind }) : null;
   if (boat) { boat.root.scale.setScalar(BOAT); boat.root.position.set(0.95, SEA_Y, pierBase + 1.2); boat.root.rotation.y = Math.PI; root.add(boat.root); }
 
   /* ---------------- 两个人一起做的地方：茶屋 / 雪人 / 温泉 */
@@ -227,6 +227,7 @@ export function createIsle(kind, ctx) {
       // 来串门的主岛岛民：站在码头上岸的地方旁边
       setState: (st) => { const a = new THREE.Vector3(1.3, 0, pierBase - 1.0); a.y = heightAt(a.x, a.z); const b2 = new THREE.Vector3(-1.4, 0, pierBase - 1.3); b2.y = heightAt(b2.x, b2.z); syncResident(st, [a, b2]); },
       update(t, dt, p) {
+        boat?.update(t, dt);
         far.update(t);
         const under = CANOPY.some(([x, z, r]) => (p.x - x) ** 2 + (p.z - z) ** 2 < r * r);
         fadeK += ((under ? 0.28 : 1) - fadeK) * Math.min(1, dt * 6);
@@ -243,7 +244,7 @@ export function createIsle(kind, ctx) {
     root.add(mod.root);
     const S2 = mod.spots, heightAt = mod.heightAt;
     // 小船停在栈桥中段旁边
-    const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined }) : null;
+    const boat = ctx.buildBoat ? ctx.buildBoat({ toon, outlined, isle: kind }) : null;
     if (boat) { boat.root.scale.setScalar(BOAT); boat.root.position.set(S2.pierMid.x + 0.95, SEA_Y, S2.pierMid.z + 0.3); boat.root.rotation.y = Math.PI; root.add(boat.root); }
     // 采集点：在几个好地方旁边找平坦、空着的地面
     const spotsList = Object.entries(S2).flatMap(([k, v]) => (k === "natives" ? Object.values(v) : Array.isArray(v) ? v : v && v.isVector3 ? [v] : [])).filter(Boolean);
@@ -282,7 +283,7 @@ export function createIsle(kind, ctx) {
       fx: (k, a) => cfg.fx && cfg.fx(k, a, S2),
       setNight: (k) => { nightK = k; mod.setNight(k); },
       night: () => nightK,
-      update(t, dt, p) { mod.update(t, dt, other ? [p, other.root.position] : p); for (const n of Object.values(npcs)) n.v.update(t, dt, "idle"); },
+      update(t, dt, p) { boat?.update(t, dt); mod.update(t, dt, other ? [p, other.root.position] : p); for (const n of Object.values(npcs)) n.v.update(t, dt, "idle"); },
     };
   }
   function H(id, at, r, label, act, extra) { return [id, at, r, label, () => ev({ act, ...(extra ? extra() : {}) })]; }
@@ -603,6 +604,7 @@ export function createIsle(kind, ctx) {
     const hits = ray.intersectObjects(root.children, true).filter((h) => h.object.visible && !h.object.userData.xray && h.object.material && h.object.material.side !== THREE.BackSide);
     for (const h of hits.slice(0, 3)) {
       const w = h.object.userData.what;
+      if (w === "boat") return { spot: "isle:home" };
       if (w === "islenode") return { spot: "isle:node:" + h.object.userData.id };
       const sp = land.tapWhat(w, h.object);
       if (sp) return { spot: sp };

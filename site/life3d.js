@@ -29,7 +29,7 @@ export function createLife3D(ctx) {
   const visitorSpots = [-1, 0, 1].map((i) => walkable(DOCK.base.clone().multiplyScalar(0.72).addScaledVector(perp, i * 0.8)));
 
   // ---------------------------------------------------------------- 小船
-  const boat = buildBoat(deps);
+  const boat = buildBoat({ ...deps, snowU: W.snowU });
   boat.root.scale.setScalar(BOAT_S);
   boat.root.position.copy(boatHome);
   boat.root.rotation.y = Math.atan2(dir.z, dir.x) * -1;
@@ -207,7 +207,7 @@ export function createLife3D(ctx) {
       sailK += ((boatState === "home" && boatT >= 1 ? 0 : 1) - sailK) * Math.min(1, dt * 2);
     } else if (boatState === "away") boat.root.visible = false;
     else sailK += (0 - sailK) * Math.min(1, dt * 2);
-    boat.update(t, dt, { sail: sailK });
+    boat.update(t, dt, { sail: sailK, docked: boatFrom.equals(boatTo) });
     if (boatMark && boatMark.visible) boatMark.position.y = 0.62 + Math.sin(t * 3) * 0.03;
     for (const [, f] of far) f.update(t);
     events.update(t, dt);
@@ -425,6 +425,7 @@ export function createLife3D(ctx) {
 
   return {
     _dbg: { events, pets, visitors, boat, interior: () => interior },
+    pickBoat: ray => boat.root.visible && ray.intersectObject(boat.root, true).find(h => h.object.isMesh && h.object.visible),
     // 游戏模式的交互点（v19）：岛上的岛民（还没帮过的）在哪
     visitorSpots: () => [...visitors].filter(([, x]) => x.o.root.visible && x.o.root.parent && !x.done).map(([id, x]) => ({ id, at: x.o.root.position.clone(), resident: !!x.resident })),
     setState, update, tap, fx, enter, exit, inside: () => inside, renderInside, tapInside, resizeInterior,
