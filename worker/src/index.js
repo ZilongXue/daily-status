@@ -17,6 +17,7 @@
 // POST /farm {who, act, plot, crop?}  种菜：plant（有种子用种子，没有就花星星买）/ water（每块地每天一次）/ harvest（浇够天数才能收）。
 // GET  /qa                 每日一问：今天的问题、最近 14 天的问答（答案是密文）。回答走 POST /events {kind:"answer", item:日期, box}。
 // GET  /world              两座城市此刻的天气和时区（Open-Meteo，后端代取，缓存 20 分钟；坐标在密钥 CITIES 里）。
+// POST /link {url}         唱片机贴链接用：把 b23.tv / 163cn.tv 短链接还原成长链接（只跟一次跳转，不存任何东西）。
 // GET  /rt  (Upgrade: websocket)  实时通道，转给 Durable Object「Room」（全站只有一个实例 idFromName("nest")）。
 //      不走 Authorization 头（浏览器 WebSocket 设不了头），令牌也不进 URL：连上后 5 秒内第一条消息必须是
 //      {"t":"auth","token":"<64 位十六进制>","who":"me"|"her"}，校验方式和 Bearer 一样（sha256 对 ACCESS_HASH），失败关闭 4001。
@@ -117,6 +118,16 @@ const QUESTIONS = [
 ];
 const STAR_RE = /^[a-z0-9_]{2,20}(:[0-9-]{4,10})?$/;
 const FOODS = { rice: "饭团", cake: "小蛋糕", tea: "奶茶", berry: "草莓", noodle: "一碗面", veggie: "青菜" };
+// 只认这两个短链接域名，路径只能是一段字母数字；只看跳转地址、不读内容，跳去别处的一概不要
+async function shortLink(u) {
+  const m = typeof u === "string" && u.match(/^https?:\/\/(b23\.tv|163cn\.tv)\/([0-9A-Za-z]{1,20})$/);
+  if (!m) return null;
+  try {
+    const r = await fetch(`https://${m[1]}/${m[2]}`, { redirect: "manual", signal: AbortSignal.timeout(6000) });
+    const to = new URL(r.headers.get("location") || "");
+    return /(^|\.)(bilibili\.com|music\.163\.com)$/.test(to.hostname) ? to.href.slice(0, 1000) : null;
+  } catch { return null; }
+}
 const MAX_BOX = 4096;
 const DAILY_CAP = 3000;
 
@@ -137,7 +148,7 @@ export default {
       const r = await giftPost(env, b);
       return json(r, r.error ? r.status || 400 : 200, cors);
     }
-    if (!["/events", "/push-test", "/subscribe", "/wallet", "/mint", "/fish", "/gacha", "/farm", "/qa", "/world", "/games", "/life", "/photos"].includes(url.pathname)) return json({ error: "not found" }, 404, cors);
+    if (!["/events", "/push-test", "/subscribe", "/wallet", "/mint", "/fish", "/gacha", "/farm", "/qa", "/world", "/games", "/life", "/photos", "/link"].includes(url.pathname)) return json({ error: "not found" }, 404, cors);
     if (url.pathname === "/mint") {
       if (req.method !== "POST" || !(await sysAuthorized(req, env))) return json({ error: "unauthorized" }, 401, cors);
       let b;
@@ -147,6 +158,12 @@ export default {
       return json({ minted: made }, made ? 201 : 200, cors);
     }
     if (!(await authorized(req, env))) return json({ error: "unauthorized" }, 401, cors);
+    if (url.pathname === "/link" && req.method === "POST") {
+      let b;
+      try { b = await req.json(); } catch { return json({ error: "bad json" }, 400, cors); }
+      const to = await shortLink(b && b.url);
+      return to ? json({ url: to }, 200, cors) : json({ error: "bad link" }, 400, cors);
+    }
     if (url.pathname === "/wallet" && req.method === "GET") return json(await wallet(env), 200, cors);
     if (url.pathname === "/qa" && req.method === "GET") return json(await qa(env), 200, cors);
     if (url.pathname === "/world" && req.method === "GET") return json(await world(env, ctx), 200, cors);

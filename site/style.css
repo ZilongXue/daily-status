@@ -1054,7 +1054,7 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 .rec-ov { position: fixed; inset: 0; z-index: 86; display: grid; place-items: center; padding: 12px; background: rgba(48, 30, 36, .42); animation: fadein .2s; }
 .rec { position: relative; width: min(400px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; background: #fffaf1; border-radius: 26px; padding: 14px 16px 16px; box-shadow: 0 14px 44px rgba(50, 20, 20, .3); }
 .rec button, .rec-add { font: inherit; border: 0; cursor: pointer; color: var(--ink); background: none; padding: 0; -webkit-tap-highlight-color: transparent; }
-.rec button:focus-visible, .rec-add:focus-within { outline: 3px solid #f4a88e; outline-offset: 2px; }
+.rec button:focus-visible, .rec-file:focus-within { outline: 3px solid #f4a88e; outline-offset: 2px; }
 .rec .rec-x { position: absolute; z-index: 3; top: 20px; right: 22px; width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 250, 241, .88); font-size: 21px; line-height: 1; }
 .rec-deck { position: relative; height: 178px; border-radius: 18px; overflow: hidden; background: repeating-linear-gradient(91deg, rgba(120, 66, 36, .1) 0 2px, transparent 2px 13px), linear-gradient(170deg, #dfa672, #c58450); box-shadow: inset 0 0 0 3px rgba(130, 74, 42, .32); }
 .rec-plate { position: absolute; left: 27%; top: 13px; width: 152px; height: 152px; border-radius: 50%; background: #f0c063; box-shadow: 0 5px 12px rgba(80, 36, 14, .35); }
@@ -1079,15 +1079,15 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 .rec-bar input::-moz-range-thumb { width: 10px; height: 10px; border-radius: 50%; background: #fff; border: 3px solid #f0876a; }
 .rec-ctl { display: grid; grid-template-columns: 1fr 44px 60px 44px 1fr; align-items: center; justify-items: center; gap: 6px; margin: 4px 0 14px; }
 .rec-ctl svg { width: 24px; height: 24px; fill: currentColor; }
-.rec-ctl button:not(.rec-one) { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
+.rec-ctl button { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 50%; }
 .rec-ctl .prev svg { transform: scaleX(-1); }
 .rec-ctl button.big { width: 60px; height: 60px; background: #f0876a; color: #fff; box-shadow: 0 4px 0 #cf6548; }
 .rec-ctl button.big:active { transform: translateY(3px); box-shadow: 0 1px 0 #cf6548; }
 .rec-ctl .big svg { width: 32px; height: 32px; }
-.rec-ctl .rec-one, .rec-add { position: relative; font-size: 13px; font-weight: 700; padding: 10px 11px; border-radius: 13px; background: #f6e8d9; white-space: nowrap; }
-.rec-ctl .rec-one { justify-self: start; } .rec-add { justify-self: end; }
+.rec-ctl .rec-one, .rec-ctl .rec-add { display: block; width: auto; height: auto; font-size: 13px; font-weight: 700; padding: 10px 11px; border-radius: 13px; background: #f6e8d9; white-space: nowrap; }
+.rec-ctl .rec-one { justify-self: start; } .rec-ctl .rec-add { justify-self: end; } .rec-ov.link .rec-one { visibility: hidden; }
 .rec-ctl .rec-one.sel { background: #ffd9c8; }
-.rec-add input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
+.rec-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; font-size: 0; }
 .rec-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 10px; }
 .rec-it { position: relative; }
 .rec-it > button:first-child { display: block; width: 100%; text-align: center; }
@@ -1101,11 +1101,39 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 @media (orientation: landscape) and (max-height: 520px) { /* 手机横过来：左边转盘和按钮，右边唱片架 */
   .rec { width: min(720px, 100%); display: grid; grid-template-columns: 300px 1fr; grid-template-rows: auto auto auto auto 1fr; column-gap: 18px; }
   .rec-deck { height: 150px; } .rec-plate { top: 9px; width: 132px; height: 132px; } .rec-cover { top: 30px; width: 92px; height: 92px; } .rec-arm { left: calc(27% + 96px); height: 112px; }
-  .rec-deck, .rec-info, .rec-bar, .rec-ctl { grid-column: 1; }
-  .rec-list { grid-column: 2; grid-row: 1 / 6; align-content: start; } .rec-note { grid-column: 1; grid-row: 5; margin-top: 0; } .rec-ctl { gap: 2px; } .rec-ctl .rec-one, .rec-add { padding: 10px 8px; }
+  .rec-deck, .rec-info, .rec-bar, .rec-ctl { grid-column: 1; } .rec-form { grid-column: 2; grid-row: 1 / 3; align-self: start; } .rec .rec-form:not([hidden]) ~ .rec-list { grid-row: 3 / 7; margin-top: 0; }
+  .rec-list { grid-column: 2; grid-row: 1 / 6; align-content: start; } .rec-note { grid-column: 1; grid-row: 5; margin-top: 0; } .rec-ctl { gap: 2px; } .rec-ctl .rec-one, .rec-ctl .rec-add { padding: 10px 8px; }
   .rec .rec-x { left: 272px; right: auto; }
 }
 @media (prefers-reduced-motion: reduce) { .rec-disc { animation: none; } .rec-arm { transition: none; } }
+/* v93 加歌的小表单 + 贴链接的小窗 */
+.rec-form { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px; border-radius: 16px; background: #f6e8d9; }
+.rec-form > div { display: flex; gap: 8px; }
+.rec-form textarea, .rec-form input[type=text] { font: inherit; font-size: 16px; width: 100%; min-width: 0; border: 0; border-radius: 11px; padding: 9px 11px; background: #fffdf8; color: var(--ink); resize: none; } /* 16px：小一点 iPhone 会自己放大页面 */
+.rec-form textarea::placeholder, .rec-form input::placeholder { color: #8d7768; }
+.rec .rec-form [type=submit], .rec-file { position: relative; flex: none; padding: 10px 16px; border-radius: 11px; font-weight: 700; text-align: center; cursor: pointer; background: #f0876a; color: #fff; }
+.rec .rec-form [type=submit]:disabled { opacity: .6; }
+.rec-file { background: #ffd9c8; color: var(--ink); overflow: hidden; }
+.rec-win { position: absolute; inset: 0; overflow: hidden; background: #2a2430; }
+.rec-win iframe { position: absolute; left: 50%; top: 50%; border: 0; display: block; transform: translate(-50%, -50%) scale(var(--fs, 1)); }
+.rec-strip { display: none; }
+.rec-ov.link { --fs: calc(330 / var(--fw)); }
+.rec-ov.link .rec-deck { height: calc(var(--fh) * var(--fs) * 1px); min-height: 110px; }
+.rec-ov.link:not(.mini) .rec { padding-top: 50px; } .rec-ov.link .rec .rec-x { top: 8px; right: 12px; left: auto; background: #f6e8d9; } /* 关闭按钮挪出画面，别挡住人家播放器的按钮 */
+@media (max-width: 385px) { .rec-ov.link { --fs: calc(300 / var(--fw)); } } /* 窄手机 */
+@media (orientation: landscape) and (max-height: 520px) { /* 手机横过来：左边转盘和按钮，右边唱片架 */
+  .rec-ov.link { --fs: calc(300 / var(--fw)); } .rec-ov.link:not(.mini) .rec { padding-top: 14px; } .rec-ov.link .rec-list, .rec-ov.link .rec-form { margin-top: 36px; }
+}
+.rec-ov.mini { --fs: calc(208 / var(--fw)); inset: calc(env(safe-area-inset-top) + 74px) auto auto calc(env(safe-area-inset-left) + 12px); z-index: 30; display: block; padding: 0; background: none; animation: none; }
+.rec-ov.mini .rec { display: block; width: 208px; padding: 0; border-radius: 14px; overflow: hidden; }
+.rec-ov.mini .rec > :not(.rec-deck) { display: none; }
+.rec-ov.mini .rec-deck { height: auto; min-height: 0; padding-top: calc(var(--fh) * var(--fs) * 1px); border-radius: 0; background: none; box-shadow: none; }
+.rec-ov.mini .rec-win { bottom: 36px; }
+.rec-ov.mini .rec-strip { position: relative; display: flex; height: 36px; background: #fffaf1; }
+.rec-ov.mini .rec-strip button { height: 36px; font-size: 13px; font-weight: 700; }
+.rec-ov.mini .rec-strip button:first-child { flex: 1; min-width: 0; padding: 0 4px 0 11px; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rec-ov.mini .rec-strip button:last-child { width: 38px; font-size: 19px; }
+
 
 /* ---------------- v86 更新公告：木头公告板上钉着一张纸 */
 .wallet-head [data-news] { position: relative; }
