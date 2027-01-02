@@ -9,6 +9,7 @@
 // 一只宠物 = 主体 + 描边 + 脸（眼睛 / 嘴 / 腮红 / 闪光色的发光点缀，不受光）= 3 次绘制；闪光色再 +1（星星粒子）。
 // 朝向 +z，脚在 y=0。几何体 / 材质都按种类缓存，多只同种宠物共享；update() 里不分配内存。
 import * as THREE from "three";
+import { paint } from "./look3d.js?v=95";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 /* ================================================================ 小工具 */
@@ -2170,7 +2171,7 @@ function boatGeos() {
   BOAT_GEO = { hull, sail, furl, flag: bakeKit(fl, 1) };
   return BOAT_GEO;
 }
-export function buildBoat({ toon, outlined }) {
+export function buildBoat({ toon, outlined, isle, snowU }) {
   const G = boatGeos();
   const mat = vcMat(toon, "vcDS", { side: THREE.DoubleSide });
   const plain = (spec, line) => {
@@ -2197,13 +2198,23 @@ export function buildBoat({ toon, outlined }) {
   flag.position.set(0.09, 0.9, 0);
   body.add(flag);
   tagAll(root, "boat", "boat");
+  let dinghy;
+  if (paint) import("./boat3d.js?v=95").then(m => m.dinghy(toon, isle, snowU)).then(next => {
+    body.clear().add(next.model);
+    root.add(next.water);
+    tagAll(root, "boat", "boat");
+    root.traverse(o => { o.userData.item = "boat"; });
+    dinghy = next;
+  }).catch(() => {}); // Keep the original on a failed download.
   return {
     root, length: 0.9,
-    update(t, dt, { sail: s = 0 } = {}) {
+    update(t, dt, { sail: s = 0, docked = false } = {}) {
+      if (isle && !dinghy) return;
       const k = clamp01(s);
       body.position.y = 0.012 * Math.sin(t * 1.6);
       body.rotation.x = 0.05 * Math.sin(t * 1.1);
       body.rotation.z = 0.03 * Math.sin(t * 1.3 + 1);
+      if (dinghy) return dinghy.update(body, t, docked ? 0 : k);
       sailPivot.scale.set(0.35 + 0.65 * k, Math.max(0.02, k), 1 + (0.15 * Math.sin(t * 2.3) - 0.6 + 0.6 * k) * k);
       sail.visible = k > 0.03;
       furl.visible = k < 0.97;

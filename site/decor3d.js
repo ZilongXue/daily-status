@@ -1,8 +1,8 @@
-import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=89";
+import { ACTOR, TREE, nearHome, LAMP_HEIGHT } from "./scale3d.js?v=95";
 // 小岛装饰、下雪、小伙伴等级饰品。
 // 每件装饰有固定的位置；有 GLB 模型（vendor/decor/catalog.json）就用模型，没有就用这里程序画的版本。
 import * as THREE from "three";
-import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=89";
+import { heightAt, waterAt, ISLE_K as K } from "./island3d.js?v=95";
 
 // 固定摆放位置（岛面 y=0，半径 3.25）。避开床（-1.55,-0.85）、树（1.95,-1.25）、花瓶（1.35,1.45）、小伙伴的家（0.35,0.75）。
 const SPOTS = {
@@ -189,14 +189,26 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
   const has = (id) => !!(P[id] || catalog[id] || (extra && extra.has(id)));
   let posOverride = {};
 
-  async function loadCatalog() {
+  const retry = async (job, n = 3) => {
+    for (let i = 1; ; i++) try { return await job(); } catch (e) { if (i >= n) throw e; await new Promise((ok) => setTimeout(ok, 700 * i)); }
+  };
+  // The saved decor list can arrive before the catalog. setDecor waits for this,
+  // or every item would be built from the simple shapes above and stay that way.
+  let loading = null;
+  const loadCatalog = () => loading ||= (async () => {
     try {
-      const r = await fetch("vendor/decor/catalog.json", { cache: "no-cache" });
-      if (!r.ok) return;
-      for (const c of await r.json()) catalog[c.id] = c;
-      ({ GLTFLoader: gltfLoader } = await import("three/addons/loaders/GLTFLoader.js"));
-    } catch { catalog = catalog || {}; }
-  }
+      const [list, { GLTFLoader }] = await Promise.all([
+        retry(async () => {
+          const r = await fetch("vendor/decor/catalog.json", { cache: "no-cache" });
+          if (!r.ok) throw new Error("decor catalog " + r.status);
+          return r.json();
+        }),
+        import("three/addons/loaders/GLTFLoader.js"),
+      ]);
+      gltfLoader = GLTFLoader;
+      for (const c of list) catalog[c.id] = c;
+    } catch (e) { console.warn("decor catalog", e); }
+  })();
 
   // v40：外部模型的节点常带缩放（有的 ×100、有的 ×0.01），描边以前按节点自己的坐标给 0.02，所以有的粗得像毛笔、有的看不见。
   // 现在按最终摆到岛上的大小换算，所有装饰的描边都是同一个世界粗细
@@ -258,7 +270,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
       try { const r = await extra.build(id); g.add(r.root); g.userData.anim = r.root.userData.anim; } catch (e) { console.warn("decor", id, e); }
     } else if (c && gltfLoader && id !== "lights") {
       try {
-        const gltf = await new gltfLoader().loadAsync("vendor/decor/" + c.file);
+        const gltf = await retry(() => new gltfLoader().loadAsync("vendor/decor/" + c.file));
         const m = toonify(gltf.scene, c.scale || 1);
         m.scale.setScalar(c.scale || 1);
         m.position.y = c.y || 0;
@@ -270,7 +282,7 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
           fire.position.y = 0.05; g.add(fire);
         }
         if (id === "balloon") { m.position.y += 0.9; g.userData.float = true; }
-      } catch { if (P[id]) P[id](g); }
+      } catch (e) { console.warn("decor", id, e); if (P[id]) P[id](g); }
     } else if (P[id]) P[id](g);
     const size = new THREE.Box3().setFromObject(g).getSize(new THREE.Vector3());
     const furniture = ["bench", "swing", "hammock", "palm_hammock", "cat_tower", "carousel"];
@@ -286,18 +298,24 @@ export function createDecor({ world, toon, outlined, tag, tree, top, leaves, sno
     return g;
   }
 
-  let want = new Set();
+  let want = new Set(), latest = [];
   async function setDecor(list) {
+    latest = list;
+    await loadCatalog();
+    if (latest !== list) return;
     want = new Set(list.filter(has));
     for (const id of Object.keys(built)) if (!want.has(id)) { world.remove(built[id]); delete built[id]; }
-    for (const id of want) {
-      if (built[id]) continue;
-      built[id] = true; // 占位，避免重复加载
-      const g = await build(id);
-      if (!want.has(id)) { delete built[id]; continue; }
-      built[id] = g;
-      world.add(g);
-    }
+    const queue = [...want].filter((id) => !built[id]);
+    for (const id of queue) built[id] = true; // 占位，避免重复加载
+    const next = async () => {
+      for (let id; (id = queue.shift());) {
+        const g = await build(id);
+        if (!want.has(id)) { delete built[id]; continue; }
+        built[id] = g;
+        world.add(g);
+      }
+    };
+    await Promise.all([next(), next(), next()]);
   }
 
   // ---------------------------------------------------------- 下雪

@@ -69,6 +69,7 @@ async function boot() {
 }
 
 function lockScreen(msg) {
+  document.body.classList.remove("rise-early");
   $("#app").hidden = true;
   $("#lock").hidden = false;
   if (msg) $("#lock-msg").textContent = msg;
@@ -397,8 +398,14 @@ function demoData(kind) {
   return d;
 }
 
-// 3D 小岛 6 秒内没出来（网络慢 / 不支持 WebGL / ?flat），就用 2D 版
-setTimeout(() => $("#scene").classList.remove("loading3d"), new URLSearchParams(location.search).has("flat") ? 0 : 6000);
+// 3D 小岛出不来就用 2D 版：?flat 和不支持 WebGL 的马上换；能跑 3D 的多等一会儿（v90：以前 6 秒一到就换，
+// 手机第一次打开新版本常常要更久，会先闪一下 2D 再跳成 3D），实在 20 秒都没好再换
+{
+  const flat = new URLSearchParams(location.search).has("flat") || !window.WebGL2RenderingContext;
+  setTimeout(() => $("#scene").classList.remove("loading3d"), flat ? 0 : 20000);
+  addEventListener("error", (e) => { if (e.target.src && e.target.src.includes("scene3d.js")) $("#scene").classList.remove("loading3d"); }, true); // 文件没下下来
+  setTimeout(() => $("#rise")?.classList.add("slow"), 8000);
+}
 
 boot();
 

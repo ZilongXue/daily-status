@@ -1,9 +1,9 @@
-// v89 自动换上新版本：存到手机主屏幕 / Mac 程序坞的小窝会在后台一直活着，以前要先退掉后台再进，才能拿到新代码。
+// v95 自动换上新版本：存到手机主屏幕 / Mac 程序坞的小窝会在后台一直活着，以前要先退掉后台再进，才能拿到新代码。
 //   什么时候问：切回来、点回这个窗口、网络恢复，还有开着的时候每 10 分钟一次。问的就是首页本身，看里面的 ?v= 是几，不用另外维护版本文件。
 //   什么时候换：离开（没碰过屏幕）超过 1 分钟再回来，或者开着但 3 分钟没动，就自己重新加载。
 //   不打断人：正在玩的时候只在上面冒一个小条，点了才换；钓鱼、小游戏、弹窗、写到一半的字、正在放歌、没勾「记住这台设备」时都不自动换。
-import { BUSY } from "./news.js?v=89";
-import { ambientState } from "./ambient.js?v=89";
+import { BUSY } from "./news.js?v=95";
+import { ambientState } from "./ambient.js?v=95";
 
 const MINE = +new URL(import.meta.url).searchParams.get("v") || 0;
 const AWAY = 60e3, IDLE = 180e3, EVERY = 600e3, SHOW = 20e3, KEY_TRY = "nest.update";
@@ -33,7 +33,7 @@ const tried = () => { try { const t = JSON.parse(sessionStorage.getItem(KEY_TRY)
 const fresh = () => latest > MINE && !going && !tried();
 
 const typing = () => [...document.querySelectorAll("textarea, input:not([type=range]):not([type=checkbox]):not([type=file])")].some((x) => x.value && x.getClientRects().length);
-const inGame = () => document.body.matches(".king-on, .king-story, .photo-on") || ambientState().fishing || !!document.querySelector(BUSY + ", .news-ov, .edit-bar:not([hidden])");
+const inGame = () => document.body.matches(".king-on, .king-story, .photo-on") || ambientState().fishing || !!document.querySelector(BUSY + ", .scene.loading3d, .scene.rising, .news-ov, .edit-bar:not([hidden])");
 /* global KEY, BLOB, KEY_PREFIX, store */ // app.js 的全局变量
 const remembered = () => !KEY || !!(BLOB && store.get(KEY_PREFIX + BLOB.salt)); // 没记住暗号的设备，重新加载就要再输一遍
 const music = () => !!(window.NEST_RECORD && window.NEST_RECORD.now().playing); // 重新加载后浏览器不许自己接着放

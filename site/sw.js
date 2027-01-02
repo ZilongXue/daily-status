@@ -92,7 +92,7 @@ const CACHE = "nest-v1";
 const FRESH = /(\/|index\.html|data\.enc\.json|config\.js|manifest\.webmanifest)$/;
 async function networkFirst(req) {
   const c = await caches.open(CACHE);
-  // v89：打开页面时一定问一声服务器有没有新的（没变是 304）。以前会用浏览器自己存的那份，发布后 10 分钟内打开还是旧版
+  // v95：打开页面时一定问一声服务器有没有新的（没变是 304）。以前会用浏览器自己存的那份，发布后 10 分钟内打开还是旧版
   const ask = req.mode === "navigate" ? fetch(req, { cache: "no-cache" }).catch(() => fetch(req)) : fetch(req);
   try { const r = await ask; if (r.ok) c.put(req, r.clone()); return r; }
   catch (e) { const hit = await c.match(req, { ignoreSearch: req.mode === "navigate" }); if (hit) return hit; throw e; }
