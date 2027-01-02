@@ -1,15 +1,15 @@
-import { cullStrips } from "./static3d.js?v=92";
-import { TREE, nearHome } from "./scale3d.js?v=92";
+import { cullStrips } from "./static3d.js?v=94";
+import { TREE, nearHome } from "./scale3d.js?v=94";
 // 小岛的"世界"：地形（草地 + 岩层 + 沙滩）、海、瀑布、草丛、远处的小岛、云、蝴蝶 / 海鸥 / 萤火虫 / 跳出水的小鱼、钓鱼码头。
 // 全部程序生成，没有外部模型。scene3d.js 负责小伙伴和互动，这里只管环境。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=92";
+import { buildMainIsland, buildWater, heightAt as mainHeight, POOL, PATH_LINES, softRock, ROCK_LINE, rockLift, ISLE_K, V26, FARM, FARM2 } from "./island3d.js?v=94";
 const K = ISLE_K; // v26 扩岛：主岛上固定摆放的东西都乘它
-import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=92";
-import { cloudGeometry } from "./weather3d.js?v=92";
-import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=92";
-import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=92";
+import { buildHome, glowSprite, STONE_PATH, LADDER, season } from "./home3d.js?v=94";
+import { cloudGeometry } from "./weather3d.js?v=94";
+import { createFoliage, canopyCore, leafCols } from "./foliage3d.js?v=94";
+import { CLASSIC, paint, tagSurf, SURF_GLSL, bindSurf, surfReady, MOOD, WET, bindWet, wetLight } from "./look3d.js?v=94";
 
 // 二维值噪声（草丛成片、石头摆放用）
 const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -558,7 +558,7 @@ export function createWorld({ scene, world, toon, outlined, tag, models = null }
     uFoam: { value: new THREE.Color(0xffffff) }, uFar: { value: new THREE.Color(0xbfe8ff) },
     uSunDir: { value: SUN_DIR }, uSpec: { value: new THREE.Color(0xfff6d8) }, uSpecK: { value: 0.6 }, uGlint: { value: 0.7 },
     uCamAz: { value: 0 }, uNear: { value: 0 },
-    // v90 小岛浮现（rise3d.js）：平时 uRise = 0，下面那段不算。uLevel = 现在的海面高度，uH = 地形高度图
+    // v94 小岛浮现（rise3d.js）：平时 uRise = 0，下面那段不算。uLevel = 现在的海面高度，uH = 地形高度图
     uRise: { value: 0 }, uLevel: { value: SEA_Y }, uH: { value: null }, uGlow: { value: 0 }, uRing: { value: new THREE.Vector4() },
   };
   // [浅水, 深水, 远处(=天边), 倒影颜色, 倒影强度, 闪点强度, 浪花]
@@ -1562,7 +1562,7 @@ ${MOOD ? `
     dip = Math.atan2(Math.max(0, camY - SEA_Y), 40); skyU.uDip.value = Math.sin(dip); if (sunWant == null) aimSun();
     if (sunWant != null) { const dd = Math.atan2(Math.sin(sunWant - sunAz), Math.cos(sunWant - sunAz)); sunAz += dd * k; aimSun(); }
   }
-  // v90 小岛浮现：岛不动，把海面抬到岛顶上再慢慢放下来（镜头跟着海面走，看起来就是岛从海里升起来）。
+  // v94 小岛浮现：岛不动，把海面抬到岛顶上再慢慢放下来（镜头跟着海面走，看起来就是岛从海里升起来）。
   // lift = 海面比平时高多少；k = 1 按地形算水深，0 = 平时的海
   function riseSea(lift, k, camY) {
     riseLift = clouds.position.y = lift;

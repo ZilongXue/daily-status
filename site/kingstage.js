@@ -2,10 +2,10 @@
 // king1.js 只用前半截的小工具；king2–6 用 createStage()。
 import * as THREE from "three";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildFishV2 } from "./fishv2.js?v=92";
-import { swim } from "./fish3d.js?v=92";
-import { poseChar } from "./chars3d.js?v=92";
-import * as SND from "./kingsound.js?v=92";
+import { buildFishV2 } from "./fishv2.js?v=94";
+import { swim } from "./fish3d.js?v=94";
+import { poseChar } from "./chars3d.js?v=94";
+import * as SND from "./kingsound.js?v=94";
 
 export const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 export const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), lerp = (a, b, k) => a + (b - a) * k;

@@ -1,8 +1,8 @@
 // 鱼王第二章「呼噜：冰上挪灯」（v92）。从上往下看冰湖：放一盏灯，它就朝着光游，碰到东西才停；不计时，慢慢想。
 import * as THREE from "three";
-import { LOOKS } from "./fishlooks.js?v=92";
-import { V, clamp, lerp, ss, pick, fin, rnd, tex, rockGeo, createStage, ICON, J, damp, angTo, NOISE } from "./kingstage.js?v=92";
-import * as SND from "./kingsound.js?v=92";
+import { LOOKS } from "./fishlooks.js?v=94";
+import { V, clamp, lerp, ss, pick, fin, rnd, tex, rockGeo, createStage, ICON, J, damp, angTo, NOISE } from "./kingstage.js?v=94";
+import * as SND from "./kingsound.js?v=94";
 
 export const HULU = { ...LOOKS.sleeper,
   body: { H: 0.17, D: 0.17, W: 0.18, tp: 0.36, ped: 0.24, head: 0.36, nose: 0.14, tailE: 1.0 },
