@@ -2,8 +2,8 @@
 //   什么时候问：切回来、点回这个窗口、网络恢复，还有开着的时候每 10 分钟一次。问的就是首页本身，看里面的 ?v= 是几，不用另外维护版本文件。
 //   什么时候换：离开（没碰过屏幕）超过 1 分钟再回来，或者开着但 3 分钟没动，就自己重新加载。
 //   不打断人：正在玩的时候只在上面冒一个小条，点了才换；钓鱼、小游戏、弹窗、写到一半的字、正在放歌、没勾「记住这台设备」时都不自动换。
-import { BUSY } from "./news.js?v=96";
-import { ambientState } from "./ambient.js?v=96";
+import { BUSY } from "./news.js?v=97";
+import { ambientState } from "./ambient.js?v=97";
 
 const MINE = +new URL(import.meta.url).searchParams.get("v") || 0;
 const AWAY = 60e3, IDLE = 180e3, EVERY = 600e3, SHOW = 20e3, KEY_TRY = "nest.update";
