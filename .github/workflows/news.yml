@@ -1,0 +1,16 @@
+# 改了 site/ 的 PR：查更新公告有没有跟上这次的版本号（规则见 README「更新公告」）
+name: 检查更新公告
+on:
+  pull_request:
+    paths: ["site/**", "tools/news/**"]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node tools/news/check.mjs
