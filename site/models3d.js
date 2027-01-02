@@ -86,6 +86,10 @@ export async function loadModels(names, v = "") {
     // 一律先展开成 3 通道浮点再烘进世界矩阵（合批时顶点色直接和材质色相乘）
     for (const k of ["position", "normal", "color"]) {
       const c = geo.attributes[k]; if (!c) continue;
+      if (n === "boat" && k === "color") {
+        const ids = Uint8Array.from({ length: c.count }, (_, i) => Math.round(c.getW(i) * 255));
+        geo.setAttribute("_part", new THREE.BufferAttribute(ids, 1));
+      }
       const a = new Float32Array(c.count * 3);
       for (let i = 0; i < c.count; i++) { a[i * 3] = c.getX(i); a[i * 3 + 1] = c.getY(i); a[i * 3 + 2] = c.getZ(i); }
       geo.setAttribute(k, new THREE.BufferAttribute(a, 3));
