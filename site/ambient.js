@@ -6,7 +6,7 @@
 //      ambientFx("plop" | "reel")
 
 let ac = null, master = null, musicBus = null, natureBus = null, started = false;
-let st = { game: false, sky: "day", fishing: false, near: 0.5, record: false }; // record：唱片机在放歌（v83），这边的曲子让位
+let st = { game: false, sky: "day", fishing: false, near: 0.5, record: false }; // record：唱片机在放歌（v84），这边的曲子让位
 const muted = () => { try { return localStorage.getItem("nest.mute") === "1"; } catch (e) { return false; } };
 
 function boot() {

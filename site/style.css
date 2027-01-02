@@ -1004,7 +1004,7 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 .catch-card .cc-emo .fico { width: 156px; height: 156px; display: block; margin: -24px auto -20px; }
 .catch-card.lite .cc-emo .fico { width: 84px; height: 84px; margin: -8px auto -6px; }
 
-/* ---------------- v83 唱片机 */
+/* ---------------- v84 唱片机 */
 .rec-ov { position: fixed; inset: 0; z-index: 86; display: grid; place-items: center; padding: 12px; background: rgba(48, 30, 36, .42); animation: fadein .2s; }
 .rec { position: relative; width: min(400px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow: auto; overscroll-behavior: contain; background: #fffaf1; border-radius: 26px; padding: 14px 16px 16px; box-shadow: 0 14px 44px rgba(50, 20, 20, .3); }
 .rec button, .rec-add { font: inherit; border: 0; cursor: pointer; color: var(--ink); background: none; padding: 0; -webkit-tap-highlight-color: transparent; }

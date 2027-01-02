@@ -3,10 +3,10 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=83";
-import { paint } from "./look3d.js?v=83";
+import { glowSprite } from "./home3d.js?v=84";
+import { paint } from "./look3d.js?v=84";
 // The room is imported on entry, after the shared look has loaded.
-const cottage = paint && (await import("./interior_paint3d.js?v=83").catch(() => null))?.cottage;
+const cottage = paint && (await import("./interior_paint3d.js?v=84").catch(() => null))?.cottage;
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
@@ -772,7 +772,7 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     finish(recipes);
   }
 
-  /* ---------- 唱片机（v83）：矮木柜里插着唱片，上面一台带花朵喇叭的留声机。放歌时唱片转、唱臂搭上去、喇叭里飘出音符 */
+  /* ---------- 唱片机（v84）：矮木柜里插着唱片，上面一台带花朵喇叭的留声机。放歌时唱片转、唱臂搭上去、喇叭里飘出音符 */
   const player = mkHot("player", [POS.player[0], POS.player[1]], POS.player[2]);
   const deck = { disc: new THREE.Group(), arm: new THREE.Group(), horn: new THREE.Group(), notes: [], on: 0, want: 0, spin: 0 };
   {
