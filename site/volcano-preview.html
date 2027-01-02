@@ -52,9 +52,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=85";
-import { buildNav } from "./navgrid.js?v=85";
-import { buildVolcanoIsle, buildTikiDecor, TIKI_DECOR_IDS } from "./volcano3d.js?v=1";
+import { glowSprite } from "./home3d.js?v=88";
+import { buildNav } from "./navgrid.js?v=88";
+import { buildVolcanoIsle, buildTikiDecor, TIKI_DECOR_IDS } from "./volcano3d.js?v=88";
 
 const params = new URLSearchParams(location.search);
 if (params.has("shot")) document.body.classList.add("shot");
@@ -128,7 +128,7 @@ sea.rotation.x = -Math.PI / 2; sea.position.y = SEA_Y - 0.02;
 scene.add(sea);
 
 /* ------------------------------------------------ 岛 */
-const { loadIsleModels, loadModels, ISLE_EXTRA } = await import("./models3d.js?v=85");
+const { loadIsleModels, loadModels, ISLE_EXTRA } = await import("./models3d.js?v=88");
 const MODELS = params.has("nomodels") ? null : { ...(await loadIsleModels()), ...(await loadModels(ISLE_EXTRA.volcano)) };
 const decorMode = params.has("decor");
 const t0 = performance.now();
@@ -216,7 +216,7 @@ applySky(params.get("sky") || "day");
 
 /* ------------------------------------------------ 岛民（?npc，用 critters3d 的 buildVisitor，没有就算了） */
 if (vo && params.has("npc")) {
-  import("./critters3d.js?v=85").then((crit) => {
+  import("./critters3d.js?v=88").then((crit) => {
     for (const id of ["parrot", "capybara", "trike"]) {
       try {
         const v = crit.buildVisitor(id, { toon, outlined });
