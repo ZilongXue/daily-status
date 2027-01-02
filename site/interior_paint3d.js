@@ -606,6 +606,7 @@ function contacts(own, POS) {
     [POS.stove, 0.48, 0.39, 0.91],
     [POS.aquarium, 0.696, 0.42, 0.94],
     [POS.incubator, 0.32, 0.27, 0.62],
+    [POS.player, 0.4, 0.3, 0.88],
   ])
     stamp(x, z, w, d, angle, power);
   for (const [x, z] of [
@@ -648,7 +649,7 @@ function interiorMaterials(models, paint, uniforms) {
     stove: 14,
     incubator: 6,
   };
-  function tag(g, source) {
+  function tag(g, source, kind) {
     const name = names.get(source),
       { position: p, color: c } = g.attributes;
     const ids = new Uint8Array(p.count);
@@ -670,6 +671,7 @@ function interiorMaterials(models, paint, uniforms) {
         b = c.getZ(i),
         green = c.getY(i),
         y = p.getY(i);
+      if (kind != null) { ids[i] = kind; continue; }
       let id = type;
       if (name === "plant" || name === "cactus") id = green > r ? 12 : 14;
       if (name === "recipes" && y > 0.51) id = 6;

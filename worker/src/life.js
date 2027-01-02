@@ -13,7 +13,7 @@
 //   sail {dest, dishes:[1–3]} / unload        出海 / 船回来了卸货
 //   brace {i} / repair {decor} / shoo / collect {i} / whale    突发事件
 //   claim {n}                                 领图鉴奖励
-//   king {do: 步骤 id, box?, echo?, dance?}   鱼王剧情（v82），步骤表在 site/kingdata.js，进度两个人共用
+//   king {do: 步骤 id, box?, echo?, dance?}   鱼王剧情（v85），步骤表在 site/kingdata.js，进度两个人共用
 //   bedpet {kind}                             床上的宠物选哪种（两边同步）
 import { ledger } from "./ledger.js";
 import { FISH } from "../../site/fishdata.js";
@@ -449,7 +449,7 @@ function volcView(s, who, today) {
     dugOther: !!(s.dig && s.dig.day === today && s.dig.by[otherOf(who)]),
   };
 }
-// ---------------------------------------------------------------- 鱼王「鱼传尺素」（v82）
+// ---------------------------------------------------------------- 鱼王「鱼传尺素」（v85）
 // s.king = { step 走到第几步, at, mate 搭档的名字（密文）, tries 这一位输过几次, done: { 鱼王 id: { ts, by } }, echo: { me, her } 第六章各自留下的回声, dance: { me, her } 第五章随手画的舞 }
 function kingOf(s) {
   const k = (s.king ||= { step: 0, at: 0, mate: null, tries: 0, done: {} });

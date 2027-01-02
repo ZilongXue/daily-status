@@ -1,7 +1,7 @@
 // Main island only. See tools/textures/paint*.py for channel packing and part UVs.
 import * as THREE from "three";
-import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=82";
-export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=82";
+import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=85";
+export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=85";
 
 // surf 0..4 retain their original meaning. Painted surfaces start at 10.
 // Wet stones and stair tops use extra IDs, sharing stone and oak layers.

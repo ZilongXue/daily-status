@@ -1,7 +1,7 @@
-// 鱼王「鱼传尺素」（v82）：漂流瓶 → 信匣 → 六位鱼王（问一句、比一场、交半封信）→ 两半信合上。剧情文字和步骤表在 kingdata.js，六场对决在 king1–6.js。
+// 鱼王「鱼传尺素」（v85）：漂流瓶 → 信匣 → 六位鱼王（问一句、比一场、交半封信）→ 两半信合上。剧情文字和步骤表在 kingdata.js，六场对决在 king1–6.js。
 // 和小岛的接口只有三个：scene3d.js 每帧调 tick()、取 spots()；life-ui.js 的 /life 里带着 king 这一段进度。
-import { KINGS, STEPS, STEP_I, TODO, GOAL, TALK, LOSE, MATE_NAMES, ECHO0 } from "./kingdata.js?v=82";
-import * as SND from "./kingsound.js?v=82";
+import { KINGS, STEPS, STEP_I, TODO, GOAL, TALK, LOSE, MATE_NAMES, ECHO0 } from "./kingdata.js?v=85";
+import * as SND from "./kingsound.js?v=85";
 
 const LIFE = () => window.NEST_LIFE, S = () => window.NEST_SOCIAL, R = () => window.NEST3D;
 const K = () => { const s = LIFE() && LIFE().state(); return s && s.king; };
@@ -19,7 +19,7 @@ async function readMate() { const k = K(); if (!k || !k.mate || k.mate === mateB
 
 /* ---------------------------------------------------------------- 样式、弹层、对话 */
 let css = null;
-const style = () => css ||= new Promise((ok) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "king.css?v=82"; l.onload = ok; l.onerror = ok; document.head.appendChild(l); });
+const style = () => css ||= new Promise((ok) => { const l = document.createElement("link"); l.rel = "stylesheet"; l.href = "king.css?v=85"; l.onload = ok; l.onerror = ok; document.head.appendChild(l); });
 async function layer(cls, html) { await style(); const d = document.createElement("div"); d.className = "kg kg-layer " + cls; d.innerHTML = html; document.body.appendChild(d); return d; }
 const drop = (d, ms = 260) => { d.classList.add("bye"); setTimeout(() => d.remove(), ms); };
 // 一句一句说；点一下先把这句说完，再点下一句
@@ -113,7 +113,7 @@ async function duel(id) {
   if (playing) return; playing = true; await readMate(); const ix = KINGS.findIndex((q) => q.id === id), sid = STEPS.find((q) => q.ch === ix && q.duel).id, replay = won(id), k0 = K(), final = id === "shuangli" && (!!k0.echo || replay);
   const veil = await layer("veil", `<p>${esc(fill(VEIL[id]))}</p>`), ui = document.createElement("div"); ui.className = "k1 kg"; let D = null, r = { win: false }; const tk = "nest.king.taught." + id;
   try {
-    await wait(320); const [{ createDuel }, me] = await Promise.all([import(`./king${ix + 1}.js?v=82`), ix > 0 && ix < 4 ? getHero() : null, document.fonts && document.fonts.load ? Promise.race([document.fonts.load('20px "King Kai"', "年年"), wait(1500)]).catch(() => {}) : 0]);
+    await wait(320); const [{ createDuel }, me] = await Promise.all([import(`./king${ix + 1}.js?v=85`), ix > 0 && ix < 4 ? getHero() : null, document.fonts && document.fonts.load ? Promise.race([document.fonts.load('20px "King Kai"', "年年"), wait(1500)]).catch(() => {}) : 0]);
     if (window.NEST_VIEW && window.NEST_VIEW.closeSheet && window.NEST_VIEW.immersive()) window.NEST_VIEW.closeSheet();
     document.body.classList.add("king-on"); document.body.appendChild(ui); await wait(60); dispatchEvent(new Event("resize")); await wait(60);
     r = await new Promise((ok, no) => {
@@ -137,7 +137,7 @@ async function duel(id) {
 
 /* ---------------------------------------------------------------- 岛上的东西：瓶子、冒出来的香气和光、水潭边的龟爷爷、码头的灯笼 */
 const P = { home: null, isle: null }; let T3 = null, parts = null;
-const loadKit = () => parts ||= Promise.all([import("three"), import("./fishv2.js?v=82"), import("./fishlooks.js?v=82"), import("./fish3d.js?v=82"), import("./critters3d.js?v=82"), import("./island3d.js?v=82")]).then((m) => { T3 = m; });
+const loadKit = () => parts ||= Promise.all([import("three"), import("./fishv2.js?v=85"), import("./fishlooks.js?v=85"), import("./fish3d.js?v=85"), import("./critters3d.js?v=85"), import("./island3d.js?v=85")]).then((m) => { T3 = m; });
 function near(nav, x, z) { let best = null, bd = 9; for (let r = 0; r <= 1.4 && !best; r += 0.12) for (let i = 0; i < 16; i++) { const a = i / 16 * 6.283, px = x + Math.cos(a) * r, pz = z + Math.sin(a) * r; if (nav.walkable(px, pz)) { const d = r; if (d < bd) { bd = d; best = [px, pz]; } } } const q = best || [x, z]; return { x: q[0], y: nav.groundY(q[0], q[1]) || 0, z: q[1] }; }
 const MOUTH = [-3.4, 3.7], WATER = [-2.85, 3.95]; // 溪口：站的地方、水面冒香气的地方
 function buildBottle(k) {
