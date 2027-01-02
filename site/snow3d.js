@@ -39,6 +39,7 @@ const fbm = (x, y) => vnoise(x, y) * 0.6 + vnoise(x * 2.1 + 5, y * 2.1) * 0.3 + 
 // r：[rx, ry, rz] 或一个数（绕 y 转）；s：数或 [sx, sy, sz]
 function part(geo, color, p = [0, 0, 0], r = 0, s = 1, glow = 0) {
   const g = geo.index ? geo.toNonIndexed() : geo.clone();
+  if (g.attributes.paintUV) g.userData.board = g.attributes.paintUV;
   const keep = color === "keep" && g.attributes.color;
   const ao = g.attributes.ao; // v60 Blender 石头形状：烘焙的 AO，乘到代码的颜色上
   for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal" && !(keep && k === "color")) g.deleteAttribute(k);
@@ -407,12 +408,13 @@ const NOISE_GLSL = `float hn(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7)
     for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 g = vec2(float(x), float(y)); float d = length(g + h22(i + g) * 0.85 - f); if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) d2 = d; }
     return d2 - d1; }`;
 // 冰面：浅蓝 → 中间深一点，两层裂纹、斜斜的高光带、闪光点、边上一圈积雪；夜里映出极光（uAur）
-function iceMat(U) {
+function iceMat(U, winter) {
   return new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: "attribute float aEdge; varying float vE; varying vec2 vP; void main(){ vE = aEdge; vP = position.xz; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }",
     fragmentShader: `varying float vE; varying vec2 vP; uniform float uT; uniform float uNight; uniform float uAur; uniform float uBoost;
       ${NIGHT_TINT}
+      ${winter?.field || ""}
       ${NOISE_GLSL}
       // Project a virtual lamp below the ice onto the viewing ray. Rough
       // facets broaden its image along the view direction.
@@ -424,7 +426,7 @@ function iceMat(U) {
       }
       void main(){
         float n = vn(vP * 2.3) * 0.6 + vn(vP * 5.1 + 3.0) * 0.4;
-        vec3 c = mix(vec3(0.8, 0.94, 0.985), vec3(0.23, 0.69, 0.915), smoothstep(0.05, 0.95, vE + (n - 0.5) * 0.35));
+        ${winter?.ice || `vec3 c = mix(vec3(0.8, 0.94, 0.985), vec3(0.23, 0.69, 0.915), smoothstep(0.05, 0.95, vE + (n - 0.5) * 0.35));
         c = mix(c, vec3(0.12, 0.45, 0.76), smoothstep(0.55, 0.85, vn(vP * 1.3 + 9.0)) * 0.3 * vE); // 冰下深浅不一的暗影
         float k1 = vor(vP * 1.3), k2 = vor(vP * 3.2 + 5.0);
         float crack = (1.0 - smoothstep(0.018, 0.055, k1)) * 0.85 + (1.0 - smoothstep(0.01, 0.032, k2)) * 0.45 * step(0.42, vn(vP * 1.7));
@@ -435,7 +437,7 @@ function iceMat(U) {
         float tw = step(0.9, h) * (1.0 - smoothstep(0.03, 0.09, length(f))) * (0.55 + 0.45 * sin(uT * 2.3 + h * 40.0)); // 闪光点
         float sn = 1.0 - smoothstep(0.06, 0.24, vE + (n - 0.5) * 0.2); // 岸边一圈积雪
         c = mix(c, vec3(0.93, 0.95, 0.99), sn);
-        c = nightTint(c);
+        c = nightTint(c);`}
         if (uAur > 0.001) {
           float sp = 1.0 + uBoost * 1.5;
           float u = vP.x * 0.3 + sin(vP.y * 0.7 + uT * 0.12 * sp) * 0.35;
@@ -456,6 +458,7 @@ function iceMat(U) {
           c += vec3(1.,.57,.225)*gold*(.49+.84*shard)*ice;
         }
         c += vec3(1.0) * tw * (0.5 - 0.15 * uNight) * smoothstep(0.1, 0.3, vE);
+        ${winter?.reflection || ""}
         gl_FragColor = vec4(c, 1.0);
       }`,
   });
@@ -711,7 +714,19 @@ function iglooParts(P, list, r = 0.78) {
 }
 
 /* ================================================================ 主函数 */
-export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
+// Load only on a visit. The main island also imports this file for winter decor.
+export async function paintedSnow(paint) {
+  try {
+    if (!paint.illuminate) return buildSnowIsle;
+    const { createWinter } = await import("./snow_paint3d.js?v=82");
+    return (args) => buildSnowIsle(args, (T, U) => createWinter(paint, T, U));
+  } catch (e) {
+    console.warn("Using original snow materials", e);
+    return buildSnowIsle;
+  }
+}
+
+export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}, winter = null) {
   SHAPES = models;
   void textSprite;
   const SY = SEA_Y;
@@ -720,6 +735,16 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const root = new THREE.Group();
   root.name = "snowIsle";
   const U = { glow: { value: 0 }, ice: { uT: { value: 0 }, uNight: { value: 0 }, uAur: { value: 0 }, uBoost: { value: 0 } } };
+  if (winter) {
+    const extra = [
+      [[-2.7,2.8],[-2.85,2.14],[-3.14,1.52],[-3.6,1.05]],
+      [[1.88,3.31],[2.56,3.63],[3.22,3.49],[3.64,2.97]],
+      [[-.41,-3.61],[-.52,-4.31],[.11,-4.65],[.65,-4.8]],
+    ];
+    // Replace the short spur to the fire with the longer arc around the seats.
+    T.winterPaths = T.pathLines.filter((_, i) => i !== 2).concat(extra.map(p => makeLine(polyFrom(p, false, 30))));
+  }
+  const finish = winter?.(T, U);
   const snMat = glowToon(toon, U.glow);
   const updaters = [], nightFns = [];
   const blockers = [], casters = [];
@@ -734,6 +759,10 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const G0 = at(0, 0, 0);
   const rnd = mulberry(20261128);
   const gy = (x, z) => heightAt(x, z);
+  const plank = (w, h, d, seed) => {
+    const g = new THREE.BoxGeometry(w, h, d);
+    return finish ? finish.board(g, seed) : g;
+  };
   const atG = (x, z, ry = 0, sc = 1) => at(x, gy(x, z), z, ry, sc); // 站在地面上的一组零件
 
   /* ---------------- 地形网格（冰湖底下压低一点，让冰面网格盖在上面） */
@@ -780,7 +809,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       layer[v] = d;
     }
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, snMat);
+    const mesh = new THREE.Mesh(geo, finish ? glowToon(toon, U.glow) : snMat);
     mesh.userData.what = "isleground";
     mesh.name = "sn-terrain";
     root.add(mesh);
@@ -901,7 +930,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   }
 
   /* ---------------- 浅水 + 白浪：沿真正的水线（按角度从外往里找）铺一圈 */
-  {
+  if (!finish) {
     const N = 200, C0 = [0, -0.7], shore = [];
     for (let i = 0; i < N; i++) {
       const a = (i / N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -945,7 +974,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     for (let i = 0; i < n; i++) {
       const z = PIER.z0 - 0.1 + (i + 0.5) * ((PIER.z1 - PIER.z0 + 0.1) / n);
       const thr = 0.2 + 0.16 * hash2(i, 3), side = hash2(i, 7) > 0.5 ? 1 : -1, wood = i % 2 ? 0xc49a6b : 0xb88b5d;
-      G0(list, new THREE.BoxGeometry(0.8, 0.06, 0.21, 8, 1, 1), { face: (x, y, zz, nx, ny) => (ny > 0.5 && x * side > thr ? COL.snow : ny > 0.5 && x * side < -0.34 ? COL.snowB : wood) }, [PIER.x + ((i % 3) - 1) * 0.012, PIER.y - 0.03, z], [0, ((i % 2) - 0.5) * 0.03, 0]);
+      G0(list, finish ? plank(.8,.06,.21,i) : new THREE.BoxGeometry(0.8, 0.06, 0.21, 8, 1, 1), finish ? wood : { face: (x, y, zz, nx, ny) => (ny > 0.5 && x * side > thr ? COL.snow : ny > 0.5 && x * side < -0.34 ? COL.snowB : wood) }, [PIER.x + ((i % 3) - 1) * 0.012, PIER.y - 0.03, z], [0, ((i % 2) - 0.5) * 0.03, 0]);
     }
     for (const sx of [-1, 1]) {
       G0(list, new THREE.BoxGeometry(0.06, 0.08, PIER.z1 - PIER.z0 + 0.1), 0x8f6a48, [PIER.x + sx * 0.4, PIER.y - 0.07, (PIER.z0 + PIER.z1) / 2]);
@@ -1018,7 +1047,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     g.setAttribute("aEdge", new THREE.Float32BufferAttribute(edge, 1));
     g.setIndex(idx);
     g.computeBoundingSphere();
-    const ice = new THREE.Mesh(g, iceMat(U.ice));
+    const ice = new THREE.Mesh(g, iceMat(U.ice, finish));
     ice.renderOrder = 1;
     ice.userData.what = "isleground";
     ice.name = "sn-ice";
@@ -1094,8 +1123,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       const p = T.ramp.at(s), y = T.rampY(s);
       const P = at(p.x, y, p.z, Math.atan2(p.tx, p.tz));
       const rise = T.rampY(s+.12)-T.rampY(s-.12);
-      P(L("ground"),new THREE.BoxGeometry(.91,.08+rise,.25),0x854431,[0,-.054-rise/2,0]);
-      P(L("ground"),new THREE.BoxGeometry(.86,.025,.186),0xb97b4e,[0,-.006,0]);
+      P(L("ground"),plank(.91,.08+rise,.25,s),0x854431,[0,-.054-rise/2,0]);
+      P(L("ground"),plank(.86,.025,.186,s+2),0xb97b4e,[0,-.006,0]);
       P(L("ground"), new THREE.CylinderGeometry(0.045, 0.045, 0.92, 7), logCol, [0, -0.012, 0], [0, 0, Math.PI / 2]);
       if (models?.sn2_step) P(L("groundFine"), models.sn2_step, "keep", [0, 0, 0], Math.floor(s * 3) % 2 * Math.PI);
       else P(L("groundFine"), new THREE.BoxGeometry(0.7, 0.012, 0.05), COL.snow, [0.03, 0.03, -0.012]);
@@ -1528,6 +1557,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   const shelf = (x, z, base, rx, rz, h, seed, ice, peak = false) => {
     const deep = ice ? 0x245a96 : 0x424466,
       mid = ice ? 0x3995cb : 0x65658b;
+    const floe = finish && !peak && base < SY;
     const rings = peak
       ? [
           [0, 1],
@@ -1543,7 +1573,17 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
           [0.965, 0.083],
           [1, 0.045],
         ]
-      : [
+      : floe ? [
+          // A single ice foot tucked inside a round, overhanging snow drift.
+          [0, .81, deep], [.44, .837, mid], [.493, .926, COL.snow],
+          [.571, .984, COL.snow], [.686, 1, COL.snow],
+          [.821, .94, COL.snow], [.943, .73, COL.snow], [1, .32, COL.snow],
+        ] : finish ? [
+          [0, .88, deep], [.555, .887, mid],
+          [.611, .96, COL.snow], [.696, 1.025, COL.snow],
+          [.807, 1.021, COL.snow], [.925, .927, COL.snow],
+          [.981, .723, COL.snow], [1, .413, COL.snow],
+        ] : [
           [0, 0.94, deep],
           [0.4, 1, mid],
           [0.45, 0.97, ice ? 0x93e4ff : 0x8483a2],
@@ -1554,7 +1594,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
           [0.945, 0.78, COL.snow],
           [1, 0.43, 0xe5efff],
         ];
-    const n = peak ? 56 : 12,
+    const sectors = h < .24 ? 18 : z > 3 ? 32 : 22;
+    const n = peak ? 56 : floe ? sectors : finish ? 14 : 12,
       pos = [],
       colors = [],
       idx = [];
@@ -1562,8 +1603,12 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
       for (let i = 0; i < n; i++) {
         const a = (2 * Math.PI * i) / n + seed;
         const rib = peak ? 0.5 + 0.29 * Math.cos(6 * a + 3 * t) + 0.16 * Math.cos(11 * a - 6 * t) + 0.12 * Math.sin(3 * a + 14 * t) : 0;
-        const q = peak ? r * (0.76 + 0.385 * rib + 0.095 * hash2(i, seed)) : r * (0.83 + 0.27 * hash2(i, seed) + 0.06 * Math.sin(3 * a + t * 5));
-        const lift = (0.5 - hash2(i, seed + 3)) * (peak ? 0.17 : 0.12) * Math.sin(t * Math.PI);
+        const q = floe ? r * (1 + .045 * Math.sin(3 * a + seed) + .022 * Math.cos(2 * a - seed))
+          : peak ? r * (0.76 + 0.385 * rib + 0.095 * hash2(i, seed))
+          : finish ? r * (.963 + .043 * hash2(i, seed) + .059 * Math.sin(3 * a + t))
+          : r * (0.83 + 0.27 * hash2(i, seed) + 0.06 * Math.sin(3 * a + t * 5));
+        const lift = floe ? (.049 * Math.sin(3 * a - seed) + .031 * Math.cos(a + seed)) * Math.sin(t * Math.PI)
+          : (0.5 - hash2(i, seed + 3)) * (peak ? 0.17 : finish ? .055 : 0.12) * Math.sin(t * Math.PI);
         pos.push(x + rx * (q * Math.cos(a) + t * (peak ? 0.24 : 0.08) * Math.sin(seed)), base + h * (t + lift), z - rz * q * Math.sin(a));
         if (peak) {
           const snowline = 0.76 + 0.105 * Math.sin(4 * a + seed) + 0.055 * Math.sin(9 * a);
@@ -1582,7 +1627,8 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     g.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    G0(L("big"), g, "keep");
+    const rock = G0(L("big"), g, "keep");
+    if (finish && !peak) rock.userData.shelf = [base, h, ice ? 1 : 0, floe];
   };
   // Broad shelves interlock at sea level. Keep both the berth and spillway clear.
   for (const [x, z, w, d, h] of [
@@ -1608,6 +1654,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   ]) {
     const seed = x * 9 + z;
     shelf(x, z, SY - 0.09, w, d, h, seed, Math.sin(seed) > -0.68);
+    if (finish) continue;
     const offset = 0.079 + 0.055 * Math.sin(z * 6);
     shelf(x * (1 + offset), z * (1 + offset), SY - 0.09, w * (0.72 + 0.22 * Math.sin(seed)), d * 0.79, h * (0.46 + 0.123 * Math.cos(seed)), seed + 4, true);
   }
@@ -1756,6 +1803,13 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     [-3.12,-3.94,2.07,27],[-1.13,-2.5,1.86,28],[2.18,-2.52,1.12,29],
     [5.62,-1.81,1.64,30],[-5.23,-3.32,2.33,31],[-2.87,4.37,.84,32],
   ]) fir(x, z, h, seed, ti || 4);
+  // Low ornamental trees share the branch atlas and the existing canopy fade.
+  if (finish && atlas) for (const [x, z, h] of finish.saplings) {
+    const y = gy(x, z);
+    spruce(x, y, z, h, x * 7);
+    canopyList.push({ x, z, r: h * .28, y0: y + h * .2 });
+    casters.push({ x, z, r: h * .34, k: .94 });
+  }
   // 背后贴着雪峰、看不见的小空地：整片不能走（免得角色走进树后面看不见）
   for (const [x, z] of [[-4.0, -1.75], [-4.95, -1.75], [-5.5, -2.2], [-3.95, -2.85], [4.65, -2.05], [5.5, -1.35], [4.45, -3.05], [5.3, -2.85]]) block(x, z, 0.36, 0);
   for (const [x, z, r] of [[-4.35, -4.35, 1.3], [-3.7, -3.7, 0.55], [-4.9, -3.3, 0.5], [4.4, -4.6, 1.15], [3.65, -3.3, 0.32], [3.35, -4.35, 0.36], [3.45, -5.25, 0.25], [3.5, -3.7, 0.22], [4.0, -3.15, 0.28], [-4.65, -1.75, 0.3], [-4.5, -1.35, 0.36], [-5.3, -1.6, 0.42], [-5.65, -0.95, 0.3]]) block(x, z, r, 0);
@@ -1786,6 +1840,10 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   }
   // 海上漂着的浮冰（白顶 + 冰蓝的边）
   for (const [x, z, s, i] of [[-6.9, 1.6, 0.5, 1], [-6.3, -3.9, 0.35, 2], [6.95, -1.4, 0.55, 3], [6.35, 2.9, 0.32, 4], [-4.7, 5.7, 0.4, 5], [3.6, 6.1, 0.3, 6], [-2.6, -7.35, 0.45, 7], [2.9, -7.25, 0.38, 8], [-1.9, 6.6, 0.26, 9]]) {
+    if (finish) {
+      shelf(x, z, SY - .051, s, s * (.75 + (i % 3) * .15), .218, i, true);
+      continue;
+    }
     G0(L("big"), new THREE.CylinderGeometry(s, s * 0.92, 0.14, 7), { face: (x2, y2, z2, nx, ny) => (ny > 0.5 ? COL.snow : 0x9fd6ea) }, [x, SY + 0.03, z], i * 1.3, [1, 1, 0.75 + (i % 3) * 0.15]);
   }
 
@@ -1794,7 +1852,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     const snowL = [[1.0, 4.15], [-.06, 2.93], [0.95, 2.9], [-.13, 1.57], [-2.25, 0.75], [2.25, 1.55], [-2.95, 1.75], [3.45, 0.3]];
     snowL.forEach(([x, z], i) => {
       const P = atG(x, z, i);
-      const hy = i % 2 ? iceLanternParts(P, L("small"), 1.1) : snowLanternParts(P, L("small"), 1.05);
+      const hy = finish ? finish.lantern(P, L("small")) : i % 2 ? iceLanternParts(P, L("small"), 1.1) : snowLanternParts(P, L("small"), 1.05);
       halo(P.to(0, hy, 0), 0.7, i % 2 ? 0xffd08a : 0xffbe6a);
       block(x, z, 0.14);
     });
@@ -1825,7 +1883,9 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   }
 
   /* ---------------- 雪地上的脚印（一对一对，顺着路走） */
-  {
+  const bt = makeLine(polyFrom([[-1.1, 3.85], [-1.9, 3.4], [-2.6, 3.6], [-3.0, 3.2]], false, 30), 0.5);
+  if (finish) T.pawTrail = bt;
+  else {
     const foot = new THREE.CircleGeometry(0.034, 7);
     const trail = (pts, seed) => {
       const ln = makeLine(polyFrom(pts, false, 40), 0.5);
@@ -1839,7 +1899,6 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     trail([[-0.4, 2.45], [-1.6, 1.95], [-2.45, 2.2], [-2.8, 2.75]], 2);
     trail([[0.4, 2.45], [1.6, 2.0], [2.8, 1.75], [3.6, 1.7]], 3);
     // 雪兔的小脚印（四个一组）
-    const bt = makeLine(polyFrom([[-1.1, 3.85], [-1.9, 3.4], [-2.6, 3.6], [-3.0, 3.2]], false, 30), 0.5);
     for (let s = 0.1; s < bt.L; s += 0.28) {
       const p = bt.at(s), a = -Math.atan2(p.tx, p.tz) + Math.PI / 2;
       for (const [u, v] of [[0.03, 0.05], [-0.03, 0.05], [0.0, -0.03], [0.0, -0.07]]) {
@@ -1930,11 +1989,11 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
         qz = z + Math.sin(a) * d,
         b = r * (0.3 + 0.33 * berries());
       const qy = gy(qx, qz) + b * 0.28;
-      G0(L("big"), new THREE.SphereGeometry(1, 7, 4), i % 3 ? 0x245853 : 0x428166, [qx, qy, qz], a, [b, b * 0.84, b * 0.71]);
-      G0(L("big"), dome(7, 3), snowCol, [qx, qy + b * 0.53, qz], a, [b * 0.92, b * 0.57, b * 0.75]);
+      G0(L("big"), finish ? new THREE.SphereGeometry(1, 6, 3) : new THREE.SphereGeometry(1, 7, 4), i % 3 ? 0x245853 : 0x428166, [qx, qy, qz], a, [b, b * 0.84, b * 0.71]);
+      G0(L("big"), dome(finish ? 6 : 7, 3), snowCol, [qx, qy + b * 0.53, qz], a, [b * 0.92, b * 0.57, b * 0.75]);
       for (let j = 0; j < 3; j++) {
         const u = a + j * 0.44;
-        G0(L("small"), new THREE.IcosahedronGeometry(0.024 + r * 0.044), j % 2 ? 0xdb1532 : 0xff3744, [
+        G0(L("small"), finish ? new THREE.OctahedronGeometry(.034 + r * .056) : new THREE.IcosahedronGeometry(0.024 + r * 0.044), j % 2 ? 0xdb1532 : 0xff3744, [
           qx + Math.cos(u) * b * 0.71,
           qy + b * (0.44 + 0.28 * berries()),
           qz + Math.sin(u) * b * 0.66,
@@ -1983,17 +2042,17 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   // Low timber footbridge. Sample the arch in deckAt for the walking grid.
   for (let i = -6; i <= 6; i++) {
     const x = bridgeX + i * 0.113;
-    G0(L("ground"), new THREE.BoxGeometry(0.109, 0.095, 0.72), i % 2 ? 0xb0673d : 0x93492e, [x, bridgeY(x) - 0.048, bridgeZ], [0, 0, -0.52 * (x - bridgeX)]);
+    G0(L("ground"), plank(0.109, 0.095, 0.72,i), i % 2 ? 0xb0673d : 0x93492e, [x, bridgeY(x) - 0.048, bridgeZ], [0, 0, -0.52 * (x - bridgeX)]);
     for (const side of [-1, 1]) {
       if (i % 3 === 0) G0(L("big"), new THREE.BoxGeometry(0.069, 0.38, 0.075), 0x9f2927, [x, bridgeY(x) + 0.108, bridgeZ + side * 0.354]);
       G0(L("big"), new THREE.BoxGeometry(0.116, 0.054, 0.085), COL.red, [x, bridgeY(x) + 0.29, bridgeZ + side * 0.354], [0, 0, -0.52 * (x - bridgeX)]);
-      if (hash2(i, side) > 0.32) G0(L("big"), dome(6, 3), snowCol, [x, bridgeY(x) + 0.31, bridgeZ + side * 0.354], 0, [0.087, 0.039, 0.051]);
+      if (hash2(i, side) > 0.32) G0(L("big"), dome(6, 3), snowCol, [x, bridgeY(x) + 0.31, bridgeZ + side * 0.354], 0, finish ? [.127, .074, .079] : [0.087, 0.039, 0.051]);
     }
   }
   // Sun glints along the drift crests and the path edges.
   const glints = mulberry(2938),
     crystal = new THREE.OctahedronGeometry(1);
-  for (let i = 0; i < 670; i++) {
+  if (!finish) for (let i = 0; i < 670; i++) {
     const x = glints() * 11 - 5.5,
       z = glints() * 6 - 1.45;
     if (T.lakeSD(x, z) < 0.08 || (z > 0.12 && T.bank(x, z) < 0.12) || T.coastSD(x, z) > -0.53) continue;
@@ -2015,6 +2074,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     halo(new THREE.Vector3(x, y, z), 0.94, 0xffac44);
     if (z < 0) block(x, z, 0.09);
   }
+  finish?.banks(T, G0, L("big"), casters);
   paintTerrain();
 
   /* ---------------- 合并、描边、打标签 */
@@ -2034,6 +2094,10 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     const list = BK[name];
     if (!list || !list.length) return null;
     const m = new THREE.Mesh(merge(list), mat);
+    if (finish && (name === "ground" || name === "big")) {
+      finish.join(m.geometry, list, name);
+      m.material = glowToon(toon, U.glow);
+    }
     m.name = "sn-" + name;
     if (line > 0) outlined(m, line);
     if (tag) { m.traverse((o) => { o.userData.what = tag; }); tagged.push(m); }
@@ -2365,7 +2429,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   updaters.push((t) => {
     const flick = 0.9 + 0.06 * Math.sin(t * 7.3) * Math.sin(t * 3.1) + 0.04 * Math.sin(t * 17.0);
     U.glow.value = nightK * 0.95 * flick;
-    haloPts.userData.U.uK.value = nightK * 1.2;
+    haloPts.userData.U.uK.value = nightK * (finish ? 0.91 : 1.2);
     haloPts.userData.U.uT.value = t;
     haloPts.visible = nightK > 0.01;
     // 极光：夜深（k > 0.5）才出来；auroraBoost 之后 ~8 秒更亮、飘得更快
@@ -2409,6 +2473,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
   function update(t, dt = 1 / 60, focus) {
     for (const f of updaters) f(t, dt);
     fx.flush();
+    finish?.focus(focus);
     // 角色走到雪松底下：树变半透明（focus = 一个或几个角色位置）
     let under = false;
     if (focus) for (const p of Array.isArray(focus) ? focus : [focus]) if (p && canopyList.some((c) => (p.x - c.x) ** 2 + (p.z - c.z) ** 2 < c.r * c.r)) under = true;
@@ -2430,6 +2495,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
     const c = pos || spots.snowman;
     pendingBursts.push(new THREE.Vector3(c.x, c.y ?? heightAt(c.x, c.z), c.z));
   }
+  finish?.install(root, casters, halos, toon);
   setNight(0);
   update(0, 0);
   // 调试：网格数、三角形数（描边外壳也算），按网格排个序
@@ -2450,6 +2516,7 @@ export function buildSnowIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = 
 
   return {
     root, heightAt, waterAt, deckAt, blockers, spots, nativeRot,
+    snowActor: finish?.actor, setQuality: finish?.setQuality, setupShadows: finish?.setupShadows,
     update, setNight, setSnowman, auroraBoost, sledRun, roast, burstSnow,
     canopy: canopyList.map(({ x, z, r }) => ({ x, z, r })),
     pier: { x: PIER.x, z0: PIER.z0, z1: PIER.z1, half: PIER.half, deckY },

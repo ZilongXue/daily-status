@@ -277,7 +277,7 @@ export function createLife3D(ctx) {
     interiorP ||= import("./interior3d.js?v=82").then(async ({ buildInterior, INTERIOR_LABELS, INTERIOR_MODELS = [] }) => {
       // v75 室内的 Blender 模型：第一次进屋才下载，失败就用代码画的
       const models = INTERIOR_MODELS.length && !/[?&]nomodels/.test(location.search) ? await import("./models3d.js?v=82").then((m) => m.loadModels(INTERIOR_MODELS, "?v=82")).catch((e) => { console.warn("interior models", e); return null; }) : null;
-      interior = buildInterior({ ...deps, models });
+      interior = buildInterior({ ...deps, ...ctx.room, models });
       labelText = INTERIOR_LABELS || {};
       syncInterior();
       applyPhotos();
@@ -303,7 +303,7 @@ export function createLife3D(ctx) {
       const ids = ctx.bookIds().filter((k) => FISH[k] && FISH[k].kind === "fish").sort(() => Math.random() - 0.5).slice(0, 6);
       const A = interior.slots.aquarium;
       for (const k of ids) {
-        const f = buildFish(k, deps);
+        const f = buildFish(k, A.lod ? { ...deps, lod: A.lod } : deps);
         f.root.scale.setScalar(0.3);
         f.root.position.set((Math.random() - 0.5) * A.w * 0.6, (Math.random() - 0.5) * A.h * 0.5, (Math.random() - 0.5) * A.d * 0.4);
         A.group.add(f.root);

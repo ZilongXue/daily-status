@@ -494,7 +494,7 @@ vec4 triPaint(vec3 p, vec3 n, vec3 dx, vec3 dy, float layer, float freq, out vec
   return t;
 }
 `;
-function illuminate(sh) {
+export function illuminate(sh) {
   sh.uniforms.uPaint = paint;
   sh.uniforms.uRelief = height;
   const toon = THREE.ShaderChunk.lights_toon_pars_fragment.replace(

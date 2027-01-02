@@ -1059,6 +1059,12 @@ function fenceParts(list, ax, az, bx, bz, yOf, { posts = true } = {}) {
 }
 
 /* ================================================================ 主函数 */
+// Also imported by the main island for the small shop decorations. Only
+// entering Sakura with the paint library available needs the garden module.
+let gardenPaint;
+export async function loadGarden() {
+  gardenPaint = await import("./sakura_paint3d.js?v=82").catch(() => null);
+}
 export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y = -0.85, models = null } = {}) {
   SHAPES = models;
   const detail = !!(models?.sk3_tree || models?.sk2_crown);
@@ -1364,7 +1370,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     G0(L("ground"), g.mesh(), "keep");
   }
   /* ---------------- 浅水 + 白浪：沿真正的水线（按角度从外往里找）铺一圈 */
-  {
+  if (!gardenPaint) {
     const N = 200, C0 = [0, -0.6], shore = [];
     for (let i = 0; i < N; i++) {
       const a = (i / N) * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
@@ -1887,12 +1893,12 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     rocks.forEach(([x, z, r, sq], i) => {
       P(L("big"), softRock(r, 11 + i, sq), [0xa39b90, 0x948c82, 0xb0a89c][i], [x, 0.05 + r * sq * 0.45, z], i * 1.7);
       P(M, new THREE.SphereGeometry(r * 1.25, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0x7fb765, [x, 0.035, z], 0, [1, 0.25, 1]); // 石脚的苔
-      for (let k = 1; k <= 3; k++) {
+      if (!gardenPaint) for (let k = 1; k <= 3; k++) {
         const R = r * 1.25 + k * 0.07;
         P(F, new THREE.TorusGeometry(R, 0.012, 3, 30), 0xe4dac4, [x, 0.052, z], [Math.PI / 2, 0, 0], [1, 1, 0.6]);
       }
     });
-    for (let z = -hd + 0.06; z < hd - 0.03; z += 0.07) {
+    if (!gardenPaint) for (let z = -hd + 0.06; z < hd - 0.03; z += 0.07) {
       // 一条直纹，碰到石头的同心纹就断开
       let segs = [[-hw + 0.04, hw - 0.04]];
       for (const [x, rz, r] of rocks) {
@@ -1964,7 +1970,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     };
     const sp = streamPoly.filter(([x, z]) => pondSD(x, z) > -0.12 && z < 4.84);
     const streamY = (x, z) => Math.max(SY + 0.015, Math.min(-0.11, landH(x, z) - 0.12));
-    root.add(ribbon(sp, 0.56, 0.76, streamY, flowMat(U.water, 0.55, 0.9)));
+    root.add(ribbon(sp, 0.56, 0.76, streamY, gardenPaint?.stream(U.water) || flowMat(U.water, 0.55, 0.9)));
     const foam = (x,y,z,w) => {
       const puff = new THREE.SphereGeometry(1, 9, 6);
       for (let k=0;k<23;k++) {
@@ -2577,7 +2583,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
           vec3 plane = normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
           float facing = abs(dot(plane,normalize(vViewPosition)));
           if (diffuseColor.a * smoothstep(.31, .68, facing) < alphaTest) discard;
-          if (coverage < 1. && fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))) > coverage) discard;`);
+          ${gardenPaint?.coverage ?? "if (coverage < 1. && fract(52.982 * fract(dot(gl_FragCoord.xy,vec2(.06711,.005837)))) > coverage) discard;"}`);
     };
   }
   const canopyMesh = emit("canopy", 0.034, null, canopyMat);
@@ -2599,8 +2605,11 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     }
     cards.index.array = order;
   }
+  const garden = gardenPaint?.garden({ root, terrain, T, skMat, toon, halos, contacts, canopyList, canopyMat,
+    noise: vnoise, rng: mulberry, pondSD, beach, U, pier: PIER, mat: MAT, zen: ZEN, seaY: SY, reduced: REDUCED });
   let visibleCards = levels[7];
   function setQuality(q = 0) {
+    garden?.quality(q);
     if (atlas) { visibleCards = levels[7 - q]; cards.setDrawRange(0, visibleCards); }
   }
   function setupShadows(sun) {
@@ -2774,7 +2783,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   const petalGeo = new THREE.BufferGeometry(); // 一片花瓣：中间微微折起来的小菱形（4 个三角形）
   petalGeo.setAttribute("position", new THREE.Float32BufferAttribute([-0.045, 0, 0, 0, 0.008, 0.032, 0.045, 0, 0, -0.045, 0, 0, 0.045, 0, 0, 0, 0.008, -0.032, 0, 0.008, 0.032, 0.045, 0, 0, 0, 0.016, 0, 0, 0.016, 0, -0.045, 0, 0, 0, 0.008, 0.032], 3));
   petalGeo.computeVertexNormals();
-  const petals = new THREE.InstancedMesh(petalGeo, toon(0xffc4d8, { side: THREE.DoubleSide, emissive: 0xff9fc0, emissiveIntensity: 0.15 }), NPA + NBU);
+  const petals = new THREE.InstancedMesh(petalGeo, toon(gardenPaint ? 0xff9fbf : 0xffc4d8, { side: THREE.DoubleSide, emissive: 0xff9fc0, emissiveIntensity: 0.15 }), NPA + NBU);
   petals.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   petals.frustumCulled = false;
   petals.raycast = noRay;
@@ -2882,6 +2891,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
     // 喂鱼 / 花瓣风在下一帧才按当前时间开始（在第一次 update 之前调用也不会丢）
     if (fedPending) { fedT = t; fedPending = false; }
     if (burstPending) { const c = burstPending; burstPending = null; burst.forEach((b, i) => { b.on = true; b.t0 = t + (i % 8) * 0.04; b.c.copy(c); }); }
+    garden?.follow(focus);
     for (const f of updaters) f(t, dt);
     // 角色走到树冠底下：树冠变半透明（focus = 一个或几个角色位置）
     let under = false;
@@ -2931,7 +2941,7 @@ export function buildSakuraIsle({ toon, outlined, glowSprite, textSprite, SEA_Y 
   }
 
   return {
-    root, setupShadows, setQuality, heightAt: walkHeight, waterAt, deckAt, blockers, spots, nativeRot,
+    root, beforeRender: garden?.render, setupShadows, setQuality, heightAt: walkHeight, waterAt, deckAt, blockers, spots, nativeRot,
     update, setNight, setKoi, feedKoi, setPicnic, setEmaCount, setOmikujiTied, burstPetals,
     canopy: canopyList.map(({ x, z, r }) => ({ x, z, r })),
     pier: { x: PIER.x, z0: PIER.z0, z1: PIER.z1, half: PIER.half, deckY },

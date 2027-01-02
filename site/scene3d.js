@@ -1849,12 +1849,14 @@ async function goIsle(k) {
       // 每座岛自己的场景模块（v21 樱花岛、v25 雪岛 / 火山岛）；加载失败就退回天边模型放大
       const MOD = { sakura: "./sakura3d.js?v=82", snow: "./snow3d.js?v=82", volcano: "./volcano3d.js?v=82" };
       const [{ createIsle }, crit, mod] = await Promise.all([import("./isles.js?v=82"), import("./critters3d.js?v=82"), MOD[k] ? import(MOD[k]).catch((e) => { console.warn("isle module", k, e); return null; }) : null]);
+      if (paint && mod?.loadGarden) await mod.loadGarden();
       const mine = await makeModel(viewerWho());
       // v60 这座岛自己的 Blender 模型（石头形状、松树、灯、灌木、火把）；下载失败就用代码画的
       const extra = ISLE_MODELS && ISLE_EXTRA[k] ? await loadModels(ISLE_EXTRA[k], "?v=82").catch((e) => { console.warn("isle models", k, e); return null; }) : null;
       const NPC = { kitsune: "狐狸巫女", tanuki: "狸猫茶师", maneki: "招财猫", penguin: "企鹅店长", polarbear: "北极熊大叔", reindeer: "驯鹿向导", parrot: "鹦鹉老板", capybara: "水豚", trike: "三角龙博士" };
       isleCache[k] = createIsle(k, { look: CLASSIC ? null : { backdrop: W.backdrop, autoSurf, castAll, sunPos: SUN_POS }, toon, outlined, SEA_Y, glowSprite, textSprite, screenOf, buildBoat: crit.buildBoat, makeMe: () => mine.model, meScale: mine.scale,
-        models: extra, buildSakuraIsle: mod && mod.buildSakuraIsle, buildSnowIsle: mod && mod.buildSnowIsle, buildVolcanoIsle: mod && mod.buildVolcanoIsle,
+        volcanoPaint: k === "volcano" && paint ? await import("./volcano_paint3d.js?v=82").catch(() => null) : null,
+        models: extra, buildSakuraIsle: mod && mod.buildSakuraIsle, buildSnowIsle: k === "snow" && paint && mod?.paintedSnow ? await mod.paintedSnow(paint) : mod && mod.buildSnowIsle, buildVolcanoIsle: mod && mod.buildVolcanoIsle,
         buildVisitor: crit.buildVisitor, npcName: (id) => NPC[id] || (crit.VISITOR_LOOKS[id] || {}).name });
       if (isleState[k]) isleCache[k].setState(isleState[k]);
     }
@@ -2187,6 +2189,7 @@ window.NEST3D = {
     try {
       const { createLife3D } = await import("./life3d.js?v=82");
       life3d = createLife3D({ look: CLASSIC ? null : { autoSurf, castAll, draw: drawInside, shadows: () => QUALITY[quality].shadow > 0 }, scene, world, camera, renderer, controls, toon, outlined, W, DOCK, SEA_Y, decor, screenOf, setFocus, clearFocus, walkable, textSprite,
+        room: { garden: ISLE_MODELS, quality: () => quality },
         isNight: () => skyKind === "night", bookIds: () => Object.keys(lastBook) });
       try { // v30：出货箱 / 工坊机器 / 心愿告示板 摆到岛上
         const { createLoop3D } = await import("./loop3d.js?v=82");
