@@ -2153,7 +2153,7 @@ window.NEST3D = {
   setKing: (k) => cast && cast.setKing(k),
   setPresence: (p) => { const was = JSON.stringify(presence); presence = { ...presence, ...p }; if (!presence[otherWho()]) remoteAt[otherWho()] = null; if (JSON.stringify(presence) !== was) { syncAway(); syncIsleOther(); } },
   spots: () => hotspots().map((h) => ({ id: h.id, x: h.at.x, y: h.at.y || 0, z: h.at.z })), // 测试用
-  takeover: (f) => { takeover = f; last = performance.now(); }, kit: () => ({ renderer, toon, glowSprite, world, isle: isleNow, DOCK, SEA_Y, nav, heightAt: W.heightAt }), goSpot: (id) => goToSpot(id), // v82 鱼王
+  takeover: (f) => { takeover = f; last = performance.now(); }, kit: () => ({ renderer, toon, glowSprite, world, isle: isleNow, DOCK, SEA_Y, nav, heightAt: W.heightAt, outlined, hero: () => makeModel(viewerWho()) }), goSpot: (id) => goToSpot(id), // v82 鱼王
   // 远方小岛（v20）
   goIsle, goHome, isle: () => (isleNow ? isleNow.kind : null), setWhere, where: () => ({ ...where }),
   setGathered: (k, list, duo) => { if (isleCache[k]) { isleCache[k].setGathered(list || []); isleCache[k].setDuo(duo || {}); } },

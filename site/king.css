@@ -81,3 +81,11 @@ body.king-on .scene > :not(.scene3d), body.king-on #social, body.king-on .game-h
 .k1-hud.k6 .k1-pips .on svg { fill: #ff5a48; }
 .k6-m { position: absolute; left: 0; top: 0; font-size: 19px; color: #fff; white-space: nowrap; opacity: 0; transition: opacity .3s; text-shadow: 0 1px 6px #a0442a, 0 0 2px #a0442a; } .k6-m.on { opacity: 1; }
 .k1-hud.k6 ~ .k1-big { top: 20%; } .k1-hud.k6 ~ .k1-cap { top: auto; bottom: calc(96px + env(safe-area-inset-bottom)); }
+/* 半封信右下角的小像；合上的整封信 */
+.letter .pc img { position: absolute; right: 34px; bottom: 18px; width: 92px; opacity: .92; } .letter .pc p { padding: 0 10px 34px 22px; } .clue .c { text-align: center; } .clue .c + .kg-btn { margin-top: 12px; }
+.fl { position: relative; width: min(88vw, 400px); box-sizing: border-box; padding: 22px 20px; display: grid; grid-template-columns: 1fr; gap: 9px; font-size: clamp(18px, 5vw, 21px); line-height: 1.5; background: linear-gradient(100deg, #fff3d9, #fffdf4 45%, #fff1d4); border-radius: 5px; box-shadow: 0 16px 46px rgba(120, 80, 60, .28); animation: kg-letter .9s cubic-bezier(.3, 1.3, .5, 1); } .fl p { padding-bottom: 8px; border-bottom: 2px solid #ecd3ab88; } .fl p:last-of-type { border: 0; padding-bottom: 0; } .fl span { display: block; } .fl .r { text-align: right; opacity: 0; filter: blur(5px); transform: translateX(14px); transition: opacity 1.1s, filter 1.1s, transform 1.1s; color: #c2502f; } .fl .r.on { opacity: 1; filter: none; transform: none; }
+.fl .tear { position: absolute; inset: 0; border-radius: 5px; box-shadow: 0 0 0 0 #ffd77a; } .fl.join .tear { animation: fl-j 1.4s ease-out; } @keyframes fl-j { 20% { box-shadow: 0 0 60px 14px #ffd77a; } 100% { box-shadow: 0 0 90px 40px #ffd77a00; } }
+#kg-goal.wait b { display: none; } #kg-goal.wait { padding-right: 13px; pointer-events: none; }
+.fl em { font-style: normal; opacity: 0; transition: opacity 1.1s; } .fl .on em { opacity: 1; }
+.kg-layer.box { grid-template-columns: minmax(0, 1fr); } .slots { grid-template-columns: repeat(3, minmax(0, 1fr)); } .sl b { white-space: nowrap; } .sl:last-child b { font-size: 15px; } .clue .kg-btn + .q { margin-top: 12px; }
+.kg-layer.letter { overflow: auto; align-content: safe center; padding: 16px 0; box-sizing: border-box; } .letter .glow { pointer-events: none; }

@@ -13,7 +13,7 @@
 //   sail {dest, dishes:[1–3]} / unload        出海 / 船回来了卸货
 //   brace {i} / repair {decor} / shoo / collect {i} / whale    突发事件
 //   claim {n}                                 领图鉴奖励
-//   king {do: bottle|tea|win, box?}   鱼王剧情（v82），进度两个人共用
+//   king {do: 步骤 id, box?, echo?, dance?}   鱼王剧情（v82），步骤表在 site/kingdata.js，进度两个人共用
 //   bedpet {kind}                             床上的宠物选哪种（两边同步）
 import { ledger } from "./ledger.js";
 import { FISH } from "../../site/fishdata.js";
@@ -27,7 +27,7 @@ import {
   QMUL, qualRoll, skillLevel, XP, MACHINES, MACHINE_MAX, MACHINE_MAX_BIG, canProcess, specMatch, SITES, SITE_ORDER, FORAGE, CAFE,
   festivalOn, seasonOf, shipSlot, shipNext, QUICK_MUL,
 } from "../../site/lifedata.js";
-import { KING_OPEN, STEPS as KSTEPS, KING_REWARD } from "../../site/kingdata.js";
+import { KINGS as KKINGS, STEPS as KSTEPS, STEP_I, ECHO_MAX } from "../../site/kingdata.js";
 
 const H = 3600000;
 const rand01 = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
@@ -449,14 +449,20 @@ function volcView(s, who, today) {
     dugOther: !!(s.dig && s.dig.day === today && s.dig.by[otherOf(who)]),
   };
 }
-// ---------------------------------------------------------------- 鱼王「鱼传尺素」（v82）：第一章年年
-const kingOpen = (env) => env.DEV === "1" || now() >= KING_OPEN;
-const kingOf = (s) => (s.king ||= { step: 0, at: 0, mate: null, tries: 0, done: null });
-const kingStep = (s) => KSTEPS[(s.king && s.king.step) || 0];
-function kingView(s, env) {
-  const k = s.king || {};
-  return { open: kingOpen(env), step: kingStep(s), at: k.at || 0, mate: k.mate || null, tries: k.tries || 0, done: k.done || null };
+// ---------------------------------------------------------------- 鱼王「鱼传尺素」（v82）
+// s.king = { step 走到第几步, at, mate 搭档的名字（密文）, tries 这一位输过几次, done: { 鱼王 id: { ts, by } }, echo: { me, her } 第六章各自留下的回声, dance: { me, her } 第五章随手画的舞 }
+const kingOpen = (env, ch = 0) => env.DEV === "1" || ch >= KKINGS.length || now() >= KKINGS[ch].open;
+function kingOf(s) {
+  const k = (s.king ||= { step: 0, at: 0, mate: null, tries: 0, done: {} });
+  if (!k.done) k.done = {}; else if (k.done.ts) k.done = { niannian: k.done }; // 只有第一章的时候存的样子
+  k.echo ||= {}; k.dance ||= {}; k.step = Math.max(0, Math.min(KSTEPS.length - 1, k.step | 0));
+  return k;
 }
+function kingView(s, env, who) {
+  const k = kingOf(s), q = KSTEPS[k.step], o = otherOf(who);
+  return { open: kingOpen(env), step: q.id, wait: kingOpen(env, q.ch) ? 0 : KKINGS[q.ch].open, at: k.at || 0, mate: k.mate || null, tries: k.tries || 0, done: k.done, echo: k.echo[o] || null, mine: !!k.echo[who], dance: k.dance[o] || k.dance[who] || null };
+}
+const pairs = (L, n, lo, hi) => (Array.isArray(L) && L.length && L.length <= n && L.every((p) => Array.isArray(p) && p.length === 2 && p.every((x) => Number.isFinite(x) && x >= lo && x <= hi)) ? L.map((p) => p.map((x) => Math.round(x * 100) / 100)) : null);
 // /fish 用：今天抽到大吉的人钓鱼更容易出稀有鱼
 export async function omikujiBuff(env, who, day) {
   const { s } = await load(env);
@@ -467,7 +473,7 @@ export async function omikujiBuff(env, who, day) {
 function view(s, who, extra) {
   const today = extra.today;
   return {
-    king: kingView(s, extra.env),
+    king: kingView(s, extra.env, who),
     bag: s.bag, recipes: s.recipes, eggs: s.eggs, pets: s.pets,
     coins: s.coins, ship: shipView(s), tools: s.tools, earned: s.earned || 0,
     q: s.q || {}, skill: { me: skillsOf(s, "me"), her: skillsOf(s, "her") }, machines: s.machines || [], wish: s.wish || {}, repaired: s.repaired || {},
@@ -1181,36 +1187,45 @@ export async function lifePost(env, b, deps) {
         return { fest: f.id, items: f.gift.items, stars: f.gift.stars };
       }
       case "king": { // 鱼王剧情：一步一步往前，做过的再发一次就当没事（两个人同时点也不会乱）
-        if (!kingOpen(env)) return { error: "not open", status: 409 };
-        const k = kingOf(s), at = here(s, who), idx = KSTEPS.indexOf(b.do === "win" ? "duel" : b.do);
-        if (idx < 0) return { error: "bad step" };
-        if (k.step > idx) return { ok: true, already: true, king: kingView(s, env) };
+        const k = kingOf(s), idx = STEP_I[b.do], q = KSTEPS[idx], done = () => kingView(s, env, who);
+        if (!q || b.do === "done") return { error: "bad step" };
+        const echo = pairs(b.echo, ECHO_MAX, 0, 90), dance = pairs(b.dance, 48, -1, 1); // 再玩一次也会留下新的回声和舞步
+        const keep = () => { if (echo && q.ch === 5) k.echo[who] = echo; if (dance && q.ch === 4) k.dance[who] = dance; };
+        if (k.step > idx) { if (q.duel && k.done[KKINGS[q.ch].id]) keep(); return { ok: true, already: true, king: done() }; }
         if (k.step < idx) return { error: "not yet", status: 409 };
-        if (at !== (b.do === "bottle" ? "home" : "sakura")) return { error: "not here", status: 409 };
-        const go = () => { k.step = idx + 1; k.at = T; };
-        let out = {};
-        if (b.do === "bottle") { go(); if (!s.islands.includes("sakura")) s.islands.push("sakura"); log(fx, "life", "king:box"); } // 还没去过樱花岛的话，海鸥船长送一程
-        else if (b.do === "tea") { // 茶师借出搭档，顺手起名（密文，和宠物名字一样）
+        if (!kingOpen(env, q.ch)) return { error: "not open", status: 409 };
+        if (here(s, who) !== q.at) return { error: "not here", status: 409 };
+        if (b.do === "tea") { // 茶师借出搭档，顺手起名（密文，和宠物名字一样）
           if (typeof b.box !== "string" || !b.box || b.box.length > 400) return { error: "bad name" };
-          k.mate = b.box; go();
-        } else if (b.do === "win") {
-          go(); k.done = { ts: T, by: who };
-          for (const [x, n] of Object.entries(KING_REWARD.items)) addBag(s, x, n);
-          fx.push(() => deps.mint(env, "king:niannian", KING_REWARD.stars));
-          log(fx, "life", "king:niannian");
-          out = { stars: KING_REWARD.stars, items: KING_REWARD.items };
-        } else go();
-        return { ok: true, ...out, king: kingView(s, env) };
+          k.mate = b.box;
+        }
+        keep();
+        // 最后一位要两个人：先来的留下回声，等对方来拉另一头
+        if (b.do === "shuangli-duel" && !k.echo[otherOf(who)]) { if (!k.echo[who]) return { error: "no echo" }; log(fx, "life", "king:echo"); return { ok: true, half: true, king: done() }; }
+        k.step = idx + 1; k.at = T; k.tries = 0;
+        const nx = KSTEPS[k.step]; if (nx.at !== "home" && !s.islands.includes(nx.at)) s.islands.push(nx.at); // 下一位住的岛还没去过的话，海鸥船长送一程
+        let out = {};
+        if (b.do === "bottle") log(fx, "life", "king:box");
+        if (q.duel) {
+          const w = KKINGS[q.ch]; k.done[w.id] = { ts: T, by: who };
+          for (const [x, n] of Object.entries(w.reward.items)) addBag(s, x, n);
+          fx.push(() => deps.mint(env, "king:" + w.id, w.reward.stars));
+          log(fx, "life", "king:" + w.id);
+          out = w.reward;
+        }
+        return { ok: true, ...out, king: done() };
       }
       case "king_try": { // 这一局没成：只记次数，下一局会宽松一点
         const k = kingOf(s);
-        if (kingStep(s) === "duel") k.tries = Math.min(99, (k.tries || 0) + 1);
+        if (KSTEPS[k.step].duel) k.tries = Math.min(99, (k.tries || 0) + 1);
         return { ok: true, tries: k.tries };
       }
       case "debug_king": { // 本地测试 / 试玩版：跳到某一步
         if (env.DEV !== "1") return { error: "nope", status: 403 };
         if (Array.isArray(b.islands)) s.islands = b.islands.map(String);
-        if (KSTEPS.includes(b.step)) { const i = KSTEPS.indexOf(b.step); s.king = { step: i, at: T, mate: typeof b.box === "string" ? b.box : null, tries: 0, done: i >= KSTEPS.indexOf("done") ? { ts: T, by: who } : null }; }
+        if (b.step in STEP_I) { const i = STEP_I[b.step]; s.king = { step: i, at: T, mate: typeof b.box === "string" ? b.box : (s.king && s.king.mate) || null, tries: 0, done: {}, echo: (s.king && s.king.echo) || {} }; for (const q of KSTEPS.slice(0, i)) if (q.duel) s.king.done[KKINGS[q.ch].id] = { ts: T, by: who }; }
+        if (b.seed === null) kingOf(s).echo = {};
+        if (b.seed) { const e = kingOf(s).echo; for (const w of ["me", "her"]) e[w] ||= b.seed[w]; }
         return { ok: true };
       }
       case "debug_skill": {

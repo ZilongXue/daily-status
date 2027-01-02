@@ -39,6 +39,9 @@ const ready = (async () => {
     // 试玩用的起点：三座岛都去过，背包里有点东西
     await window.NEST_TRIAL.post("/life", { who: "me", op: "debug_king", islands: ["near", "sakura", "snow", "volcano"] });
   }
+  // 一个人也能把第六章玩完：对方的回声先替你留一段（换成小猫那一边也一样）
+  const E = [[0.8, 1.2], [3.2, 0.9], [5.3, 1.5], [8.1, 0.7], [9.9, 0.7], [11.7, 1.6], [14.6, 0.8]];
+  await window.NEST_TRIAL.post("/life", { who: "me", op: "debug_king", seed: { me: E, her: E } });
   return { env, call };
 })();
 
