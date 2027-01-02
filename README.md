@@ -421,3 +421,10 @@ WHOOP 已退订，玩法转向纯游戏（设计文档：小岛玩法整体优�
 - 本机 `publish.py` 每 10 分钟只负责数据：先 `git fetch origin main`，页面代码取 `origin/main:site`，只把本机新加密的 `data.enc.json` 放进去。所以本机不用再 `git pull`，也不会把云端新发的页面盖回旧版。取不到 origin/main 时退回本地 HEAD。
 - 想把本机没提交的页面代码发到线上真机调试：`touch state/site.local`（用完删掉）。
 - 还留在本机的：WHOOP 同步、加密（密码在钥匙串）、星星结算、D1 备份、APK 签名。`publish.py` / `hourly.sh` 这些本机脚本自己改了的话，本机还是要 `git pull` 一次。
+
+## v84：唱片机（2027-01-02）
+- 小屋里多了一台留声机（`interior3d.js` 的 `player` 热点），点它，或者点手机桌面的 🎵，打开播放器（`site/record.js`）。放歌时唱片转、唱臂搭上去、喇叭里飘音符，标签换成歌名。
+- **自带六张**（`site/music/*.mp3`，共 5 MB 多，点哪张才下哪张）：四首原创，加帕赫贝尔《卡农》和巴赫《C 大调前奏曲》（公有领域）。谱子和渲染脚本在 `tools/music/compose.py`，乐器采样是 MuseScore_General（MIT）。
+- **自己的歌**：播放器里「＋ 加歌」选手机里的 mp3 / m4a，只存在这台设备的 IndexedDB（库名 `nest-music`），不上传。有版权的歌只走这条路，**不要放进仓库**。
+- 出了屋子、去别的岛都接着放，`ambient.js` 的曲子让位、海浪虫鸣保留；🔇、切到后台、鱼王对决（`body.king-on`）时暂停，回来接着放。
+- 安卓 App 1.1 才接了系统文件选择器（UA `NestApp/2`）；旧版 App 里点「加歌」会提示换新版，自带的唱片不受影响。

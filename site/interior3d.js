@@ -3,21 +3,21 @@
 // 不动的东西按材质合并成几块（顶点色），每个热点一块自己的材质（方便单独高亮）。
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { glowSprite } from "./home3d.js?v=81";
-import { paint } from "./look3d.js?v=81";
+import { glowSprite } from "./home3d.js?v=84";
+import { paint } from "./look3d.js?v=84";
 // The room is imported on entry, after the shared look has loaded.
-const cottage = paint && (await import("./interior_paint3d.js?v=81").catch(() => null))?.cottage;
+const cottage = paint && (await import("./interior_paint3d.js?v=84").catch(() => null))?.cottage;
 
 export const INTERIOR_MODELS = [
   "in_floor", "in_wall", "in_trim", "in_stone", "in_tile", "in_frame", "in_shade",
   "in_sofa", "in_bolster", "in_curtain", "in_rug", "in_plant", "in_cactus", "in_door",
   "in_stove", "in_shelf", "in_recipes", "in_incubator", "in_mailbox", "in_aquarium",
 ];
-export const INTERIOR_IDS = ["stove", "incubator", "photowall", "aquarium", "shelf", "mailbox", "recipes", "door"];
+export const INTERIOR_IDS = ["stove", "incubator", "photowall", "aquarium", "shelf", "mailbox", "recipes", "player", "door"];
 // 推荐的热点标签（HTML 标签用）
 export const INTERIOR_LABELS = {
   stove: "🍲 小厨房", incubator: "🥚 孵蛋窝", photowall: "📷 照片墙", aquarium: "🐠 水族箱",
-  shelf: "🎒 储物架", mailbox: "💌 信箱", recipes: "📖 食谱", door: "🚪 出门",
+  shelf: "🎒 储物架", mailbox: "💌 信箱", recipes: "📖 食谱", player: "🎵 唱片机", door: "🚪 出门",
 };
 
 /* ---------------------------------------------------------------- 尺寸 / 布局 */
@@ -28,9 +28,9 @@ const APEX = 2.9; // 山墙尖
 const WIN = { x: 0.36, y: 1.3, w: 0.64, h: 0.62 }; // 后墙窗洞
 const POS = {
   // 后排：储物架（左后角）、食谱（照片墙下）、沙发（窗下）、门 + 墙上的信箱
-  // 前排（矮的）：灶台（左前）、孵蛋窝、地毯和垫子、水族箱（右前）
+  // 前排（矮的）：灶台（左前）、唱片机、孵蛋窝、地毯和垫子、水族箱（右前）
   stove: [-1.28, 0.55, 0.6], incubator: [-0.2, 0.48, 0], photowall: [-0.6, BACK, 0], recipes: [-0.6, -0.84, 0.1],
-  door: [1.14, BACK, 0], mailbox: [1.53, -0.78, -1.22], aquarium: [1.16, 0.84, -0.3], shelf: [-1.27, -0.95, 0.2],
+  door: [1.14, BACK, 0], mailbox: [1.53, -0.78, -1.22], aquarium: [1.16, 0.84, -0.3], shelf: [-1.27, -0.95, 0.2], player: [-0.66, 0.96, 0.16],
 };
 
 /* ---------------------------------------------------------------- 颜色 */
@@ -86,7 +86,7 @@ function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 10139
 class Baker {
   constructor(finish) { this.finish = finish; this.parts = new Map(); this.base = new THREE.Matrix4(); }
   frame(pos, rot, scl) { if (!pos) this.base.identity(); else xf(pos, rot, scl, this.base); return this; }
-  add(geo, color, pos = [0, 0, 0], rot, scl, line = 0.01) {
+  add(geo, color, pos = [0, 0, 0], rot, scl, line = 0.01, kind) { // kind：直接指定材质编号（interior_paint3d 的 types），不写就按颜色和位置猜
     const g = geo.index ? geo.toNonIndexed() : geo.clone();
     geo.dispose();
     for (const k of Object.keys(g.attributes)) if (k !== "position" && k !== "normal") g.deleteAttribute(k);
@@ -101,7 +101,7 @@ class Baker {
       col[i * 3] = _c.r; col[i * 3 + 1] = _c.g; col[i * 3 + 2] = _c.b;
     }
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    this.finish?.tag(g);
+    this.finish?.tag(g, null, kind);
     line = line <= 0 ? 0 : line < 0.0075 ? 0.006 : line < 0.0135 ? 0.011 : 0.017; // 描边粗细只分 3 档（每档 = 2 次绘制）
     if (!this.parts.has(line)) this.parts.set(line, []);
     this.parts.get(line).push(g);
@@ -505,10 +505,6 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     root.add(slot);
     petBeds.push(slot);
   });
-  const visitorSpot = new THREE.Object3D();
-  visitorSpot.position.set(-0.64, 0, 0.98);
-  visitorSpot.rotation.y = 0.25;
-  root.add(visitorSpot);
 
   /* ---------- 盆栽 */
   {
@@ -776,6 +772,91 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     finish(recipes);
   }
 
+  /* ---------- 唱片机（v84）：矮木柜里插着唱片，上面一台带花朵喇叭的留声机。放歌时唱片转、唱臂搭上去、喇叭里飘出音符 */
+  const player = mkHot("player", [POS.player[0], POS.player[1]], POS.player[2]);
+  const deck = { disc: new THREE.Group(), arm: new THREE.Group(), horn: new THREE.Group(), notes: [], on: 0, want: 0, spin: 0 };
+  {
+    const WOOD = 0, BRASS = 4, CLOTH = 6, GLOSS = 14, b = player.b;
+    const W1 = 0xc98a58, W2 = 0xe0aa74, W3 = 0x9c6240, GOLD = 0xffca5c;
+    // 矮柜：四只脚、底板、两侧、背板、台面
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) b.add(cyl(0.02, 0.014, 0.06, 8), W3, [sx * 0.21, 0.03, sz * 0.13], null, null, 0.005, WOOD);
+    b.add(rbox(0.52, 0.03, 0.36, 0.012), W1, [0, 0.072, 0], null, null, 0.008, WOOD);
+    for (const sx of [-1, 1]) b.add(rbox(0.03, 0.22, 0.36, 0.012), W1, [sx * 0.245, 0.18, 0], null, null, 0.008, WOOD);
+    b.add(box(0.47, 0.2, 0.02), W3, [0, 0.18, -0.16], null, null, 0, WOOD);
+    b.add(rbox(0.56, 0.035, 0.4, 0.015), W2, [0, 0.3, 0], null, null, 0.01, WOOD);
+    // 柜子里插着的唱片：一排彩色封套，有两张斜靠着、露出一点黑胶
+    const sl = [C.pink, C.butter, C.mint, 0xfff3e2, C.lilac, C.sky, C.peach, C.mint, C.pink, C.butter];
+    sl.forEach((c, i) => {
+      const lean = i === 6 ? -0.16 : i === 7 ? -0.2 : 0, x = -0.2 + i * 0.034 + (i > 5 ? 0.03 : 0) + (i > 7 ? 0.045 : 0);
+      b.add(box(0.014, 0.17, 0.27), c, [x, 0.176, 0.01], [0, 0, lean], null, 0, GLOSS);
+      if (i === 2 || i === 7) b.add(cyl(0.078, 0.078, 0.006, 20), 0x3a3040, [x, 0.178, 0.085], [0, 0, Math.PI / 2 + lean], null, 0, GLOSS);
+    });
+    // 留声机的木头底座 + 黄铜角 + 摇把
+    b.add(rbox(0.34, 0.025, 0.31, 0.01), W3, [0, 0.33, 0], null, null, 0.006, WOOD);
+    b.add(rbox(0.31, 0.085, 0.28, 0.018), W1, [0, 0.38, 0], null, null, 0.008, WOOD);
+    b.add(rbox(0.34, 0.022, 0.31, 0.01), W2, [0, 0.428, 0], null, null, 0.006, WOOD);
+    for (const sx of [-1, 1]) b.add(rbox(0.03, 0.05, 0.012, 0.005), GOLD, [sx * 0.137, 0.38, 0.141], null, null, 0, BRASS);
+    b.add(heartGeo(0.75, 0.01), GOLD, [0, 0.38, 0.139], null, null, 0, BRASS);
+    b.add(cyl(0.009, 0.009, 0.07, 8), GOLD, [0.185, 0.375, 0.03], [0, 0, Math.PI / 2], null, 0.003, BRASS);
+    b.add(cyl(0.007, 0.007, 0.07, 8), GOLD, [0.22, 0.345, 0.03], null, null, 0.003, BRASS);
+    b.add(sph(0.017, 10, 8), 0xff8fab, [0.22, 0.307, 0.03], null, null, 0.003, GLOSS);
+    b.add(cyl(0.02, 0.026, 0.03, 14), GOLD, [0.12, 0.45, -0.1], null, null, 0.003, BRASS); // 喇叭座
+    finish(player);
+    // 转盘、唱臂、喇叭会动，各是各的网格；只有喇叭算进点击盒子
+    const part = (group, fn) => { const k = new Baker(finishRoom); fn(k); hot.player.meshes.push(...k.build(player.mat, group, outlined).filter(() => group === deck.horn)); player.g.add(group); };
+    // 转盘 + 黑胶：有纹路和一小块反光条，转起来看得出来
+    deck.disc.position.set(-0.025, 0.442, 0.02);
+    part(deck.disc, (k) => {
+      k.add(cyl(0.122, 0.122, 0.01, 30), GOLD, [0, 0.003, 0], null, null, 0, BRASS);
+      k.add(cyl(0.116, 0.118, 0.008, 36), 0x352c3c, [0, 0.011, 0], null, null, 0.003, GLOSS);
+      for (const r of [0.062, 0.078, 0.094, 0.107]) k.add(new THREE.RingGeometry(r, r + 0.0035, 36).rotateX(-Math.PI / 2), 0x5b4f66, [0, 0.0155, 0], null, null, 0, GLOSS);
+      for (const a of [0.4, 0.4 + Math.PI]) k.add(new THREE.RingGeometry(0.05, 0.112, 6, 1, a, 0.34).rotateX(-Math.PI / 2), 0x8b7d98, [0, 0.0158, 0], null, null, 0, GLOSS);
+      k.add(cyl(0.042, 0.042, 0.002, 24), 0xff9fb8, [0, 0.0158, 0], null, null, 0, CLOTH);
+      k.add(new THREE.CircleGeometry(0.012, 10).rotateX(-Math.PI / 2), 0xfff3e2, [0.024, 0.0172, 0], null, null, 0, CLOTH);
+      k.add(cyl(0.005, 0.005, 0.016, 8), GOLD, [0, 0.022, 0], null, null, 0, BRASS);
+    });
+    // 唱臂：绕着后右角转；rotation.y = 0 停在旁边，放歌时转到唱片上
+    deck.arm.position.set(0.12, 0.475, -0.1);
+    part(deck.arm, (k) => {
+      k.add(sph(0.02, 12, 8), GOLD, [0, 0, 0], null, null, 0.003, BRASS);
+      k.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3([[0, 0, 0], [0.004, 0.012, 0.06], [0, 0.008, 0.13], [-0.012, -0.004, 0.175]].map((p) => new THREE.Vector3(...p))), 16, 0.0075, 8), GOLD, [0, 0, 0], null, null, 0.003, BRASS);
+      k.add(cyl(0.02, 0.02, 0.014, 14), GOLD, [-0.014, -0.005, 0.185], [0, 0, Math.PI / 2], null, 0.003, BRASS);
+      k.add(cyl(0.002, 0.002, 0.016, 5), 0xfff3e2, [-0.014, -0.02, 0.193], null, null, 0, BRASS);
+    });
+    // 喇叭：沿一条弯线往外张开，八片花瓣；外面粉色、里面奶油色、边上一圈黄铜
+    part(deck.horn, (k) => {
+      const path = new THREE.CatmullRomCurve3([[0.12, 0.45, -0.1], [0.125, 0.56, -0.13], [0.11, 0.66, -0.12], [0.065, 0.725, -0.055], [-0.005, 0.765, 0.055]].map((p) => new THREE.Vector3(...p)));
+      const NU = 40, NV = 22, dir = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), c = new THREE.Vector3(), X = new THREE.Vector3(1, 0, 0.35).normalize();
+      const at = (u, v, off) => {
+        path.getPoint(v, c); path.getTangent(v, dir);
+        up.crossVectors(dir, X).normalize(); side.crossVectors(up, dir).normalize();
+        const a = u * Math.PI * 2, flare = Math.pow(v, 3.4), r = 0.014 + 0.035 * v + 0.118 * flare * (1 + 0.1 * flare * Math.abs(Math.cos(a * 4))) - off;
+        return c.clone().addScaledVector(side, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).addScaledVector(dir, 0.016 * flare * Math.abs(Math.cos(a * 4)));
+      };
+      const skin = (off, flip, v0 = 0) => {
+        const pos = [], idx = [];
+        for (let j = 0; j <= NV; j++) for (let i = 0; i <= NU; i++) { const p = at(i / NU, v0 + (1 - v0) * j / NV, off); pos.push(p.x, p.y, p.z); }
+        for (let j = 0; j < NV; j++) for (let i = 0; i < NU; i++) { const a = j * (NU + 1) + i, d = a + NU + 1; if (flip) idx.push(a, d, a + 1, a + 1, d, d + 1); else idx.push(a, a + 1, d, a + 1, d + 1, d); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+        return g;
+      };
+      k.add(skin(0, false), 0xff9db4, [0, 0, 0], null, null, 0.005, GLOSS);
+      k.add(skin(0.003, true, 0.22), 0xfff0d2, [0, 0, 0], null, null, 0, GLOSS);
+      const rim = []; for (let i = 0; i < NU * 2; i++) rim.push(at(i / (NU * 2), 1, 0.0015));
+      k.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rim, true), 96, 0.0055, 6, true), GOLD, [0, 0, 0], null, null, 0, BRASS);
+      const ring = []; for (let i = 0; i < 20; i++) ring.push(at(i / 20, 0.5, -0.004));
+      k.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true), 30, 0.0045, 6, true), GOLD, [0, 0, 0], null, null, 0, BRASS);
+    });
+    // 飘出来的音符
+    const note = (txt) => { const t = canvasTex(64, 64, (x) => { x.font = "bold 50px system-ui, sans-serif"; x.textAlign = "center"; x.textBaseline = "middle"; x.lineWidth = 8; x.lineJoin = "round"; x.strokeStyle = "#fffaf0"; x.strokeText(txt, 32, 34); x.fillStyle = "#e8708e"; x.fillText(txt, 32, 34); }); own.tex.push(t); return t; };
+    const nt = [note("♪"), note("♫")];
+    for (let i = 0; i < 4; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: nt[i % 2], transparent: true, depthWrite: false, opacity: 0 }));
+      sp.raycast = () => {}; sp.visible = false; player.g.add(sp); deck.notes.push(sp);
+    }
+  }
+
   /* ---------- 门：拱形木门（出门） */
   const door = mkHot("door", [POS.door[0], POS.door[1]], 0);
   {
@@ -1007,6 +1088,7 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     // 标签锚点：包围盒顶上中间
     h.anchor.set(ctr.x, _b.max.y + 0.06, ctr.z);
     if (id === "door") h.anchor.set(0, 0.62, 0.08); // 门的标签贴在门板中间（不和旁边的信箱抢位置）
+    if (id === "player") h.anchor.set(0, -0.06, 0.33); // 唱片机的标签放在柜脚前面（不挡喇叭和后面的食谱）
     h.root.updateMatrixWorld(true);
     h.root.localToWorld(h.anchor);
     h.root.userData.what = "hotspot";
@@ -1146,6 +1228,22 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
       }
       aqBubbles.instanceMatrix.needsUpdate = true;
     }
+    // 唱片机：转盘慢慢转起来 / 停下来，唱臂搭上去，喇叭跟着轻轻一鼓一鼓
+    deck.on += (deck.want - deck.on) * Math.min(1, dt * 3);
+    if (deck.on > 0.002) {
+      deck.spin = (deck.spin + dt * 3.5 * deck.on) % (Math.PI * 2);
+      deck.disc.rotation.y = -deck.spin;
+      deck.arm.rotation.y = -0.42 * deck.on;
+      const beat = 1 + 0.012 * deck.on * Math.sin(t * 6.2);
+      deck.horn.scale.setScalar(beat); deck.horn.position.set(0.12 * (1 - beat), 0.45 * (1 - beat), -0.1 * (1 - beat));
+    }
+    for (let i = 0; i < deck.notes.length; i++) {
+      const s = deck.notes[i], p = (t * 0.28 + i / deck.notes.length) % 1;
+      s.visible = deck.on > 0.05;
+      s.position.set(-0.05 - p * 0.1 + Math.sin(t * 1.7 + i * 2) * 0.045, 0.8 + p * 0.42, 0.14);
+      s.scale.setScalar(0.06 + 0.05 * p);
+      s.material.opacity = Math.sin(p * Math.PI) * deck.on;
+    }
     // 高亮的热点轻轻发光
     if (hiId) hot[hiId].mat.emissiveIntensity = 0.14 + 0.24 * (0.5 + 0.5 * Math.sin(t * 4.5));
     // 照片：贴图加载好了再裁切
@@ -1234,12 +1332,12 @@ export function buildInterior({ toon, outlined, models, garden, quality }) {
     setNight(v) { nightWant = v ? 1 : 0; },
     cook(k) { cookWant = Math.max(0, Math.min(1, +k || 0)); },
     setPhotos, setAquariumVisible, dispose,
+    setMusic(on) { deck.want = on ? 1 : 0; },
     ids: INTERIOR_IDS, labels: INTERIOR_LABELS,
     slots: {
       incubator: eggSlots,
       aquarium: { group: fishGroup, lod: finishRoom ? "low" : undefined, w: TANK.w - 0.06, h: TANK.h - 0.12, d: TANK.d - 0.06 },
       petBeds,
-      visitorSpot,
     },
   };
 }
