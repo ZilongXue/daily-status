@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>小窝</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦖</text></svg>">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#fde8da">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="style.css?v=99">
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three.module.min.js",
+  "three/addons/": "./vendor/addons/"
+} }
+</script>
+</head>
+<body>
+<!-- 从 g/ 页转场过来：先铺同一个底色，等这一页能看了，再从一个玻璃球里展开。平时打开不会执行 -->
+<script>
+(function () {
+  var at = 0; try { at = +sessionStorage.getItem("nest.in"); sessionStorage.removeItem("nest.in"); } catch (e) {}
+  if (!at || Date.now() - at > 60000) return;
+  var d = document, o = d.createElement("div"), b = d.createElement("div"), st = d.createElement("style"), R = 76, t0 = Date.now(), open = 0, run = 0, last = t0, calm = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  st.textContent = "#nest-in,#nest-in-ball{position:fixed;z-index:99999;pointer-events:none}#nest-in{inset:0;background:#fff6ec;pointer-events:auto}#nest-in-ball{left:50%;top:42%;width:400px;height:400px;margin:-200px 0 0 -200px;border-radius:50%;opacity:0;transform:scale(0);background:radial-gradient(circle at 33% 26%,rgba(255,255,255,.95) 0 5%,rgba(255,255,255,0) 15%),radial-gradient(circle,rgba(255,255,255,0) 62%,rgba(190,214,255,.5) 90%,rgba(255,255,255,.95) 97%,rgba(255,210,125,.9) 100%);box-shadow:0 0 90px rgba(255,196,120,.55)}#nest-in-ball svg{position:absolute;left:0;top:0;width:400px;height:480px;z-index:-1;overflow:visible}#nest-in-ball .f{animation:nest-f 3.4s linear infinite}#nest-in-ball .g{animation-duration:4.7s}@keyframes nest-f{from{transform:translateY(-190px)}to{transform:translateY(190px)}}";
+  b.innerHTML = "<svg viewBox='0 0 400 480'><defs><linearGradient id='nia' x2='0' y2='1'><stop stop-color='#8fa6e0'/><stop offset='.55' stop-color='#f3bcb4'/><stop offset='.8' stop-color='#ffe0b4'/></linearGradient><clipPath id='nib'><circle cx='200' cy='200' r='194'/></clipPath></defs><path d='M78 352h244l26 92q4 20-18 20H70q-22 0-18-20z' fill='#a5603a'/><path d='M72 372h256l6 20H66z' fill='#ffd27d'/><path d='M200 444c-26-17-13-33 0-20 13-13 26 3 0 20z' fill='#ff6f91'/><circle cx='200' cy='200' r='196' fill='url(#nia)'/><g clip-path='url(#nib)'><path d='M-10 292q110-58 210-36t210 20v140H-10z' fill='#fff'/><path d='M262 282v-26h16v26zM270 92l44 70h-18l32 48h-22l34 50H200l34-50h-22l32-48h-18z' fill='#2f7d5b'/><path d='M270 92l16 26q-16 12-32 0zM226 210q44 20 88 0l-12-18q-32 16-64 0z' fill='#fff' opacity='.9'/><path d='M108 204h94v84h-94z' fill='#ffe9c2'/><path d='M90 210l24-60h82l24 60z' fill='#e0526a'/><path d='M100 186l14-36h82l14 36q-14 12-28 0-14 12-27 0-14 12-28 0-13 12-27 0z' fill='#fff'/><path d='M122 288v-38q0-16 15-16t15 16v38z' fill='#b4633c'/><path d='M166 232h24v24h-24z' fill='#ffbf55'/><g class='f' fill='#fff'><circle cx='90' cy='120' r='6'/><circle cx='170' cy='60' r='5'/><circle cx='250' cy='150' r='6'/><circle cx='330' cy='90' r='5'/><circle cx='130' cy='260' r='5'/><circle cx='300' cy='270' r='6'/></g><g class='f g' fill='#fff'><circle cx='60' cy='200' r='4'/><circle cx='210' cy='130' r='5'/><circle cx='290' cy='40' r='4'/><circle cx='350' cy='220' r='5'/><circle cx='190' cy='300' r='4'/></g></g></svg>"; o.id = "nest-in"; b.id = "nest-in-ball"; d.head.appendChild(st); d.body.appendChild(o); d.body.appendChild(b); d.documentElement.style.background = "#fff6ec";
+  function ready() { var l = d.getElementById("lock"), s = d.getElementById("scene"), a = d.getElementById("app"); return (l && !l.hidden) || (a && !a.hidden && s && !s.classList.contains("loading3d")); }
+  function end() { [o, b, st].forEach(function (x) { x.remove(); }); d.documentElement.style.background = ""; }
+  function frame() {
+    var now = Date.now(), t = now - t0, dt = Math.min(50, now - last); last = now; // 刚打开时会卡几帧，按帧推进才不会跳
+    if (!open) {
+      if (!calm) { var k = Math.min(1, t / 700), e = 1 - Math.pow(1 - k, 3); b.style.opacity = e; b.style.transform = "translateY(" + Math.sin(t / 420) * 5 + "px) scale(" + R / 200 * (0.4 + 0.6 * e) + ")"; }
+      if (t > 1100 && ready() || t > 9000) open = now;
+    } else {
+      var q = Math.min(1, (run += dt) / (calm ? 500 : 1700));
+      if (calm) o.style.opacity = 1 - q;
+      else {
+        var g = q < 0.18 ? 1 - 0.14 * Math.sin(q / 0.18 * Math.PI / 2) : 0.86 + Math.pow((q - 0.18) / 0.82, 2.4) * (Math.hypot(innerWidth, innerHeight) / R), r = R * g, m = "radial-gradient(circle at 50% 42%,transparent " + (r - 1) + "px,#000 " + r + "px)";
+        o.style.webkitMaskImage = m; o.style.maskImage = m; b.firstChild.style.opacity = Math.max(0, 1 - q * 3.2); b.style.transform = "scale(" + r / 200 + ")"; b.style.opacity = Math.min(1, (1 - q) * 2.5);
+      }
+      if (q >= 1) { end(); return; }
+    }
+    requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame); setTimeout(end, 14000);
+})();
+</script>
+
+<!-- 锁屏 -->
+<section id="lock" class="lock" hidden>
+  <div class="lock-card">
+    <div class="lock-pet">
+      <span class="sprite emoji-pet sleeping" data-pet-emoji>🦖</span>
+      <span class="zzz"><i>z</i><i>z</i><i>Z</i></span>
+    </div>
+    <h1 class="title">Zilong 的小窝</h1>
+    <p class="muted">小家伙在门口睡着了，说出暗号叫醒它</p>
+    <form id="lock-form" autocomplete="off">
+      <input id="pw" type="password" placeholder="暗号" autocomplete="current-password" required>
+      <label class="remember"><input id="remember" type="checkbox" checked> 记住这台设备</label>
+      <button type="submit" id="unlock-btn">进门</button>
+      <p id="lock-msg" class="lock-msg" aria-live="polite"></p>
+    </form>
+  </div>
+</section>
+
+<!-- 主页面 -->
+<main id="app" hidden>
+  <header class="top">
+    <h1 class="title">我们的小岛</h1>
+    <p class="clocks"><span id="clock-his"></span><span id="clock-you"></span></p>
+  </header>
+
+  <section class="scene loading3d" id="scene">
+    <div class="sky"><div class="stars"></div><div class="orb"></div><div class="cloud c1"></div><div class="cloud c2"></div></div>
+    <div class="hill"></div>
+    <div class="scene3d" id="scene3d"></div>
+    <!-- v90 小岛浮现的前半段：3D 还没好时先看到海面和水下的岛影（只有 CSS 动画），3D 好了由 rise3d.js 接着演 -->
+    <div class="rise" id="rise" aria-hidden="true">
+      <div class="r-sky"><svg class="r-hill" viewBox="0 0 400 40" preserveAspectRatio="none"><path d="M0 40V24q40-10 78-4t70-8q34-10 66 2t60-6q30-12 58 0t68 8v24z" opacity=".55"/><path d="M0 40V32q50-8 96 0t92-8q40-6 84 6t128-4v14z"/></svg><i class="r-cloud"></i><i class="r-cloud"></i></div>
+      <div class="r-sea"><u></u><u></u><i class="r-glow"></i><i class="r-ring"></i><i class="r-ring"></i><i class="r-ring"></i>
+        <div class="r-isle"><svg viewBox="0 0 400 260"><path d="M8 232C34 176 74 168 104 160c12-34 40-60 84-62 20-22 64-24 92 2 30 6 44 30 50 54 32 8 54 34 62 78-40 30-344 30-384 0z"/><path d="M176 108V74l-12 2 42-44 42 44-12-2v34zM222 30h12v22l-12-12zM118 164v-30c-26-2-26-34-4-38 4-24 38-24 40 0 20 6 16 36-8 38v30zM282 110l-20 0 14-22h-9l15-22h-7l15-24 15 24h-7l15 22h-9l14 22h-20v18h-16zM330 176v-22c-18-2-18-24-2-28 4-16 26-16 28 0 14 4 12 26-6 28v22z"/></svg></div>
+        <b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+      <p class="r-cap"><span>小</span><span>岛</span><span>浮</span><span>上</span><span>来</span><span>中</span><span>…</span></p>
+      <p class="r-cap r-slow">快到了，再等一下…</p>
+    </div>
+    <script>
+    (function () { // 天色和 3D 里一样按这台设备的时间走；这台设备记住过暗号、又是全屏玩的，数据还没下完就先看到海
+      var h = new Date().getHours() + new Date().getMinutes() / 60, s = location.search, early = /[?&]demo/.test(s);
+      document.getElementById("rise").dataset.sky = h >= 5 && h < 7.5 ? "dawn" : h >= 7.5 && h < 17 ? "day" : h >= 17 && h < 19.5 ? "dusk" : "night";
+      try { if (localStorage.getItem("nest.view") !== "0") { for (var i = 0; i < localStorage.length; i++) if (localStorage.key(i).indexOf("nest.key.") === 0) early = true; } else early = false; } catch (e) { early = false; }
+      if (early && !/[?&]flat/.test(s)) document.body.classList.add("rise-early");
+    })();
+    </script>
+    <div class="bubble" id="bubble"></div>
+    <button class="px-toggle" id="px-toggle" type="button">高清</button>
+    <div class="species" role="group" aria-label="换个小伙伴">
+      <button type="button" data-species="dino" title="小恐龙">🦖</button><button type="button" data-species="cat" title="猫猫">🐱</button><button type="button" data-species="penguin" title="企鹅">🐧</button><button type="button" data-species="chick" title="小鸡">🐥</button>
+    </div>
+    <p class="hint small" id="hint">点它 · 点草地它会跑过去 · 拖动转小岛 · 双指捏合拉近、拖动平移 · 双击飞过去</p>
+    <div class="pet-wrap" id="pet-wrap">
+      <button class="pet" id="pet" aria-label="戳一下">
+        <span class="sprite emoji-pet" id="sprite" data-pet-emoji>🦖</span>
+        <span class="zzz" id="pet-zzz"><i>z</i><i>z</i><i>Z</i></span>
+        <span class="sparkles" id="sparkles"><i>✦</i><i>✧</i><i>✦</i></span>
+      </button>
+      <div class="shadow"></div>
+    </div>
+    <p class="poke-count small" id="poke-count"></p>
+  </section>
+
+  <section class="card social" id="social" hidden>
+    <div class="who-pick" id="who-pick" hidden>
+      <p>第一次来，先告诉小窝你是谁：</p>
+      <button type="button" data-who="her">我是她 💕</button><button type="button" data-who="me">我是 Zilong</button>
+    </div>
+    <div id="social-main">
+      <div class="anger" id="anger" hidden>
+        <div class="anger-head"><b>😤 气消条</b><span id="combo" class="combo"></span></div>
+        <div class="meter"><i id="anger-fill"></i></div>
+        <p class="small" id="anger-text"></p>
+      </div>
+      <div class="full"><span class="small muted">饱腹</span><div class="meter green"><i id="full-fill"></i></div><span class="small" id="full-text"></span></div>
+      <div class="wallet" id="wallet">
+        <div class="wallet-head">
+          <b class="star-count">⭐ <span id="stars">0</span></b>
+          <b class="star-count coin-count">🪙 <span id="coins">0</span></b>
+          <span class="level" id="level"></span>
+          <span class="spacer"></span>
+          <button type="button" data-news class="mini">公告</button>
+          <button type="button" data-panel="earn" class="mini">怎么玩</button>
+        </div>
+        <div class="tabs" id="tabs">
+          <button type="button" data-lpanel="home" data-top="home">🏡 小屋</button>
+          <button type="button" data-lpanel="bag" data-top="bag">🎒 背包</button>
+          <button type="button" data-panel="farm" data-top="farm">🌱 农场</button>
+          <button type="button" data-panel="revive" data-top="dock">🏝 小岛<i class="dot" id="l-vdot" hidden></i><i class="dot" id="l-sdot" hidden></i></button>
+          <button type="button" data-panel="games" data-top="games">🎮 一起玩</button>
+          <button type="button" data-panel="coinshop" data-top="shop">🛍 商店</button>
+        </div>
+        <div class="subtabs" id="subtabs" hidden></div>
+        <div class="earn small panel" id="earn" hidden></div>
+        <div class="panel" id="shop-wrap" hidden><div class="shop" id="shop"></div></div>
+        <div class="book panel" id="book" hidden></div>
+        <div class="panel" id="gacha" hidden></div>
+        <div class="panel" id="farm" hidden></div>
+        <div class="panel" id="wardrobe" hidden></div>
+        <div class="panel" id="qa" hidden></div>
+        <div class="panel" id="games" hidden></div>
+      </div>
+      <p class="her-status small" id="her-status"></p>
+      <div class="edit-bar" id="edit-bar" hidden>
+        <span id="edit-hint">点一件装饰，拖到想放的地方</span>
+        <button type="button" data-edit="rotate">↻ 转一下</button>
+        <button type="button" data-edit="done" class="primary">✓ 完成</button>
+        <button type="button" data-edit="cancel">取消</button>
+      </div>
+      <div class="game-bar" id="game-bar" hidden></div>
+      <div class="actions" id="actions"></div>
+      <div class="tray" id="tray" hidden></div>
+      <form class="note" id="note-form" hidden>
+        <textarea maxlength="200" rows="2" placeholder="写点什么…（只有你们俩看得到）"></textarea>
+        <button type="submit">寄出 💌</button>
+      </form>
+      <h2 class="tl-title">我们的小日记 <button type="button" class="mini-btn" id="tl-toggle" data-tl="toggle" hidden>展开全部</button></h2>
+      <ul class="timeline" id="timeline"></ul>
+    </div>
+  </section>
+
+
+
+  <!-- Credits: animated emoji = Google Noto Animated Emoji (CC BY 4.0, https://googlefonts.github.io/noto-emoji-animation/).
+       Island and pets are original Three.js models. Island decorations: CC0 / CC-BY 3.0 models, full attribution in vendor/decor/CREDITS.md. -->
+  <footer class="foot small muted">
+    <p><a href="#" id="logout">退出这台设备</a></p>
+  </footer>
+</main>
+
+<canvas id="fx" aria-hidden="true"></canvas>
+<script src="vendor/lottie_light.min.js"></script>
+<script src="config.js?v=99"></script>
+<script src="app.js?v=99"></script>
+<script src="realtime.js?v=99"></script>
+<script src="social.js?v=99"></script>
+<script src="view.js?v=99"></script>
+<script src="reel.js?v=99"></script>
+<script src="whisk.js?v=99"></script>
+<script src="sled.js?v=99"></script>
+<script src="roast.js?v=99"></script>
+<script src="dig.js?v=99"></script>
+<script type="module" src="scene3d.js?v=99"></script>
+<script type="module" src="life-ui.js?v=99"></script>
+<script type="module" src="kings.js?v=99"></script>
+<script type="module" src="record.js?v=99"></script>
+<script type="module" src="news.js?v=99"></script>
+<script type="module" src="update.js?v=99"></script>
+</body>
+</html>
