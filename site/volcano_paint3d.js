@@ -1,6 +1,6 @@
 // Loaded on arrival only. All coordinates below are local to the volcano island.
 import * as THREE from "three";
-import { paint, bindSurf } from "./look3d.js?v=88";
+import { paint, bindSurf } from "./look3d.js?v=91";
 
 const attr = (a, n) => new THREE.Float32BufferAttribute(a, n);
 const clamp = (x) => Math.max(0, Math.min(1, x));
