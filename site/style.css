@@ -1161,3 +1161,8 @@ body.immersive .scene:has(.bubble) .l-evt { top: calc(112px + env(safe-area-inse
 .news .news-foot button:active { transform: translateY(3px); box-shadow: 0 1px 0 #a83c1e; }
 @media (orientation: landscape) and (max-height: 520px) { .news { width: min(600px, 100%); } .news-top { padding: 7px 0 6px; } .news-foot { padding: 8px 16px 11px; } .news .news-foot button { min-height: 40px; } }
 @media (prefers-reduced-motion: reduce) { .news-ov, .news { animation: none; } }
+
+/* ---------------- v95 有新版本：上面冒一个小条 */
+.upd { position: fixed; left: 50%; top: calc(64px + env(safe-area-inset-top)); z-index: 84; transform: translateX(-50%); min-height: 44px; max-width: calc(100vw - 32px); padding: 0 20px; border: 0; border-radius: 22px; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; color: #fff; background: #d4532f; box-shadow: 0 4px 14px rgba(90, 50, 30, .28); cursor: pointer; -webkit-tap-highlight-color: transparent; animation: fadein .25s; }
+.upd:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .upd { animation: none; } }

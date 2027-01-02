@@ -104,7 +104,7 @@ export async function loadSurf(v = "") {
     surfU.value = t;
     if (PBR) {
       try {
-        const lib = await import("./paint3d.js?v=94");
+        const lib = await import("./paint3d.js?v=95");
         await lib.load(v);
         paint = lib;
       } catch (e) { console.warn("Using original materials", e); }

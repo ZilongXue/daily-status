@@ -9,7 +9,7 @@
 // 一只宠物 = 主体 + 描边 + 脸（眼睛 / 嘴 / 腮红 / 闪光色的发光点缀，不受光）= 3 次绘制；闪光色再 +1（星星粒子）。
 // 朝向 +z，脚在 y=0。几何体 / 材质都按种类缓存，多只同种宠物共享；update() 里不分配内存。
 import * as THREE from "three";
-import { paint } from "./look3d.js?v=94";
+import { paint } from "./look3d.js?v=95";
 import { mergeGeometries, mergeVertices } from "three/addons/utils/BufferGeometryUtils.js";
 
 /* ================================================================ 小工具 */
@@ -2199,7 +2199,7 @@ export function buildBoat({ toon, outlined, isle, snowU }) {
   body.add(flag);
   tagAll(root, "boat", "boat");
   let dinghy;
-  if (paint) import("./boat3d.js?v=94").then(m => m.dinghy(toon, isle, snowU)).then(next => {
+  if (paint) import("./boat3d.js?v=95").then(m => m.dinghy(toon, isle, snowU)).then(next => {
     body.clear().add(next.model);
     root.add(next.water);
     tagAll(root, "boat", "boat");

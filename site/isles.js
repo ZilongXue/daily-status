@@ -1,4 +1,4 @@
-import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=94";
+import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=95";
 // 能登岛的远方小岛（v20）：游戏模式里坐船过去，换一个场景，只画这座岛。
 //   地形和樱花树直接用天边那座小岛的模型（events3d.js 的 buildFarIsland）放大 3 倍，再加上码头、茶屋、采集点、钓点。
 //   岛上的角色是单独的"小人"（和主岛上的角色分开）：自己的跟着摇杆 / 点地面走，对方的跟着实时同步的位置走。
@@ -9,14 +9,14 @@ import { ACTOR, BOAT, VISITOR } from "./scale3d.js?v=94";
 //   createIsle(kind, ctx) → { kind, scene, nav, me, other, update, hotspots, tap, steer, walkMe, setOther, walkOther, headOf, setGathered, setDuo, setState, fx, fish, pull, syncLights }
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildFarIsland } from "./events3d.js?v=94";
-import { buildNav } from "./navgrid.js?v=94";
-import { paint } from "./look3d.js?v=94";
-import { ISLES } from "./lifedata.js?v=94";
-import { buildFish, disposeBuilt } from "./fishgen3d.js?v=94";
-import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=94";
-import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=94";
-const paintSea = paint && (await import("./sea_paint3d.js?v=94").catch(() => null))?.paintSea;
+import { buildFarIsland } from "./events3d.js?v=95";
+import { buildNav } from "./navgrid.js?v=95";
+import { paint } from "./look3d.js?v=95";
+import { ISLES } from "./lifedata.js?v=95";
+import { buildFish, disposeBuilt } from "./fishgen3d.js?v=95";
+import { animateCatch, buildRod, buildBobber } from "./fish3d.js?v=95";
+import { Spring, Spring3, buildLine, buildDrops, catchFlight, clamp01, smooth01 } from "./fishfx.js?v=95";
+const paintSea = paint && (await import("./sea_paint3d.js?v=95").catch(() => null))?.paintSea;
 
 const S = 3, FAR_SEA = -0.85;
 // 每座岛的布置（岛自己的坐标，天边模型 × 3）：采集点、两人一起做的地方、树冠（走到底下变透明）、走不进去的东西（山、树、灌木）
