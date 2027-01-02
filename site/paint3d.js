@@ -1,7 +1,7 @@
 // Main island only. See tools/textures/paint*.py for channel packing and part UVs.
 import * as THREE from "three";
-import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=80";
-export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=80";
+import { fieldShader, bindField, leafFans } from "./meadow3d.js?v=81";
+export { plant, placeDecor, character, evening, actorLight, mainView } from "./meadow3d.js?v=81";
 
 // surf 0..4 retain their original meaning. Painted surfaces start at 10.
 // Wet stones and stair tops use extra IDs, sharing stone and oak layers.
@@ -494,7 +494,7 @@ vec4 triPaint(vec3 p, vec3 n, vec3 dx, vec3 dy, float layer, float freq, out vec
   return t;
 }
 `;
-function illuminate(sh) {
+export function illuminate(sh) {
   sh.uniforms.uPaint = paint;
   sh.uniforms.uRelief = height;
   const toon = THREE.ShaderChunk.lights_toon_pars_fragment.replace(
